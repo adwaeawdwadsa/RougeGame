@@ -153,10 +153,11 @@ class ResourceManager:
     
     def load_class_image(self, char_class, frame_width=80, frame_height=80):
         class_image_map = {
-            'warrior': '008_card_0.png',
-            'mage': '042_card_0.png',
+            'warrior': '111_card_1.png',
+            'mage': '198_card_1.png',
             'archer': '076_card_1.png',
             'priest': '106_card_1.png',
+            'necromancer': '105_card_1.png',
         }
         class_filename = class_image_map.get(char_class, f'{char_class}.png')
         search_paths = [

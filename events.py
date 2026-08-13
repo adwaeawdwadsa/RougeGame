@@ -4,6 +4,7 @@ class EventType:
     PLAYER_DEFEND = 'player_defend'
     PLAYER_ESCAPE = 'player_escape'
     PLAYER_LEVEL_UP = 'player_level_up'
+    LEVEL_UP = 'player_level_up'  # 别名，兼容成就系统写法
     PLAYER_HEAL = 'player_heal'
     PLAYER_DAMAGED = 'player_damaged'
     PLAYER_DEATH = 'player_death'
@@ -13,20 +14,44 @@ class EventType:
     BATTLE_VICTORY = 'battle_victory'
     BATTLE_DEFEAT = 'battle_defeat'
     FLOOR_CHANGE = 'floor_change'
+    FLOOR_ENTERED = 'floor_change'  # 别名
     GOLD_GAIN = 'gold_gain'
+    GOLD_GAINED = 'gold_gain'  # 别名
     EXP_GAIN = 'exp_gain'
+    EXP_GAINED = 'exp_gain'  # 别名
     ITEM_PICKUP = 'item_pickup'
     ITEM_USE = 'item_use'
+    ITEM_BOUGHT = 'item_bought'
+    ITEM_EQUIPPED = 'item_equipped'
+    ITEM_SOLD = 'item_sold'
+    TALENT_LEARNED = 'talent_learned'
+    SKILL_UPGRADED = 'skill_upgraded'
+    BOSS_DEFEATED = 'boss_defeated'
+    GAME_STARTED = 'game_started'
+    GAME_OVER = 'game_over'
+    GAME_SAVED = 'game_saved'
+    GAME_LOADED = 'game_loaded'
+    RANDOM_EVENT = 'random_event'
+    ACHIEVEMENT_UNLOCKED = 'achievement_unlocked'
 
 
 class GameEvent:
-    def __init__(self, event_type, data=None, timestamp=None):
+    def __init__(self, event_type, data=None, timestamp=None, context=None):
         self.event_type = event_type
         self.data = data or {}
         self.timestamp = timestamp or 0
+        self.context = context  # 通常是 Player 对象或 None
 
 
 class EventSystem:
+    _instance = None
+
+    @classmethod
+    def get(cls):
+        if cls._instance is None:
+            cls._instance = cls()
+        return cls._instance
+
     def __init__(self):
         self.listeners = {}
         self.event_history = []
@@ -38,19 +63,23 @@ class EventSystem:
         self.listeners[event_type].append(callback)
     
     def unregister_listener(self, event_type, callback):
-        if event_type in self.listeners:
+        if event_type in self.listeners and callback in self.listeners[event_type]:
             self.listeners[event_type].remove(callback)
     
-    def trigger_event(self, event_type, data=None):
-        event = GameEvent(event_type, data)
+    def trigger_event(self, event_type, data=None, context=None):
+        event = GameEvent(event_type, data, context=context)
         
         self.event_history.append(event)
         if len(self.event_history) > self.max_history:
             self.event_history.pop(0)
         
         if event_type in self.listeners:
-            for callback in self.listeners[event_type]:
-                callback(event)
+            for callback in list(self.listeners[event_type]):
+                try:
+                    callback(event)
+                except Exception:
+                    # 单个 listener 失败不影响其他
+                    pass
     
     def get_events_by_type(self, event_type):
         return [e for e in self.event_history if e.event_type == event_type]

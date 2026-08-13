@@ -1,20 +1,34 @@
 # settings.py
 import pygame
 import os
+import sys
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+
+# PyInstaller 打包后路径适配
+# BASE_DIR  → 只读资源目录（图片、音效、字体），打包后指向 _MEIPASS
+# DATA_DIR  → 可写数据目录（存档、配置），打包后指向 exe 所在目录
+if getattr(sys, 'frozen', False):
+    BASE_DIR = sys._MEIPASS
+    DATA_DIR = os.path.dirname(sys.executable)
+else:
+    DATA_DIR = BASE_DIR
 
 # 窗口设置
 SCREEN_WIDTH = 1280
 SCREEN_HEIGHT = 720
 FPS = 60
 
+# 最小窗口尺寸（低于此值成就/装备等界面布局会错乱）
+MIN_WINDOW_WIDTH = 960
+MIN_WINDOW_HEIGHT = 600
+
 # 预设界面大小
 SCREEN_SIZES = [
     {'name': '720p', 'width': 1280, 'height': 720},
     {'name': '1080p', 'width': 1920, 'height': 1080},
     {'name': '2K', 'width': 2560, 'height': 1440},
-    {'name': '800x600', 'width': 800, 'height': 600},
+    {'name': '960x600', 'width': 960, 'height': 600},
     {'name': '全屏', 'width': 0, 'height': 0},  # 0表示全屏
 ]
 
@@ -35,6 +49,46 @@ COLORS = {
     'HP_RED': (220, 40, 40),
     'HP_GREEN': (40, 220, 40),
     'MP_BLUE': (40, 120, 220),
+    'ORANGE': (230, 140, 40),
+    'CYAN': (80, 200, 220),
+    'YELLOW': (230, 210, 80),
+    'PURPLE': (180, 100, 220),
+    # Panel / background tokens
+    'OVERLAY': (10, 10, 20),
+    'PANEL_DARK': (20, 20, 30),
+    'PANEL_MID': (30, 30, 50),
+    'SLOT_BG': (40, 40, 50),
+    'SLOT_BG_ALT': (40, 40, 60),
+    'PANEL_LIGHT': (50, 50, 70),
+    'SELECTED_BG': (60, 60, 100),
+    'SELECTED_BG_ALT': (70, 60, 100),
+    'HIGHLIGHT_BORDER': (80, 80, 120),
+    # Status effect colors
+    'POISON_GREEN': (100, 200, 50),
+    'ATK_UP': (255, 200, 100),
+    'ATK_DOWN': (200, 100, 100),
+    'DEF_UP': (100, 200, 255),
+    'DEF_DOWN': (200, 100, 200),
+    'STUN_YELLOW': (255, 255, 100),
+    'SHIELD_BLUE': (180, 220, 255),
+    # Skill type colors
+    'SKILL_PHYSICAL': (200, 150, 80),
+    'SKILL_FIRE': (255, 100, 50),
+    'SKILL_ICE': (100, 180, 255),
+    'SKILL_LIGHTNING': (255, 230, 80),
+    'SKILL_HEAL': (100, 255, 100),
+    'SKILL_BUFF': (255, 200, 100),
+    'SKILL_POISON': (150, 220, 50),
+    'SKILL_DEBUFF': (200, 100, 200),
+    'SKILL_MULTI': (255, 180, 80),
+    'SKILL_DRAIN': (200, 80, 200),
+    'SKILL_CLEANSE': (150, 255, 200),
+    # Utility colors
+    'EXP_BAR': (100, 100, 200),
+    'ENEMY_NAME': (255, 200, 150),
+    'FLOOR_GRAY': (200, 200, 200),
+    'ERROR_RED': (255, 100, 100),
+    'ERROR_RED_ALT': (220, 80, 80),
 }
 
 # UI布局比例 (基于窗口尺寸动态计算)
@@ -88,8 +142,8 @@ GAME_SETTINGS = {
     'battle_animation': True, # 战斗动画
 }
 
-# 设置配置文件路径
-SETTINGS_FILE = os.path.join(BASE_DIR, 'config', 'settings.json')
+# 设置配置文件路径（可写，使用 DATA_DIR）
+SETTINGS_FILE = os.path.join(DATA_DIR, 'config', 'settings.json')
 
 # 资源路径
 ASSETS_DIR = os.path.join(BASE_DIR, 'assets')

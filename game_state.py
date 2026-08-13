@@ -1,10 +1,24 @@
 # game_state.py
-from character import Player, get_random_enemy
+from character import Player, get_random_enemy, get_boss_enemy, DIFFICULTY_MODIFIERS
+from events import EventType, EventSystem
 import random
+
+
+SAVE_SLOT_COUNT = 3
+
 
 class GameState:
     """游戏全局状态"""
+    _instance = None
+    
+    @classmethod
+    def get_instance(cls):
+        if cls._instance is None:
+            return None
+        return cls._instance
+    
     def __init__(self):
+        GameState._instance = self
         self.player = None
         self.current_enemy = None
         self.battle_active = False
@@ -15,7 +29,7 @@ class GameState:
         self.running = True
         
         # 游戏状态
-        self.state = 'main_menu'  # main_menu, class_select, game, pause_menu, settings
+        self.state = 'main_menu'  # main_menu, class_select, game, pause_menu, settings, save_load, achievements
         self.selected_class = 0
         self.pause_menu_selection = 0  # ESC菜单选项索引
         self.main_menu_selection = 0   # 主菜单选项索引
@@ -26,7 +40,7 @@ class GameState:
         self.settings = GAME_SETTINGS.copy()
         
         # UI状态
-        self.active_menu = None  # action, skills, inventory, escape_confirm
+        self.active_menu = None  # action, skills, inventory, escape_confirm, equipment, talent, player_status, enemy_info, save_slot, load_slot
         self.selected_action = 0
         self.log_messages = []
         self.show_save_notification = False
@@ -34,6 +48,10 @@ class GameState:
         self.reset_confirm = False
         self.unsaved_changes_confirm = False
         self.equip_confirm_dialog = None  # 装备卸下确认弹窗，值为槽位名称如 'weapon'
+        self.achievement_index = 0
+        self.achievement_scroll = 0
+        self.ach_cat_tab = 0
+        self.ach_rarity_tab = 0
         
         # 背包状态
         self.selected_item_index = -1
@@ -42,39 +60,143 @@ class GameState:
         self.inventory_page = 0
         self.items_per_page = 60
         self.shop_inventory = []
+        self._shop_base_inventory = []  # 未筛选的原始商店库存
         self.selected_shop_index = 0
         self.shop_page = 0
         self.shop_items_per_page = 24
+        self.shop_category_filter = 'all'  # all, weapon, armor, accessory, consumable, material
+        
+        # 存档/读档
+        self.save_mode = 'save'  # 'save' or 'load'
+        self.save_slot_index = 0
+        self.selected_save_slot = 0  # -1=自动档, 0/1/2=槽位
+        self.save_confirm_dialog = None  # ('save', slot_index) or ('load', slot_index) 或 None
+        self.save_notification_text = ''
+        self.save_notification_color = (100, 255, 100)
+        self.save_notification_timer = 0
+        
+        # 随机事件
+        self.pending_random_event = None  # 当前等待玩家选择的随机事件
+        self.event_choices_made = 0       # 当前层已触发的事件数
+        
+        # 房间选择系统
+        self.room_choices = []            # 当前可选的房间列表
+        self.selected_room_index = 0      # 当前选中的房间索引
+        self.current_room_type = None     # 当前所在房间类型
+        
+        # 锻造/合成系统
+        self.crafting_category = 'all'    # 当前锻造分类
+        self.selected_craft_index = 0     # 当前选中的配方索引
+        self.crafting_scroll = 0          # 锻造界面滚动
+        
+        # 图鉴系统
+        self.bestiary_tab = 'enemy'       # 图鉴当前Tab: enemy/boss/item
+        self.bestiary_scroll = 0          # 图鉴滚动
         
         # 战斗统计
         self.total_kills = 0
         self.total_gold = 0
+        self.max_combo_reached = 0
+        self.current_combo = 0
+        self.combo_timer = 0
+        self._combo_finisher_mult = 1.0
+        self.no_hit_streak = 0  # 无伤连击数
+        self.best_no_hit_streak = 0
+        self.consecutive_victories = 0  # 连续胜利数
+        self._player_hit_this_battle = False  # 本场战斗是否受击
+        
+        # 游戏模式
+        self.game_mode = 'normal'  # 'normal', 'endless', 'daily'
+        self.endless_enabled = False
+        self.daily_seed = 0
+        
+        # 转生系统
+        self.rebirth_count = 0
+        self.rebirth_points = 0
+        self.rebirth_perks = {}
+        
+        # 拍卖行 / 黑市
+        self.auction_items = []
+        self.auction_active = False
+        self.black_market_active = False
+        self.selected_auction_index = 0
+        self.selected_bm_index = 0
+        
+        # 战斗循环处理器（由 main.py 设置）
+        self._combat_loop = None
         
         # 新手村状态
         self.in_village = True
+
+        # 教程/帮助系统
+        self.tutorial_step = 0          # 当前教程步骤索引
+        self.tutorial_from_state = None # 进入教程前的状态，用于返回
+        self.help_section = 'game_controls'  # 帮助文档当前章节
         self.dungeon_floor = 1
         self.enemies_defeated_floor = 0
-        self.enemies_per_floor = 3  # 每层需要击败的敌人数
+        self.enemies_per_floor = 5  # 每层需要击败的敌人数
+        self.boss_floor_interval = 3  # 每N层出现一次BOSS（第3、6、9...层）
+        self.first_boss_buff_given = False  # 首次BOSS增益仅在第一次BOSS战时提供
+    
+    def get_difficulty(self):
+        return self.settings.get('difficulty', 'normal')
+    
+    def get_difficulty_mod(self):
+        return DIFFICULTY_MODIFIERS.get(self.get_difficulty(), DIFFICULTY_MODIFIERS['normal'])
+    
+    def trigger_event(self, event_type, data=None):
+        """发送事件到 EventSystem，附带当前玩家引用（用于成就检查）"""
+        try:
+            EventSystem.get().trigger_event(event_type, data, self.player)
+        except Exception:
+            pass
     
     def select_class(self, class_index):
         """选择职业开始游戏"""
         from character import CLASSES
-        from items import create_item_instance
+        from items import create_item_instance, find_item_by
         class_keys = list(CLASSES.keys())
         if 0 <= class_index < len(class_keys):
             class_key = class_keys[class_index]
             self.player = Player(char_class=class_key)
             self.player.equipment = {}
             
-            self.player.inventory.append(create_item_instance('small_health_potion', 3))
-            self.player.inventory.append(create_item_instance('small_mp_potion', 2))
-            self.player.inventory.append(create_item_instance('iron_sword'))
+            # 从自动生成物品池中查找初始物品
+            hp_potion = find_item_by(item_type='consumable', effect_key='heal')
+            mp_potion = find_item_by(item_type='consumable', effect_key='restore_mp')
+            weapon = find_item_by(item_type='equipment', slot='weapon')
+            
+            if hp_potion:
+                self.player.inventory.append(create_item_instance(hp_potion['id'], 3))
+            if mp_potion:
+                self.player.inventory.append(create_item_instance(mp_potion['id'], 2))
+            if weapon:
+                self.player.inventory.append(create_item_instance(weapon['id']))
             
             self.state = 'game'
             self.refresh_shop()
             self.add_log(f"欢迎来到肉鸽RPG！你选择了 {CLASSES[class_key]['name']} 职业")
             self.add_log("按 [空格] 开始战斗")
-            self.add_log("你获得了初始物品：小型治疗药水x3、小型魔力药水x2、铁剑")
+            names = []
+            if hp_potion: names.append(f"{hp_potion['name']}x3")
+            if mp_potion: names.append(f"{mp_potion['name']}x2")
+            if weapon: names.append(weapon['name'])
+            self.add_log(f"你获得了初始物品：{'、'.join(names) if names else '无'}")
+            self.trigger_event(EventType.GAME_STARTED, {'char_class': class_key})
+            
+            # 应用游戏模式
+            try:
+                from game_modes import apply_game_mode
+                apply_game_mode(self, self.game_mode)
+            except Exception:
+                pass
+            
+            # 应用转生永久增益
+            try:
+                from rebirth import apply_rebirth_perks
+                apply_rebirth_perks(self)
+            except Exception:
+                pass
         
     def add_log(self, message, color=(255, 255, 255)):
         """添加日志"""
@@ -82,18 +204,120 @@ class GameState:
         if len(self.log_messages) > 50:
             self.log_messages.pop(0)
     
+    def set_combat_loop(self, combat_loop):
+        """设置战斗循环处理器"""
+        self._combat_loop = combat_loop
+    
     def start_battle(self):
         """开始战斗"""
         if not self.battle_active:
-            self.current_enemy = get_random_enemy(self.dungeon_floor)
+            self.current_enemy = get_random_enemy(self.dungeon_floor, self.get_difficulty())
             self.battle_active = True
             self.player_turn = True
             self.turn_count = 0
             self.in_battle = True
             self.active_menu = 'action'
             self.selected_action = 0
+            # 重置连击状态，防止跨战斗延续
+            self.current_combo = 0
+            self.combo_timer = 0
+            self._player_hit_this_battle = False
             self.add_log(f"遭遇了 {self.current_enemy.name}！", (255, 200, 100))
             self.add_log(f"等级 {self.current_enemy.level} 的敌人")
+            # 图鉴记录
+            try:
+                from bestiary import BestiaryManager
+                BestiaryManager.get().record_enemy(self.current_enemy.name, self.dungeon_floor)
+            except Exception:
+                pass
+            # 重置战斗循环状态
+            if self._combat_loop:
+                self._combat_loop.reset()
+
+    def start_elite_battle(self):
+        """开始精英战斗（敌人属性更强，奖励更高）"""
+        if not self.battle_active:
+            enemy = get_random_enemy(self.dungeon_floor, self.get_difficulty())
+            # 精英化：属性提升 50%
+            enemy.max_hp = int(enemy.max_hp * 1.5)
+            enemy.hp = enemy.max_hp
+            enemy.attack = int(enemy.attack * 1.4)
+            enemy.defense = int(enemy.defense * 1.3)
+            enemy.exp_reward = int(enemy.exp_reward * 2.0)
+            enemy.gold_reward = int(enemy.gold_reward * 2.5)
+            enemy.name = f"精英·{enemy.name}"
+            self.current_enemy = enemy
+            self.battle_active = True
+            self.player_turn = True
+            self.turn_count = 0
+            self.in_battle = True
+            self.active_menu = 'action'
+            self.selected_action = 0
+            # 重置连击状态
+            self.current_combo = 0
+            self.combo_timer = 0
+            self._player_hit_this_battle = False
+            self.add_log(f"遭遇了 {self.current_enemy.name}！", (255, 100, 100))
+            self.add_log(f"等级 {self.current_enemy.level} 的精英敌人")
+            try:
+                from bestiary import BestiaryManager
+                BestiaryManager.get().record_enemy(self.current_enemy.name, self.dungeon_floor)
+            except Exception:
+                pass
+            # 重置战斗循环状态
+            if self._combat_loop:
+                self._combat_loop.reset()
+
+    def trigger_random_event(self):
+        """触发随机事件"""
+        from random_events import get_random_event
+        event = get_random_event(self.dungeon_floor)
+        self.pending_random_event = event
+        self.active_menu = 'random_event'
+        self.event_choices_made += 1
+        self.add_log(f"【随机事件】{event.title}", (255, 200, 100))
+        self.add_log(event.desc, (200, 200, 255))
+
+    def resolve_random_event(self, choice_index):
+        """处理玩家选择的随机事件选项"""
+        if not self.pending_random_event:
+            return
+        event = self.pending_random_event
+        if choice_index < 0 or choice_index >= len(event.choices):
+            return
+        choice = event.choices[choice_index]
+        result_text = choice['effect'](self.player, self)
+        self.add_log(result_text, (255, 255, 200))
+        self.pending_random_event = None
+        self.active_menu = None
+
+    def select_room(self, room_index):
+        """选择房间并执行效果"""
+        from room_system import execute_room_effect
+        if room_index < 0 or room_index >= len(self.room_choices):
+            return
+        room = self.room_choices[room_index]
+        self.current_room_type = room.room_type
+        messages, trigger_battle, is_elite = execute_room_effect(room.room_type, self.player, self)
+        for msg, color in messages:
+            self.add_log(msg, color)
+        self.room_choices = []
+        # event room: execute_room_effect sets active_menu='random_event';
+        # preserve that state so the event dialog can be shown.
+        if not self.pending_random_event:
+            self.active_menu = None
+        
+        if trigger_battle:
+            if room.room_type == 'arena':
+                # 竞技场：使用特殊标记，后续战斗逻辑可据此调整奖励
+                self._in_arena = True
+                self._arena_battle_count = getattr(self, '_arena_battle_count', 2)
+                self._arena_reward_mult = getattr(self, '_arena_reward_mult', 1.5)
+            
+            if is_elite:
+                self.start_elite_battle()
+            else:
+                self.start_battle()
     
     def end_battle(self, victory=True):
         """结束战斗"""
@@ -103,38 +327,222 @@ class GameState:
         
         if victory:
             enemy = self.current_enemy
-            self.player.gain_exp(enemy.exp_reward)
-            self.player.gold += enemy.gold_reward
-            self.total_kills += 1
-            self.total_gold += enemy.gold_reward
-            self.enemies_defeated_floor += 1
-            self.add_log(f"胜利！获得 {enemy.exp_reward} 经验和 {enemy.gold_reward} 金币", (100, 255, 100))
+            diff_mod = self.get_difficulty_mod()
             
-            from items import drop_random_item
-            dropped_item = drop_random_item(self.dungeon_floor)
-            if dropped_item:
-                self.player.inventory.append(dropped_item)
-                self.add_log(f"获得物品：{dropped_item['icon']} {dropped_item['name']}", (100, 200, 255))
+            # 连击奖励系数
+            combo_mult = self._combo_finisher_mult if hasattr(self, '_combo_finisher_mult') and self._combo_finisher_mult > 1.0 else 1.0
+            
+            # 记录最高连击
+            if self.current_combo > self.max_combo_reached:
+                self.max_combo_reached = self.current_combo
+            
+            # 连续胜利
+            self.consecutive_victories += 1
+            
+            # 难度加成：经验 × player_exp 系数；金币 × player_gold 系数（再乘天赋加成）
+            actual_exp = int(enemy.exp_reward * diff_mod.get('player_exp', 1.0) * combo_mult)
+            self.player.gain_exp(actual_exp)
+            gold_bonus_mult = 1.0 + self.player.get_talent_stat('gold_bonus', 0) / 100.0 if hasattr(self.player, 'get_talent_stat') else 1.0
+            actual_gold = int(enemy.gold_reward * gold_bonus_mult * diff_mod.get('player_gold', 1.0) * combo_mult)
+            
+            # 连续胜利额外奖励
+            streak_bonus_gold = 0
+            if self.consecutive_victories >= 3:
+                streak_bonus_gold = int(actual_gold * 0.1 * min(5, self.consecutive_victories - 2))
+                actual_gold += streak_bonus_gold
+            
+            # 无伤奖励
+            no_hit_bonus_gold = 0
+            no_hit_bonus_exp = 0
+            if hasattr(self, '_player_hit_this_battle') and not self._player_hit_this_battle:
+                self.no_hit_streak += 1
+                self.best_no_hit_streak = max(self.best_no_hit_streak, self.no_hit_streak)
+                no_hit_bonus_gold = int(actual_gold * 0.15 * min(5, self.no_hit_streak))
+                actual_gold += no_hit_bonus_gold
+                no_hit_bonus_exp = int(actual_exp * 0.10 * min(5, self.no_hit_streak))
+                actual_exp += no_hit_bonus_exp
+            else:
+                self.no_hit_streak = 0
+            
+            self.player.gold += actual_gold
+            self.total_kills += 1
+            self.total_gold += actual_gold
+            is_boss = bool(hasattr(enemy, 'is_boss') and enemy.is_boss)
+            if not is_boss:
+                self.enemies_defeated_floor += 1
+            
+            # 构建奖励消息
+            reward_parts = [f"{actual_exp} 经验", f"{actual_gold} 金币"]
+            if combo_mult > 1.0:
+                reward_parts.append(f"连击加成 x{combo_mult:.1f}")
+            if streak_bonus_gold > 0:
+                reward_parts.append(f"连胜奖励 +{streak_bonus_gold}")
+            if no_hit_bonus_gold > 0 or no_hit_bonus_exp > 0:
+                reward_parts.append(f"无伤 x{self.no_hit_streak} +{no_hit_bonus_gold}金 +{no_hit_bonus_exp}经验")
+            
+            # 竞技场额外奖励
+            if hasattr(self, '_in_arena') and self._in_arena:
+                arena_mult = getattr(self, '_arena_reward_mult', 1.5)
+                arena_bonus_exp = int(actual_exp * (arena_mult - 1))
+                arena_bonus_gold = int(actual_gold * (arena_mult - 1))
+                actual_exp += arena_bonus_exp
+                actual_gold += arena_bonus_gold
+                self.player.gain_exp(arena_bonus_exp)
+                self.player.gold += arena_bonus_gold
+                self.total_gold += arena_bonus_gold
+                reward_parts.append(f"竞技场 x{arena_mult:.1f}")
+                self.add_log(f"🏟 竞技场奖励：额外 {arena_bonus_exp} 经验和 {arena_bonus_gold} 金币！", (255, 150, 50))
+                
+                # 检查竞技场是否完成
+                self._arena_battle_count = getattr(self, '_arena_battle_count', 2) - 1
+                if self._arena_battle_count <= 0:
+                    self._in_arena = False
+                    self.add_log("🏆 竞技场挑战完成！", (255, 215, 0))
+                else:
+                    self.add_log(f"竞技场还有 {self._arena_battle_count} 场战斗！", (255, 180, 50))
+            
+            self.add_log(f"胜利！获得 {'、'.join(reward_parts)}", (100, 255, 100))
+            
+            if self.get_difficulty() != 'normal':
+                diff_label = {'easy': '简单', 'hard': '困难'}.get(self.get_difficulty(), self.get_difficulty())
+                self.add_log(f"（{diff_label}难度奖励加成）", (255, 215, 0))
+            
+            if self.consecutive_victories >= 3:
+                self.add_log(f"🔥 {self.consecutive_victories} 连胜！士气高涨！", (255, 180, 50))
+            
+            self.trigger_event(EventType.EXP_GAINED, {'amount': actual_exp, 'source': 'enemy'})
+            self.trigger_event(EventType.GOLD_GAINED, {'amount': actual_gold, 'source': 'enemy'})
+            self.trigger_event(EventType.BATTLE_VICTORY, {'enemy_name': enemy.name, 'is_boss': is_boss, 'floor': self.dungeon_floor, 'combo': self.current_combo})
+            if is_boss:
+                self.trigger_event(EventType.BOSS_DEFEATED, {'enemy_name': enemy.name, 'floor': self.dungeon_floor})
+            
+            from items import drop_random_item, roll_rarity, get_random_item_by_rarity, create_item_instance, ITEM_RARITY, generate_boss_drop
+            
+            if hasattr(enemy, 'is_boss') and enemy.is_boss:
+                boss_bonus_gold = int(50 * self.dungeon_floor * diff_mod.get('player_gold', 1.0))
+                # 连击加成应用于BOSS奖励
+                if combo_mult > 1.0:
+                    boss_bonus_gold = int(boss_bonus_gold * combo_mult)
+                self.player.gold += boss_bonus_gold
+                self.total_gold += boss_bonus_gold
+                self.add_log(f"🏆 BOSS奖励：额外获得 {boss_bonus_gold} 金币！", (255, 215, 0))
+                self.trigger_event(EventType.GOLD_GAINED, {'amount': boss_bonus_gold, 'source': 'boss_bonus'})
+                
+                self.player.heal(self.player.max_hp)
+                self.player.restore_mp(self.player.max_mp)
+                self.add_log("✨ 完全恢复了HP和MP！", (100, 255, 150))
+                
+                # 连胜奖励额外物品
+                if self.consecutive_victories >= 5:
+                    from items import drop_random_item
+                    bonus_item = drop_random_item(self.dungeon_floor + 2)
+                    if bonus_item:
+                        self.player.inventory.append(bonus_item)
+                        self.add_log(f"🎁 连胜奖励：{bonus_item['icon']} {bonus_item['name']}", (255, 180, 50))
+                
+                # BOSS专属掉落
+                boss_drops = generate_boss_drop(self.dungeon_floor)
+                for dropped_item in boss_drops:
+                    self.player.inventory.append(dropped_item)
+                    rarity = dropped_item.get('rarity', 'common')
+                    rarity_color = ITEM_RARITY.get(rarity, {}).get('color', (255, 255, 255))
+                    self.add_log(f"🎁 BOSS掉落：{dropped_item['icon']} {dropped_item['name']}", rarity_color)
+                    self.trigger_event(EventType.ITEM_PICKUP, {'name': dropped_item.get('name'), 'rarity': rarity})
+            else:
+                dropped_item = drop_random_item(self.dungeon_floor)
+                if dropped_item:
+                    self.player.inventory.append(dropped_item)
+                    self.add_log(f"获得物品：{dropped_item['icon']} {dropped_item['name']}", (100, 200, 255))
+                    self.trigger_event(EventType.ITEM_PICKUP, {'name': dropped_item.get('name'), 'rarity': dropped_item.get('rarity', 'common')})
+            
+            # 重置连击终结奖励系数（已消费完毕）
+            self._combo_finisher_mult = 1.0
             
             # 检查是否完成当前层
             if self.enemies_defeated_floor >= self.enemies_per_floor:
                 self.dungeon_floor += 1
                 self.enemies_defeated_floor = 0
+                self.event_choices_made = 0  # 重置事件计数
                 self.refresh_shop()
                 self.add_log(f"=== 进入第 {self.dungeon_floor} 层 ===", (255, 215, 0))
+                self.trigger_event(EventType.FLOOR_ENTERED, {'floor': self.dungeon_floor})
                 # 奖励
-                bonus_gold = 20 * self.dungeon_floor
+                bonus_gold = int(20 * self.dungeon_floor * diff_mod.get('player_gold', 1.0))
                 self.player.gold += bonus_gold
                 self.add_log(f"层数奖励：{bonus_gold} 金币", (255, 215, 0))
-                # 恢复少量HP/MP
-                self.player.heal(15)
-                self.player.restore_mp(10)
-                self.add_log("恢复了一些状态", (100, 200, 255))
+                self.trigger_event(EventType.GOLD_GAINED, {'amount': bonus_gold, 'source': 'floor_reward'})
+                # 仅在特定层数生成BOSS，为玩家提供发育过渡期
+                if self.dungeon_floor % self.boss_floor_interval == 0:
+                    # BOSS战前整顿
+                    self.player.heal(self.player.max_hp)
+                    self.player.restore_mp(self.player.max_mp)
+                    
+                    # 仅首次BOSS提供增益
+                    if not self.first_boss_buff_given:
+                        boss_shield = 100 + self.dungeon_floor * 25
+                        self.player.shield += boss_shield
+                        self.player.add_status('def_up', 40, 3, '备战')
+                        self.player.add_status('atk_up', 30, 3, '战意')
+                        self.add_log("BOSS战前整顿：HP/MP已完全恢复！", (100, 255, 150))
+                        self.add_log(f"首次BOSS增益：获得 {boss_shield} 点护盾、40%防御与30%攻击增益（持续3回合）", (100, 200, 255))
+                        self.first_boss_buff_given = True
+                    else:
+                        self.add_log("BOSS战前整顿：HP/MP已完全恢复！", (100, 255, 150))
+                    # 生成BOSS并开始战斗
+                    self.current_enemy = get_boss_enemy(self.dungeon_floor, self.get_difficulty())
+                    if self.current_enemy:
+                        self.battle_active = True
+                        self.in_battle = True
+                        self.active_menu = 'action'
+                        self.player_turn = True
+                        self.turn_count = 0
+                        self.selected_action = 0
+                        self.current_combo = 0
+                        self.combo_timer = 0
+                        self._player_hit_this_battle = False
+                        self.add_log(f"⚠️ BOSS出现！{self.current_enemy.name}！⚠️", (255, 0, 0))
+                        self.add_log("准备战斗！", (255, 200, 0))
+                        # 重置战斗循环状态
+                        if self._combat_loop:
+                            self._combat_loop.reset()
+                    else:
+                        self.current_enemy = None
+                else:
+                    # 非BOSS层：弹出房间选择界面（roguelike核心机制）
+                    from room_system import generate_room_choices
+                    self.room_choices = generate_room_choices(self.dungeon_floor, count=3, game_state=self)
+                    self.selected_room_index = 0
+                    self.active_menu = 'room_select'
+                    self.add_log("选择你要前往的房间！", (255, 215, 0))
+                    self.player.heal(15)
+                    self.player.restore_mp(10)
+                    self.current_enemy = None
+            else:
+                self.current_enemy = None
         else:
             self.add_log("战斗失败...", (255, 50, 50))
             self.game_over = True
-        
-        self.current_enemy = None
+            self.current_combo = 0
+            self.combo_timer = 0
+            self.consecutive_victories = 0
+            self.no_hit_streak = 0
+            self._combo_finisher_mult = 1.0
+            self.current_enemy = None
+            
+            # 记录游戏模式成绩
+            try:
+                from game_modes import GameRecordManager, calculate_score
+                rm = GameRecordManager.get()
+                if self.game_mode == 'endless':
+                    rm.record_endless_run(self.dungeon_floor, self.total_kills)
+                    rec = rm.get_endless_records()
+                    self.add_log(f"【无尽模式记录】最高层数: {rec.get('max_floor', 0)} | 最高击杀: {rec.get('max_kills', 0)}", (255, 215, 0))
+                elif self.game_mode == 'daily':
+                    score = calculate_score(self)
+                    rm.record_daily_result(score, self.dungeon_floor)
+                    self.add_log(f"【每日挑战】本次分数: {score} | 到达层数: {self.dungeon_floor}", (100, 200, 255))
+            except Exception:
+                pass
     
     def escape_battle(self):
         """逃离战斗"""
@@ -156,9 +564,81 @@ class GameState:
     
     def refresh_shop(self):
         from items import generate_shop_inventory
-        self.shop_inventory = generate_shop_inventory(self.dungeon_floor)
+        # 生成全部商品（不按筛选），然后缓存为原始库存
+        self._shop_base_inventory = generate_shop_inventory(self.dungeon_floor, count=24)
+        # 应用当前筛选
+        self._apply_shop_filter()
         self.selected_shop_index = 0
         self.shop_page = 0
+        # 同时刷新拍卖行
+        self.refresh_auction()
+    
+    def _apply_shop_filter(self):
+        """根据当前筛选条件过滤原始库存"""
+        from items import SHOP_CATEGORY_GROUPS
+        group = SHOP_CATEGORY_GROUPS.get(self.shop_category_filter, SHOP_CATEGORY_GROUPS['all'])
+        filter_cats = group.get('categories')
+        if not filter_cats:
+            # 全部：直接使用原始库存
+            self.shop_inventory = list(self._shop_base_inventory)
+        else:
+            # 筛选：只保留符合类别的物品
+            filter_cats_set = set(filter_cats)
+            self.shop_inventory = [
+                item for item in self._shop_base_inventory
+                if item.get('category') in filter_cats_set
+            ]
+        self.selected_shop_index = 0
+        self.shop_page = 0
+    
+    def refresh_auction(self):
+        """刷新拍卖行物品"""
+        try:
+            from auction import generate_auction_items
+            self.auction_items = generate_auction_items(self.dungeon_floor, count=6)
+        except Exception:
+            self.auction_items = []
+    
+    def buy_auction_item(self, index):
+        """购买拍卖行物品"""
+        if index < 0 or index >= len(self.auction_items):
+            return False, "无效的选择"
+        entry = self.auction_items[index]
+        price = entry['auction_price']
+        if self.player.gold < price:
+            return False, "金币不足"
+        self.player.gold -= price
+        item = dict(entry['item'])
+        # 附带词条
+        try:
+            from affixes import apply_affixes_to_item
+            apply_affixes_to_item(item)
+        except Exception:
+            pass
+        self.player.inventory.append(item)
+        self.auction_items.pop(index)
+        return True, f"以 {price} 金币拍得 {item.get('name', '物品')}！"
+    
+    def execute_black_market_purchase(self, index):
+        """执行黑市购买"""
+        try:
+            from auction import get_black_market_items, execute_black_market_purchase as _exec
+            items = get_black_market_items()
+            if index < 0 or index >= len(items):
+                return False, "无效的选择"
+            return _exec(self, items[index])
+        except Exception as e:
+            return False, f"交易失败: {e}"
+    
+    def set_shop_filter(self, category_filter):
+        """设置商店分类筛选（不重新生成商品）"""
+        self.shop_category_filter = category_filter
+        # 如果没有原始库存（首次进入商店），则生成一次
+        if not self._shop_base_inventory:
+            self.refresh_shop()
+        else:
+            # 否则只是重新过滤
+            self._apply_shop_filter()
     
     def buy_shop_item(self, index):
         if not self.shop_inventory:
@@ -169,14 +649,20 @@ class GameState:
         price = item.get('buy_price', 0)
         if self.player.gold < price:
             return False, "金币不足"
-        from items import create_item_instance
-        bought_item = create_item_instance(item['id'])
-        if not bought_item:
-            return False, "商品数据异常"
+        # 创建物品实例，保留所有 AI 元数据
+        bought_item = dict(item)  # 复制完整的商店物品数据
+        bought_item['quantity'] = 1
         bought_item['buy_price'] = price
         self.player.gold -= price
         self.player.inventory.append(bought_item)
-        self.add_log(f"购买了 {bought_item['icon']} {bought_item['name']}，花费 {price} 金币", (255, 215, 0))
+        self.add_log(f"购买了 {bought_item.get('name', bought_item.get('icon', '?'))}，花费 {price} 金币", (255, 215, 0))
+        self.trigger_event(EventType.ITEM_BOUGHT, {
+            'item_id': item.get('id'),
+            'name': item.get('name'),
+            'rarity': item.get('rarity'),
+            'price': price,
+        })
+        self.trigger_event(EventType.GOLD_GAINED, {'amount': -price, 'source': 'shop'})
         return True, "购买成功"
     
     def get_enemy_info(self):
@@ -193,3 +679,64 @@ class GameState:
                 'gold_reward': self.current_enemy.gold_reward,
             }
         return None
+
+    # ===== 存档/读档 =====
+
+    def save_to_slot(self, slot_index):
+        """保存到指定槽位。返回 (ok, message)"""
+        if not self.player:
+            return False, '游戏尚未开始，无法存档'
+        if self.state not in ('game', 'pause_menu'):
+            return False, '当前状态无法存档'
+        try:
+            import save_manager
+            save_manager.save_game(self, slot_index)
+            return True, '存档成功'
+        except Exception as e:
+            return False, f'存档失败: {e}'
+
+    def load_from_slot(self, slot_index):
+        """从指定槽位读档。返回 (ok, message)"""
+        try:
+            import save_manager
+            ok, msg = save_manager.load_game(self, slot_index)
+            return ok, msg
+        except Exception as e:
+            return False, f'读档失败: {e}'
+
+    def auto_save(self):
+        """自动存档（当 settings.auto_save=True 时由主循环调用）"""
+        if not self.settings.get('auto_save', True):
+            return False, ''
+        if not self.player or self.state not in ('game', 'pause_menu'):
+            return False, ''
+        try:
+            import save_manager
+            save_manager.save_game(self, 'auto')
+            return True, '自动存档成功'
+        except Exception:
+            return False, ''
+
+    def list_save_slots(self):
+        """返回 (slots_list, auto_info)"""
+        try:
+            import save_manager
+            return save_manager.list_slots()
+        except Exception:
+            return [None] * SAVE_SLOT_COUNT, None
+
+    def set_save_notification(self, text, color=(100, 255, 100), duration_ms=2200):
+        """屏幕顶部浮层通知（"存档成功"/"读档成功"等）"""
+        self.save_notification_text = text
+        self.save_notification_color = color
+        self.save_notification_timer = duration_ms
+
+    def add_save_notification(self, text, color=(100, 255, 100), duration_ms=2200):
+        """ set_save_notification 的别名，与 add_log 风格一致 """
+        self.set_save_notification(text, color, duration_ms)
+
+    def tick_save_notification(self, dt_ms):
+        if self.save_notification_timer > 0:
+            self.save_notification_timer -= dt_ms
+            if self.save_notification_timer <= 0:
+                self.save_notification_text = ''
