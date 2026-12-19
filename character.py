@@ -296,6 +296,10 @@ class Player(Character):
         # 技能升级系统
         self.skill_levels = [1] * len(self.skills)  # 每个技能的等级
         self.skill_points = 0  # 可用技能点
+        # 技能解锁系统: 初始仅解锁前4个技能, 其余随角色等级提升自动解锁
+        self.unlocked_skills = set()
+        self.pending_skill_unlock_messages = []
+        self.unlock_skills_for_level(notify=False)
         
         # 天赋系统
         self.talent_points = 0  # 可用天赋点
@@ -306,10 +310,67 @@ class Player(Character):
         # 元素抗性
         self.element_resist = {'fire': 0, 'ice': 0, 'lightning': 0, 'poison': 0, 'shadow': 0}
 
+    def get_skill_unlock_level(self, skill_index):
+        """返回技能的解锁等级(初始技能为1级)"""
+        from data.classes import INITIAL_UNLOCKED_SKILL_COUNT, SKILL_UNLOCK_LEVELS
+        if skill_index < 0 or skill_index >= len(self.skills):
+            return 1
+        if skill_index < INITIAL_UNLOCKED_SKILL_COUNT:
+            return 1
+        if skill_index < len(SKILL_UNLOCK_LEVELS):
+            return SKILL_UNLOCK_LEVELS[skill_index]
+        return 1
+
+    def is_skill_unlocked(self, skill_index):
+        """技能是否已解锁"""
+        if skill_index < 0 or skill_index >= len(self.skills):
+            return False
+        if not hasattr(self, 'unlocked_skills'):
+            self.unlocked_skills = set()
+        return skill_index in self.unlocked_skills
+
+    def unlock_skills_for_level(self, notify=True):
+        """按当前等级解锁技能, 返回本次新解锁的技能索引列表"""
+        from data.classes import INITIAL_UNLOCKED_SKILL_COUNT
+        if not hasattr(self, 'unlocked_skills'):
+            self.unlocked_skills = set()
+        if not hasattr(self, 'pending_skill_unlock_messages'):
+            self.pending_skill_unlock_messages = []
+        newly = []
+        for idx in range(len(self.skills)):
+            if idx in self.unlocked_skills:
+                continue
+            # 前N个技能为初始技能, 始终解锁
+            required = 1 if idx < INITIAL_UNLOCKED_SKILL_COUNT else self.get_skill_unlock_level(idx)
+            if required <= self.level:
+                self.unlocked_skills.add(idx)
+                newly.append(idx)
+                if notify and idx >= INITIAL_UNLOCKED_SKILL_COUNT:
+                    name = self.skills[idx].get('name', f'技能{idx + 1}')
+                    self.pending_skill_unlock_messages.append(
+                        f"★ 解锁新技能：{name}（{required}级解锁）")
+        return newly
+
+    def consume_skill_unlock_messages(self):
+        """取出并清空待显示的技能解锁提示"""
+        msgs = getattr(self, 'pending_skill_unlock_messages', None) or []
+        if msgs:
+            self.pending_skill_unlock_messages = []
+        return msgs
+
+    def level_up(self):
+        """升级并检查是否有新技能解锁"""
+        super().level_up()
+        self.unlock_skills_for_level(notify=True)
+        return True
+
     def upgrade_skill(self, skill_index):
         """升级技能，消耗1技能点"""
         if skill_index >= len(self.skills):
             return False, "技能不存在"
+        if not self.is_skill_unlocked(skill_index):
+            required = self.get_skill_unlock_level(skill_index)
+            return False, f"{self.skills[skill_index]['name']}尚未解锁（需要等级 {required}）"
         if self.skill_points <= 0:
             return False, "没有可用技能点"
         if self.skill_levels[skill_index] >= 5:
@@ -462,6 +523,82 @@ class Player(Character):
             base += getattr(self, 'element_resist', {}).get(element, 0)
         return max(0, min(80, base))  # 最多80%抗性
 
+    def get_detailed_stat_groups(self):
+        """返回状态界面详细属性分组: [(分组标题, [(属性名, 显示值), ...]), ...]
+
+        所有数值均按战斗实际生效规则计算(含上限钳制/合并反伤), 供 UI 只读展示。
+        """
+        from items import EQUIP_STAT_DISPLAY_NAMES as names, ELEMENT_DISPLAY_NAMES as elem_names
+        from talents import RATE_CAPS
+
+        def pct(v):
+            return f"{int(round(v))}%"
+
+        def bonus_pct(v):
+            return f"+{int(round(v))}%"
+
+        def flat(v):
+            return str(int(round(v)))
+
+        atk = self.get_attack_power(with_variance=False)
+        dfn = self.get_defense()
+        atk_text = f"{atk} (基础 {self.attack})" if atk != self.attack else str(atk)
+        dfn_text = f"{dfn} (基础 {self.defense})" if dfn != self.defense else str(dfn)
+
+        # 荆棘反伤 = thorns + damage_reflect, 合并后上限75%(与 take_damage 一致)
+        thorns = min(RATE_CAPS.get('thorns', 75), max(0,
+            self.get_talent_stat('thorns', 0) + self.get_talent_stat('damage_reflect', 0)))
+        # 闪避/破甲/状态抗性按战斗实际钳制上限显示
+        dodge = min(50, max(0, self.get_talent_stat('dodge_rate', 0)))
+        armor_pierce = min(90, max(0, self.get_talent_stat('armor_pierce', 0)))
+        status_resist = min(60, max(0, self.get_talent_stat('status_resist', 0)))
+
+        basic = [
+            ('等级', str(self.level)),
+            ('生命', f"{self.hp}/{self.max_hp}"),
+            ('魔力', f"{self.mp}/{self.max_mp}"),
+            ('护盾', flat(getattr(self, 'shield', 0))),
+            (names['attack'], atk_text),
+            (names['defense'], dfn_text),
+            (names['speed'], str(self.speed)),
+            ('经验', f"{self.exp}/{self.exp_to_next}"),
+            ('金币', str(getattr(self, 'gold', 0))),
+            ('技能点', str(getattr(self, 'skill_points', 0))),
+            ('天赋点', str(getattr(self, 'talent_points', 0))),
+        ]
+
+        combat = [
+            (names['crit_rate'], pct(self.get_talent_rate('crit_rate') * 100)),
+            (names['crit_damage'], pct(150 + self.get_talent_stat('crit_damage', 0))),
+            (names['double_strike_chance'], pct(self.get_talent_rate('double_strike_chance') * 100)),
+            (names['execute_threshold'], pct(self.get_talent_rate('execute_threshold') * 100)),
+            (names['lifesteal'], pct(self.get_talent_rate('lifesteal') * 100)),
+            (names['dodge_rate'], pct(dodge)),
+            (names['dmg_reduction'], pct(self.get_talent_rate('dmg_reduction') * 100)),
+            (names['thorns'], pct(thorns)),
+            (names['shield_per_battle'], flat(self.get_talent_stat('shield_per_battle', 0))),
+            (names['armor_pierce'], pct(armor_pierce)),
+            (names['status_resist'], pct(status_resist)),
+            (names['hp_regen'], f"+{flat(self.get_talent_stat('hp_regen', 0))}/回合"),
+            (names['mp_regen'], f"+{flat(self.get_talent_stat('mp_regen', 0))}/回合"),
+            (names['gold_bonus'], bonus_pct(self.get_talent_stat('gold_bonus', 0))),
+            (names['exp_bonus'], bonus_pct(self.get_talent_stat('exp_bonus', 0))),
+            (names['skill_power_mult'], bonus_pct(self.get_talent_stat('skill_power_mult', 0))),
+            (names['elem_damage_mult'], bonus_pct(self.get_talent_stat('elem_damage_mult', 0))),
+        ]
+
+        elem_dmg = self.get_total_element_dmg()
+        element_rows = []
+        for elem in ('fire', 'ice', 'lightning', 'poison', 'shadow'):
+            val = elem_dmg.get(elem, 0)
+            element_rows.append((f"{elem_names.get(elem, elem)}伤害", f"+{flat(val)}" if val > 0 else "0"))
+        element_rows.append(('元素伤害合计', f"+{flat(sum(elem_dmg.values()))}"))
+        element_rows.append((names['elem_resist'], pct(self.get_element_resist())))
+        for elem in ('fire', 'ice', 'lightning', 'poison', 'shadow'):
+            element_rows.append((f"{elem_names.get(elem, elem)}抗性", pct(self.get_element_resist(elem))))
+
+        return [('基础属性', basic), ('战斗属性', combat), ('元素属性', element_rows)]
+
     # ===== 元素伤害 =====
 
     def calculate_attack(self, target):
@@ -540,6 +677,9 @@ class Player(Character):
         """使用技能"""
         if skill_index >= len(self.skills):
             return None, "技能不存在"
+        if not self.is_skill_unlocked(skill_index):
+            required = self.get_skill_unlock_level(skill_index)
+            return None, f"{self.skills[skill_index]['name']}尚未解锁（需要等级 {required}）"
         
         skill = self.skills[skill_index]
         skill_mult = self.get_skill_multiplier(skill_index)

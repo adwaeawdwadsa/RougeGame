@@ -194,6 +194,12 @@ class CombatLoop:
     def _use_skill(self, skill_index):
         """使用指定索引的技能"""
         gs = self.game_state
+        player = gs.player
+        if hasattr(player, 'is_skill_unlocked') and not player.is_skill_unlocked(skill_index):
+            if 0 <= skill_index < len(player.skills):
+                required = player.get_skill_unlock_level(skill_index) if hasattr(player, 'get_skill_unlock_level') else 1
+                gs.add_log(f"{player.skills[skill_index]['name']}尚未解锁（需要等级 {required}）", (255, 100, 100))
+            return
         result = CombatSystem.perform_turn(gs, 'skill', skill_index)
         self._on_turn_result(result)
     
@@ -224,6 +230,9 @@ class CombatLoop:
         gs = self.game_state
         if event.key in (pygame.K_ESCAPE, pygame.K_BACKSPACE):
             gs.active_menu = self.MENU_ACTION
+            return True
+        if event.key == pygame.K_TAB:
+            gs.status_detail_view = not getattr(gs, 'status_detail_view', False)
             return True
         return False
     

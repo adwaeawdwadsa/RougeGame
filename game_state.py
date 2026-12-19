@@ -55,6 +55,7 @@ class GameState:
         self.achievement_scroll = 0
         self.ach_cat_tab = 0
         self.ach_rarity_tab = 0
+        self.status_detail_view = False  # 状态界面: False=基础属性, True=详细属性
         
         # 背包状态
         self.selected_item_index = -1
@@ -277,9 +278,14 @@ class GameState:
         
     def add_log(self, message, color=(255, 255, 255)):
         """添加日志"""
+        # 升级解锁新技能的提示在下次写日志时统一输出
+        player = getattr(self, 'player', None)
+        if player is not None and hasattr(player, 'consume_skill_unlock_messages'):
+            for unlock_msg in player.consume_skill_unlock_messages():
+                self.log_messages.append((unlock_msg, (255, 215, 0)))
         self.log_messages.append((message, color))
         if len(self.log_messages) > 50:
-            self.log_messages.pop(0)
+            del self.log_messages[:-50]
     
     def set_combat_loop(self, combat_loop):
         """设置战斗循环处理器"""

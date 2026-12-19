@@ -40,6 +40,8 @@ class ClassDataTests(unittest.TestCase):
 
         gs = make_game(list(CLASSES.keys()).index('priest'))
         p = gs.player
+        p.level = 12
+        p.unlock_skills_for_level(notify=False)
         enemy = Enemy('木桩', 999999, 1, 0, 1, 0, 0)
         gs.start_battle(enemy)
         random.seed(3)
@@ -112,6 +114,84 @@ class ClassDataTests(unittest.TestCase):
         self.assertLessEqual(best_non_finisher('assassin'), 5.0)
         # 牧师基础攻击不再低于 12
         self.assertGreaterEqual(CLASSES['priest']['stats']['attack'], 12)
+
+    def test_initial_only_four_skills_unlocked(self):
+        for key in CLASSES:
+            p = Player(char_class=key)
+            for idx in range(len(p.skills)):
+                self.assertEqual(p.is_skill_unlocked(idx), idx < 4, (key, idx))
+
+    def test_locked_skill_cannot_use_or_upgrade(self):
+        p = Player(char_class='warrior')
+        enemy = Enemy('木桩', 999999, 1, 0, 1, 0, 0)
+        p.skill_points = 5
+        p.mp = 9999
+        res, msg = p.use_skill(4, enemy)
+        self.assertIsNone(res)
+        self.assertIn('未解锁', msg)
+        ok, msg = p.upgrade_skill(4)
+        self.assertFalse(ok)
+        self.assertIn('未解锁', msg)
+        self.assertEqual(p.skill_points, 5)
+
+    def test_skill_unlocks_with_level_up(self):
+        p = Player(char_class='warrior')
+        enemy = Enemy('木桩', 999999, 1, 0, 1, 0, 0)
+        p.gain_exp(p.exp_to_next)  # 升到2级解锁第5个技能(索引4)
+        self.assertEqual(p.level, 2)
+        self.assertTrue(p.is_skill_unlocked(4))
+        self.assertFalse(p.is_skill_unlocked(5))
+        p.mp = 9999
+        res, msg = p.use_skill(4, enemy)
+        self.assertIsNotNone(res, msg)
+        # 继续升级到12级, 全部技能解锁
+        while p.level < 12:
+            p.gain_exp(p.exp_to_next)
+        self.assertTrue(all(p.is_skill_unlocked(i) for i in range(len(p.skills))))
+
+    def test_detailed_stat_groups_and_caps(self):
+        p = Player('测试', 'warrior')
+        p._affix_crit_rate = 120
+        p._affix_lifesteal = 100
+        p._affix_thorns = 50
+        p._affix_damage_reflect = 40
+        p._affix_dmg_reduction = 100
+        p._affix_dodge_rate = 80
+        p.element_dmg['fire'] = 10
+        p._affix_elem_damage_mult = 20
+        groups = p.get_detailed_stat_groups()
+        self.assertEqual([g[0] for g in groups], ['基础属性', '战斗属性', '元素属性'])
+        flat = {k: v for _, rows in groups for k, v in rows}
+        self.assertEqual(flat['暴击率'], '95%')
+        self.assertEqual(flat['吸血'], '60%')
+        self.assertEqual(flat['荆棘反伤'], '75%')
+        self.assertEqual(flat['伤害减免'], '80%')
+        self.assertEqual(flat['闪避率'], '50%')
+        self.assertEqual(flat['火焰伤害'], '+12')
+        self.assertIn('元素抗性', flat)
+        self.assertIn('火焰抗性', flat)
+
+    def test_skill_unlock_persists_after_save_load(self):
+        import tempfile
+        import save_manager
+        from game_state import GameState
+        tmp = tempfile.TemporaryDirectory()
+        old_dir = save_manager.SAVE_DIR
+        save_manager.SAVE_DIR = tmp.name
+        try:
+            gs = make_game(0)
+            gs.player.gain_exp(gs.player.exp_to_next)  # 2级解锁索引4
+            self.assertTrue(gs.player.is_skill_unlocked(4))
+            ok, path = save_manager.save_game(gs, 0)
+            self.assertTrue(ok, path)
+            gs2 = GameState()
+            ok, msg = save_manager.load_game(gs2, 0)
+            self.assertTrue(ok, msg)
+            self.assertTrue(gs2.player.is_skill_unlocked(4))
+            self.assertFalse(gs2.player.is_skill_unlocked(5))
+        finally:
+            save_manager.SAVE_DIR = old_dir
+            tmp.cleanup()
 
 
 if __name__ == '__main__':

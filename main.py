@@ -892,6 +892,8 @@ def main():
                     elif event.key == pygame.K_h:
                         game_state.help_prev_state = game_state.state
                         game_state.state = 'help'
+                    elif event.key == pygame.K_TAB and game_state.active_menu == 'player_status':
+                        game_state.status_detail_view = not getattr(game_state, 'status_detail_view', False)
                     elif event.key == pygame.K_ESCAPE and game_state.active_menu in ['player_status', 'equipment', 'talent', 'save_slot', 'load_slot', 'achievement', 'rebirth', 'bestiary', 'crafting', 'room_select', 'random_event']:
                         if game_state.equip_confirm_dialog:
                             game_state.equip_confirm_dialog = None

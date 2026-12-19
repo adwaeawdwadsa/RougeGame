@@ -558,6 +558,11 @@ def _h_close_player_status(game_state, ui, screen, sound):
     return True
 
 
+def _h_toggle_status_detail(game_state, ui, screen, sound):
+    game_state.status_detail_view = not getattr(game_state, 'status_detail_view', False)
+    return True
+
+
 def _h_close_equipment(game_state, ui, screen, sound):
     game_state.active_menu = None
     return True
@@ -1014,6 +1019,7 @@ _ACTION_REGISTRY = {
     'close_load_slot': _h_close_load_slot,
     'close_achievement': _h_close_achievement,
     'close_player_status': _h_close_player_status,
+    'toggle_status_detail': _h_toggle_status_detail,
     'close_equipment': _h_close_equipment,
     'close_talent': _h_close_talent,
     'talent_reset': _h_talent_reset,

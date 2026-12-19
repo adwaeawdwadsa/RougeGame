@@ -72,6 +72,8 @@ class ShadowElementTests(unittest.TestCase):
     def test_shadow_bonus_applies_to_composite_skills(self):
         gs = make_game(NECRO_INDEX)
         p = gs.player
+        p.level = 12
+        p.unlock_skills_for_level(notify=False)
         enemy = Enemy('木桩', 999999, 1, 0, 1, 0, 0)
         random.seed(3)
         p.mp = 9999

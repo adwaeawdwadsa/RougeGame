@@ -341,6 +341,8 @@ class BattleUIMixin:
         type_color = self.SKILL_TYPE_COLORS.get(skill_type, COLORS['FLOOR_GRAY'])
         type_name = self.SKILL_TYPE_NAMES.get(skill_type, skill_type)
         skill_lvl = player.skill_levels[idx] if hasattr(player, 'skill_levels') else 1
+        unlocked = player.is_skill_unlocked(idx) if hasattr(player, 'is_skill_unlocked') else True
+        unlock_level = player.get_skill_unlock_level(idx) if hasattr(player, 'get_skill_unlock_level') else 1
 
         scale = get_ui_scale()
         panel_h = int(self.height * 0.17)
@@ -366,34 +368,39 @@ class BattleUIMixin:
             pygame.draw.rect(self.screen, type_color, (icon_x, icon_y, icon_size, icon_size), 2, border_radius=4)
             x = icon_x + icon_size + int(12 * scale)
 
-        name_surf = medium_font.render(f"[{idx+1}] {skill['name']}", True, COLORS['GOLD'])
+        name_surf = medium_font.render(f"[{idx+1}] {skill['name']}", True,
+                                       COLORS['GOLD'] if unlocked else COLORS['GRAY'])
         self.screen.blit(name_surf, (x, y))
 
         type_text = small_font.render(f" {type_name} ", True, COLORS['BLACK'])
         type_bg_rect = pygame.Rect(x + name_surf.get_width() + 12,
                                    y + max(0, (medium_font.get_height() - type_text.get_height()) // 2),
                                    type_text.get_width() + 4, type_text.get_height() + 2)
-        pygame.draw.rect(self.screen, type_color, type_bg_rect, border_radius=3)
+        pygame.draw.rect(self.screen, type_color if unlocked else COLORS['GRAY'], type_bg_rect, border_radius=3)
         self.screen.blit(type_text, (type_bg_rect.x + 2, type_bg_rect.y + 1))
 
         lvl_x = type_bg_rect.right + 12
-        lvl_text = small_font.render(f"Lv.{skill_lvl}/5", True, COLORS['GOLD'] if skill_lvl < 5 else COLORS['ERROR_RED'])
-        lvl_rect = lvl_text.get_rect(midleft=(lvl_x, type_bg_rect.centery))
-        self.screen.blit(lvl_text, lvl_rect)
+        if unlocked:
+            lvl_text = small_font.render(f"Lv.{skill_lvl}/5", True, COLORS['GOLD'] if skill_lvl < 5 else COLORS['ERROR_RED'])
+            lvl_rect = lvl_text.get_rect(midleft=(lvl_x, type_bg_rect.centery))
+            self.screen.blit(lvl_text, lvl_rect)
 
-        bar_x = lvl_rect.right + 8
-        bar_width = int(80 * scale)
-        bar_height = max(6, int(8 * scale))
-        bar_y = type_bg_rect.centery - bar_height // 2
-        pygame.draw.rect(self.screen, COLORS['DARK_GRAY'], (bar_x, bar_y, bar_width, bar_height))
-        fill_w = int(bar_width * skill_lvl / 5)
-        pygame.draw.rect(self.screen, COLORS['GOLD'], (bar_x, bar_y, fill_w, bar_height))
+            bar_x = lvl_rect.right + 8
+            bar_width = int(80 * scale)
+            bar_height = max(6, int(8 * scale))
+            bar_y = type_bg_rect.centery - bar_height // 2
+            pygame.draw.rect(self.screen, COLORS['DARK_GRAY'], (bar_x, bar_y, bar_width, bar_height))
+            fill_w = int(bar_width * skill_lvl / 5)
+            pygame.draw.rect(self.screen, COLORS['GOLD'], (bar_x, bar_y, fill_w, bar_height))
 
-        cost = player.get_skill_cost(idx) if hasattr(player, 'get_skill_cost') else skill.get('cost', 0)
-        cost_color = COLORS['GREEN'] if player.mp >= cost else COLORS['ERROR_RED_ALT']
-        cost_text = f"MP: {cost}" if cost > 0 else "MP: 无消耗"
-        cost_surf = small_font.render(cost_text, True, cost_color)
-        self.screen.blit(cost_surf, cost_surf.get_rect(midleft=(bar_x + bar_width + 15, type_bg_rect.centery)))
+            cost = player.get_skill_cost(idx) if hasattr(player, 'get_skill_cost') else skill.get('cost', 0)
+            cost_color = COLORS['GREEN'] if player.mp >= cost else COLORS['ERROR_RED_ALT']
+            cost_text = f"MP: {cost}" if cost > 0 else "MP: 无消耗"
+            cost_surf = small_font.render(cost_text, True, cost_color)
+            self.screen.blit(cost_surf, cost_surf.get_rect(midleft=(bar_x + bar_width + 15, type_bg_rect.centery)))
+        else:
+            lock_surf = small_font.render(f"未解锁（需要等级 {unlock_level}）", True, (200, 110, 110))
+            self.screen.blit(lock_surf, lock_surf.get_rect(midleft=(lvl_x, type_bg_rect.centery)))
 
         y += medium_font.get_height() + int(4 * scale)
 
@@ -404,6 +411,8 @@ class BattleUIMixin:
 
         # 由 get_skill_description 自动生成完整描述(含等级加成/元素/终结技/MP)
         desc_lines = player.get_skill_description(idx) if hasattr(player, 'get_skill_description') else []
+        if not unlocked:
+            desc_lines = [f"尚未解锁：角色达到 {unlock_level} 级后自动解锁"] + list(desc_lines)
         desc_y = y
         for line in desc_lines:
             if desc_y > max_desc_y:
@@ -417,7 +426,7 @@ class BattleUIMixin:
         info_y = y
         enemy = getattr(game_state, 'current_enemy', None)
         damage_types = ('physical', 'fire', 'ice', 'lightning', 'shadow', 'poison_damage', 'debuff_damage', 'multi_hit', 'drain')
-        if enemy and skill_type in damage_types:
+        if enemy and unlocked and skill_type in damage_types:
             from data.classes import ELEMENT_CONFIG
             atk = player.get_attack_power()
             lvl_mult = player.get_skill_multiplier(idx) if hasattr(player, 'get_skill_multiplier') else 1.0
@@ -431,7 +440,7 @@ class BattleUIMixin:
             info_y += line_h
 
         # 下级预览(有技能点且未满级时显示主效果行对比)
-        if hasattr(player, 'skill_points') and player.skill_points > 0 and skill_lvl < 5:
+        if unlocked and hasattr(player, 'skill_points') and player.skill_points > 0 and skill_lvl < 5:
             nxt_lines = player.get_skill_description(idx, level_override=skill_lvl + 1)
             has_flavor = bool(skill.get('desc'))
             cur_main = desc_lines[1] if has_flavor and len(desc_lines) > 1 else (desc_lines[0] if desc_lines else '')
@@ -444,7 +453,7 @@ class BattleUIMixin:
                 self.screen.blit(prev_surf, (info_x + 8, info_y))
 
         hints = [("数字键", "使用", COLORS['WHITE'])]
-        if hasattr(player, 'skill_points') and player.skill_points > 0:
+        if unlocked and hasattr(player, 'skill_points') and player.skill_points > 0:
             hints.append(("U", f"升级({player.skill_points}点)", COLORS['GOLD']))
         hints.append(("←→↑↓", "切换", COLORS['LIGHT_GRAY']))
         hints.append(("点击", "选中/使用", COLORS['LIGHT_GRAY']))
@@ -661,7 +670,9 @@ class BattleUIMixin:
                 skill_type = skill.get('type', 'physical')
                 type_color = self.SKILL_TYPE_COLORS.get(skill_type, COLORS['FLOOR_GRAY'])
                 cost = game_state.player.get_skill_cost(idx) if hasattr(game_state.player, 'get_skill_cost') else skill.get('cost', 0)
-                can_use = game_state.player.mp >= cost if cost > 0 else True
+                unlocked = game_state.player.is_skill_unlocked(idx) if hasattr(game_state.player, 'is_skill_unlocked') else True
+                unlock_level = game_state.player.get_skill_unlock_level(idx) if hasattr(game_state.player, 'get_skill_unlock_level') else 1
+                can_use = (game_state.player.mp >= cost if cost > 0 else True) and unlocked
                 skill_lvl = game_state.player.skill_levels[idx] if hasattr(game_state.player, 'skill_levels') else 1
                 selected = (idx == selected_idx)
 
@@ -679,7 +690,7 @@ class BattleUIMixin:
                     pygame.draw.rect(self.screen, COLORS['HIGHLIGHT_BORDER'], skill_rect, 1, border_radius=4)
                 else:
                     pygame.draw.rect(self.screen, COLORS['SLOT_BG'], skill_rect, border_radius=4)
-                pygame.draw.rect(self.screen, type_color, (x, y, 3, card_h))
+                pygame.draw.rect(self.screen, type_color if unlocked else COLORS['GRAY'], (x, y, 3, card_h))
 
                 # 左侧技能图标
                 icon_pad = max(2, int(4 * scale))
@@ -704,23 +715,34 @@ class BattleUIMixin:
                 num_surf = small_font.render(f"{idx+1}", True, num_color)
                 self.screen.blit(num_surf, (text_x, line1_y))
 
-                name_color = COLORS['GOLD'] if selected else (COLORS['GREEN'] if can_use else COLORS['GRAY'])
+                if not unlocked:
+                    name_color = COLORS['GRAY']
+                else:
+                    name_color = COLORS['GOLD'] if selected else (COLORS['GREEN'] if can_use else COLORS['GRAY'])
                 name_surf = small_font.render(skill['name'], True, name_color)
                 self.screen.blit(name_surf, (text_x + num_surf.get_width() + int(4 * scale), line1_y))
 
-                mp_color = COLORS['MP_BLUE'] if can_use else COLORS['ERROR_RED_ALT']
-                mp_text = f"{cost}MP" if cost > 0 else "无消耗"
+                if not unlocked:
+                    mp_color = (200, 110, 110)
+                    mp_text = f"Lv.{unlock_level}解锁"
+                else:
+                    mp_color = COLORS['MP_BLUE'] if can_use else COLORS['ERROR_RED_ALT']
+                    mp_text = f"{cost}MP" if cost > 0 else "无消耗"
                 mp_surf = small_font.render(mp_text, True, mp_color)
                 self.screen.blit(mp_surf, (x + card_w - mp_surf.get_width() - int(8 * scale), line1_y))
 
-                # 第2行: 左侧类型小字 + 右侧星级(MP不足时星级同步变灰)
+                # 第2行: 左侧类型小字 + 右侧星级(MP不足时星级同步变灰; 未解锁显示未解锁标记)
                 line2_y = line1_y + small_font.get_height() + int(1 * scale)
                 type_name = self.SKILL_TYPE_NAMES.get(skill_type, skill_type)
                 type_surf = small_font.render(type_name, True, type_color if can_use else COLORS['GRAY'])
                 self.screen.blit(type_surf, (text_x, line2_y))
 
-                star_text = "★" * skill_lvl + "☆" * (5 - skill_lvl)
-                star_color = (COLORS['GOLD'] if skill_lvl > 1 else COLORS['DARK_GRAY']) if can_use else COLORS['DARK_GRAY']
+                if not unlocked:
+                    star_text = "未解锁"
+                    star_color = (200, 110, 110)
+                else:
+                    star_text = "★" * skill_lvl + "☆" * (5 - skill_lvl)
+                    star_color = (COLORS['GOLD'] if skill_lvl > 1 else COLORS['DARK_GRAY']) if can_use else COLORS['DARK_GRAY']
                 star_surf = small_font.render(star_text, True, star_color)
                 self.screen.blit(star_surf, (x + card_w - star_surf.get_width() - int(8 * scale), line2_y))
 
@@ -741,8 +763,13 @@ class BattleUIMixin:
                 h_lvl = game_state.player.skill_levels[hovered_skill] if hasattr(game_state.player, 'skill_levels') else 1
                 h_type = self.SKILL_TYPE_NAMES.get(h_skill.get('type', 'physical'), '物理')
                 h_desc_lines = game_state.player.get_skill_description(hovered_skill) if hasattr(game_state.player, 'get_skill_description') else []
+                h_unlocked = game_state.player.is_skill_unlocked(hovered_skill) if hasattr(game_state.player, 'is_skill_unlocked') else True
+                h_unlock_level = game_state.player.get_skill_unlock_level(hovered_skill) if hasattr(game_state.player, 'get_skill_unlock_level') else 1
 
-                tip_lines = [f"{h_skill['name']} Lv.{h_lvl}", f"类型: {h_type}  MP: {h_cost}"]
+                if h_unlocked:
+                    tip_lines = [f"{h_skill['name']} Lv.{h_lvl}", f"类型: {h_type}  MP: {h_cost}"]
+                else:
+                    tip_lines = [f"{h_skill['name']} 未解锁", f"需要等级 {h_unlock_level} 自动解锁"]
                 tip_lines.extend(h_desc_lines)
                 tip_font = small_font
                 tip_line_h = tip_font.get_height() + 2

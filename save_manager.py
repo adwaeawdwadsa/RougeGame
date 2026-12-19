@@ -232,6 +232,7 @@ def _player_to_dict(p):
         'alive': p.is_alive,
         'skill_levels': list(p.skill_levels),
         'skill_points': p.skill_points,
+        'unlocked_skills': sorted(getattr(p, 'unlocked_skills', set())),
         'talent_points': p.talent_points,
         'learned_talents': dict(p.learned_talents),
         'element_dmg': element_saved,
@@ -276,6 +277,18 @@ def _player_from_dict(d):
     else:
         p.skill_levels = skill_levels + [1] * (len(p.skills) - len(skill_levels))
     p.skill_points = d.get('skill_points', 0)
+    # 技能解锁状态: 旧存档无此字段时按等级补算(至少解锁初始4个技能)
+    raw_unlocked = d.get('unlocked_skills')
+    p.unlocked_skills = set()
+    if isinstance(raw_unlocked, (list, tuple, set)):
+        for idx in raw_unlocked:
+            try:
+                idx = int(idx)
+            except (TypeError, ValueError):
+                continue
+            if 0 <= idx < len(p.skills):
+                p.unlocked_skills.add(idx)
+    p.unlock_skills_for_level(notify=False)
     p.talent_points = d.get('talent_points', 0)
     p.learned_talents = dict(d.get('learned_talents', {}))
 

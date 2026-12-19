@@ -72,6 +72,33 @@ class UISmokeTests(unittest.TestCase):
         gs.active_menu = 'talent'
         self.renderer.render(gs, 0.016, 60)
 
+    def test_status_detail_view_toggle_and_render(self):
+        from action_dispatch import dispatch_action
+        gs = make_game(0)
+        gs.state = 'game'
+        gs.active_menu = 'player_status'
+        gs.status_detail_view = False
+        self.renderer.render(gs, 0.016, 60)
+        self.assertIn('toggle_status_detail', self.actions())
+        self.assertIn('close_player_status', self.actions())
+        dispatch_action('toggle_status_detail', gs, self.renderer, self.screen, None)
+        self.assertTrue(gs.status_detail_view)
+        self.renderer.render(gs, 0.016, 60)
+        self.assertIn('toggle_status_detail', self.actions())
+        self.assertIn('close_player_status', self.actions())
+
+    def test_locked_skill_battle_menu_render(self):
+        from character import Enemy
+        gs = make_game(0)
+        gs.state = 'game'
+        gs.current_enemy = Enemy('木桩', 500, 10, 2, 1, 0, 0)
+        gs.battle_active = True
+        gs.active_menu = 'skills'
+        gs.player.selected_skill_index = 4
+        self.assertFalse(gs.player.is_skill_unlocked(4))
+        self.renderer.render(gs, 0.016, 60)
+        self.assertTrue(gs.player.is_skill_unlocked(0))
+
 
 if __name__ == '__main__':
     unittest.main()

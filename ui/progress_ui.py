@@ -794,8 +794,104 @@ class ProgressUIMixin:
         self.draw_footer_hint("[Tab] 分类  [Q/W] 稀有度  [↑↓←→/鼠标] 选择  [ESC/A] 返回")
         self.draw_close_button('close_achievement')
 
+    def _draw_player_status_detail(self, game_state, panel_x, panel_y, panel_w, panel_h,
+                                   med_font, small_font, tiny_font, scale):
+        """绘制详细属性视图: 三列分组展示基础/战斗/元素全部生效属性"""
+        player = game_state.player
+        if not player:
+            return
+        from data.classes import CLASSES
+        class_name = CLASSES.get(getattr(player, 'char_class', ''), {}).get('name', getattr(player, 'char_class', ''))
+        header_h = med_font.get_height() + int(12 * scale)
+        header = med_font.render(f"角色详细属性  -  {class_name}  Lv.{player.level}", True, COLORS['GOLD'])
+        self.screen.blit(header, (panel_x + int(22 * scale), panel_y + int(12 * scale)))
+        sep_y = panel_y + header_h + int(4 * scale)
+        pygame.draw.line(self.screen, COLORS['GOLD'],
+                         (panel_x + 20, sep_y), (panel_x + panel_w - 20, sep_y), 1)
+
+        groups = player.get_detailed_stat_groups() if hasattr(player, 'get_detailed_stat_groups') else []
+        if not groups:
+            return
+
+        content_x = panel_x + int(20 * scale)
+        content_w = panel_w - int(40 * scale)
+        content_top = sep_y + int(10 * scale)
+        content_bottom = panel_y + panel_h - int(12 * scale)
+        cols = len(groups)
+        gap = int(14 * scale)
+        col_w = (content_w - gap * (cols - 1)) // cols
+        max_rows = max((len(rows) for _, rows in groups), default=1)
+        group_title_h = med_font.get_height() + int(8 * scale)
+        avail_rows_h = content_bottom - content_top - group_title_h
+        row_h = min(small_font.get_height() + int(5 * scale), avail_rows_h // max(1, max_rows))
+        row_font = small_font
+        if row_h < small_font.get_height() + 2:
+            row_font = tiny_font
+            row_h = min(tiny_font.get_height() + int(4 * scale), avail_rows_h // max(1, max_rows))
+        row_h = max(1, row_h)
+        group_title_colors = [COLORS['GOLD'], COLORS['ORANGE'], COLORS['CYAN']]
+
+        for gi, (title, rows) in enumerate(groups):
+            col_x = content_x + gi * (col_w + gap)
+            col_h = content_bottom - content_top
+            col_bg = pygame.Surface((col_w, col_h), pygame.SRCALPHA)
+            col_bg.fill((24, 20, 38, 205))
+            self.screen.blit(col_bg, (col_x, content_top))
+            title_color = group_title_colors[gi % len(group_title_colors)]
+            pygame.draw.rect(self.screen, title_color, (col_x, content_top, col_w, group_title_h), 1)
+            title_surf = med_font.render(title, True, title_color)
+            self.screen.blit(title_surf, title_surf.get_rect(
+                midleft=(col_x + int(10 * scale), content_top + group_title_h // 2)))
+
+            y = content_top + group_title_h + int(4 * scale)
+            for ri, (label, value) in enumerate(rows):
+                if y + row_h > content_bottom + 1:
+                    break
+                if ri % 2 == 0:
+                    row_bg = pygame.Surface((col_w - 2, max(1, row_h - 1)), pygame.SRCALPHA)
+                    row_bg.fill((255, 255, 255, 12))
+                    self.screen.blit(row_bg, (col_x + 1, y))
+                label_surf = row_font.render(label, True, COLORS['LIGHT_GRAY'])
+                value_surf = row_font.render(str(value), True, COLORS['WHITE'])
+                cy = y + row_h // 2
+                self.screen.blit(label_surf, label_surf.get_rect(midleft=(col_x + int(10 * scale), cy)))
+                self.screen.blit(value_surf, value_surf.get_rect(midright=(col_x + col_w - int(10 * scale), cy)))
+                y += row_h
+
+    def _draw_status_footer_buttons(self, game_state, panel_y, panel_h, scale, med_font):
+        """绘制状态界面底部按钮: 详细属性切换 + 关闭"""
+        show_detail = bool(getattr(game_state, 'status_detail_view', False))
+        close_btn_w = max(int(120 * scale), med_font.size("关闭 [ESC]")[0] + int(24 * scale))
+        close_btn_h = max(int(35 * scale), med_font.get_height() + int(10 * scale))
+        close_btn_x = self.width // 2 - close_btn_w // 2
+        close_btn_y = min(panel_y + panel_h + int(6 * scale), self.height - close_btn_h - int(6 * scale))
+
+        toggle_text = "基础属性 [Tab]" if show_detail else "详细属性 [Tab]"
+        toggle_w = max(int(140 * scale), med_font.size(toggle_text)[0] + int(24 * scale))
+        gap = int(12 * scale)
+        toggle_x = close_btn_x - toggle_w - gap
+        if toggle_x < int(8 * scale):
+            toggle_x = close_btn_x + close_btn_w + gap
+        toggle_rect = pygame.Rect(toggle_x, close_btn_y, toggle_w, close_btn_h)
+        pygame.draw.rect(self.screen, (45, 38, 65), toggle_rect)
+        pygame.draw.rect(self.screen, COLORS['GOLD'], toggle_rect, 2)
+        toggle_s = med_font.render(toggle_text, True, COLORS['WHITE'])
+        self.screen.blit(toggle_s, toggle_s.get_rect(center=toggle_rect.center))
+        self.buttons.append({'action': 'toggle_status_detail', 'rect': toggle_rect})
+
+        close_btn_img = self.equip_close_btn
+        if close_btn_img:
+            close_btn_img = pygame.transform.scale(close_btn_img, (close_btn_w, close_btn_h))
+            self.screen.blit(close_btn_img, (close_btn_x, close_btn_y))
+        else:
+            pygame.draw.rect(self.screen, (80, 60, 30), (close_btn_x, close_btn_y, close_btn_w, close_btn_h))
+            pygame.draw.rect(self.screen, COLORS['GOLD'], (close_btn_x, close_btn_y, close_btn_w, close_btn_h), 2)
+        self.buttons.append({'action': 'close_player_status', 'rect': pygame.Rect(close_btn_x, close_btn_y, close_btn_w, close_btn_h)})
+        close_s = med_font.render("关闭 [ESC]", True, COLORS['WHITE'])
+        self.screen.blit(close_s, close_s.get_rect(center=(close_btn_x + close_btn_w // 2, close_btn_y + close_btn_h // 2)))
+
     def draw_player_status_standalone(self, game_state):
-        """独立绘制玩家状态界面（左侧头像 + 右侧属性 + 底部装备）"""
+        """独立绘制玩家状态界面（左侧头像 + 右侧属性 + 底部装备；Tab 可切换详细属性）"""
         self.overlay.set_alpha(200)
         self.overlay.fill(COLORS['OVERLAY'])
         self.screen.blit(self.overlay, (0, 0))
@@ -844,6 +940,13 @@ class ProgressUIMixin:
             pygame.draw.rect(self.screen, border_color, (panel_x - frame_w, panel_y + panel_h, panel_w + frame_w * 2, frame_w), 2)
             pygame.draw.rect(self.screen, border_color, (panel_x - frame_w, panel_y, frame_w, panel_h), 2)
             pygame.draw.rect(self.screen, border_color, (panel_x + panel_w, panel_y, frame_w, panel_h), 2)
+
+        # 详细属性视图: 复用同一面板/边框, 用三列展示全部生效属性
+        if getattr(game_state, 'status_detail_view', False):
+            self._draw_player_status_detail(game_state, panel_x, panel_y, panel_w, panel_h,
+                                            med_font, small_font, tiny_font, scale)
+            self._draw_status_footer_buttons(game_state, panel_y, panel_h, scale, med_font)
+            return
 
         left_w = int(panel_w * 0.28)
         right_w = panel_w - left_w
@@ -1087,19 +1190,4 @@ class ProgressUIMixin:
 
             y_cursor += row_h + 1
 
-        close_btn_w = max(int(120 * scale), med_font.size("关闭 [ESC]")[0] + int(24 * scale))
-        close_btn_h = max(int(35 * scale), med_font.get_height() + int(10 * scale))
-        close_btn_x = self.width // 2 - close_btn_w // 2
-        close_btn_y = min(panel_y + panel_h + int(6 * scale), self.height - close_btn_h - int(6 * scale))
-
-        close_btn_img = self.equip_close_btn
-        if close_btn_img:
-            close_btn_img = pygame.transform.scale(close_btn_img, (close_btn_w, close_btn_h))
-            self.screen.blit(close_btn_img, (close_btn_x, close_btn_y))
-        else:
-            pygame.draw.rect(self.screen, (80, 60, 30), (close_btn_x, close_btn_y, close_btn_w, close_btn_h))
-            pygame.draw.rect(self.screen, COLORS['GOLD'], (close_btn_x, close_btn_y, close_btn_w, close_btn_h), 2)
-
-        self.buttons.append({'action': 'close_player_status', 'rect': pygame.Rect(close_btn_x, close_btn_y, close_btn_w, close_btn_h)})
-        close_s = med_font.render("关闭 [ESC]", True, COLORS['WHITE'])
-        self.screen.blit(close_s, close_s.get_rect(center=(close_btn_x + close_btn_w // 2, close_btn_y + close_btn_h // 2)))
+        self._draw_status_footer_buttons(game_state, panel_y, panel_h, scale, med_font)

@@ -125,6 +125,10 @@ ELEMENT_CONFIG = {
     'shadow':    {'mult': 1.10, 'proc': {'status': 'def_down', 'value': 20, 'duration': 2, 'chance': 0.30, 'name': '暗蚀'}},
 }
 
+# 技能解锁等级: 初始仅解锁前4个技能(普通攻击+3个基础技能), 其余技能随角色升级自动解锁
+INITIAL_UNLOCKED_SKILL_COUNT = 4
+SKILL_UNLOCK_LEVELS = [1, 1, 1, 1, 2, 4, 6, 8, 10, 12]
+
 # 技能图标映射: 职业 -> 按技能顺序对应 assets/images/ui/skills/{id}.png
 SKILL_ICON_IDS = {
     'warrior':     [28, 41, 62, 2, 19, 18, 83, 52, 43, 46],
