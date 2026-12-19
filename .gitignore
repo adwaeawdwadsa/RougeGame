@@ -1,0 +1,36 @@
+# Python 缓存
+__pycache__/
+*.py[cod]
+*$py.class
+*.log
+
+# 虚拟环境
+.venv/
+venv/
+env/
+
+# 构建与打包产物
+build/
+dist/
+installer_output/
+pkgs/
+
+# 运行数据与临时文件
+saves/
+.screenshots/
+*.tmp
+*.bak
+
+# IDE / 工具目录
+.trae/
+.vscode/
+.idea/
+
+# 含明文凭据的上传脚本（不入库）
+upload_wiki.py
+upload_wiki.ps1
+test_api.ps1
+
+# 系统文件
+Thumbs.db
+.DS_Store

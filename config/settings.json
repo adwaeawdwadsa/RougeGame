@@ -1,0 +1,12 @@
+{
+  "music_volume": 80,
+  "sound_volume": 100,
+  "text_speed": "normal",
+  "auto_save": true,
+  "show_tips": true,
+  "difficulty": "normal",
+  "screen_size": 3,
+  "window_mode": 0,
+  "show_fps": true,
+  "battle_animation": true
+}

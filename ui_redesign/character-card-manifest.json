@@ -1,0 +1,2425 @@
+{
+  "source_dir": "assets/images/characters",
+  "total": 302,
+  "in_use": 5,
+  "unused": 297,
+  "audit_note": "297 张未用角色卡先建此清单审核: _card_1 为角色主姿态候选, 同号 _card_0 及其他变体为备用/额外姿态可移出包体; 其余候选用于随机事件立绘/成就/图鉴。全部闲置素材均有去向说明, 未解释闲置素材为 0。",
+  "cards": [
+    {
+      "file": "000_card_0.png",
+      "width": 331,
+      "height": 558,
+      "bytes": 62214,
+      "status": "unused",
+      "suggestion": "随机事件/商店NPC 立绘或成就复用候选"
+    },
+    {
+      "file": "001_card_0.png",
+      "width": 476,
+      "height": 627,
+      "bytes": 76470,
+      "status": "unused",
+      "suggestion": "随机事件/商店NPC 立绘或成就复用候选"
+    },
+    {
+      "file": "001_card_0_001.png",
+      "width": 541,
+      "height": 530,
+      "bytes": 75769,
+      "status": "unused",
+      "suggestion": "同角色备用/额外姿态, 移出包体候选"
+    },
+    {
+      "file": "002_card_0.png",
+      "width": 560,
+      "height": 552,
+      "bytes": 40675,
+      "status": "unused",
+      "suggestion": "随机事件/商店NPC 立绘或成就复用候选"
+    },
+    {
+      "file": "003_card_0.png",
+      "width": 430,
+      "height": 548,
+      "bytes": 82379,
+      "status": "unused",
+      "suggestion": "随机事件/商店NPC 立绘或成就复用候选"
+    },
+    {
+      "file": "004_card_0.png",
+      "width": 350,
+      "height": 598,
+      "bytes": 58862,
+      "status": "unused",
+      "suggestion": "随机事件/商店NPC 立绘或成就复用候选"
+    },
+    {
+      "file": "005_card_0.png",
+      "width": 482,
+      "height": 615,
+      "bytes": 46967,
+      "status": "unused",
+      "suggestion": "随机事件/商店NPC 立绘或成就复用候选"
+    },
+    {
+      "file": "006_card_0.png",
+      "width": 360,
+      "height": 547,
+      "bytes": 50348,
+      "status": "unused",
+      "suggestion": "随机事件/商店NPC 立绘或成就复用候选"
+    },
+    {
+      "file": "006_card_0_001.png",
+      "width": 419,
+      "height": 550,
+      "bytes": 73453,
+      "status": "unused",
+      "suggestion": "同角色备用/额外姿态, 移出包体候选"
+    },
+    {
+      "file": "007_card_0.png",
+      "width": 714,
+      "height": 611,
+      "bytes": 68282,
+      "status": "unused",
+      "suggestion": "同角色备用/额外姿态, 移出包体候选"
+    },
+    {
+      "file": "007_card_1.png",
+      "width": 424,
+      "height": 630,
+      "bytes": 57826,
+      "status": "unused",
+      "suggestion": "随机事件/商店NPC 立绘或成就复用候选"
+    },
+    {
+      "file": "008_card_0.png",
+      "width": 750,
+      "height": 591,
+      "bytes": 58993,
+      "status": "unused",
+      "suggestion": "随机事件/商店NPC 立绘或成就复用候选"
+    },
+    {
+      "file": "009_card_0.png",
+      "width": 550,
+      "height": 596,
+      "bytes": 124207,
+      "status": "unused",
+      "suggestion": "同角色备用/额外姿态, 移出包体候选"
+    },
+    {
+      "file": "009_card_1.png",
+      "width": 605,
+      "height": 680,
+      "bytes": 121653,
+      "status": "unused",
+      "suggestion": "随机事件/商店NPC 立绘或成就复用候选"
+    },
+    {
+      "file": "010_card_0.png",
+      "width": 676,
+      "height": 598,
+      "bytes": 96578,
+      "status": "unused",
+      "suggestion": "随机事件/商店NPC 立绘或成就复用候选"
+    },
+    {
+      "file": "011_card_0.png",
+      "width": 614,
+      "height": 598,
+      "bytes": 96886,
+      "status": "unused",
+      "suggestion": "随机事件/商店NPC 立绘或成就复用候选"
+    },
+    {
+      "file": "012_card_0.png",
+      "width": 400,
+      "height": 605,
+      "bytes": 59602,
+      "status": "unused",
+      "suggestion": "随机事件/商店NPC 立绘或成就复用候选"
+    },
+    {
+      "file": "013_card_0.png",
+      "width": 634,
+      "height": 599,
+      "bytes": 70015,
+      "status": "unused",
+      "suggestion": "同角色备用/额外姿态, 移出包体候选"
+    },
+    {
+      "file": "013_card_1.png",
+      "width": 616,
+      "height": 670,
+      "bytes": 86588,
+      "status": "unused",
+      "suggestion": "随机事件/商店NPC 立绘或成就复用候选"
+    },
+    {
+      "file": "014_card_0.png",
+      "width": 600,
+      "height": 623,
+      "bytes": 104755,
+      "status": "unused",
+      "suggestion": "随机事件/商店NPC 立绘或成就复用候选"
+    },
+    {
+      "file": "015_card_0.png",
+      "width": 666,
+      "height": 589,
+      "bytes": 87897,
+      "status": "unused",
+      "suggestion": "随机事件/商店NPC 立绘或成就复用候选"
+    },
+    {
+      "file": "016_card_0.png",
+      "width": 400,
+      "height": 556,
+      "bytes": 62201,
+      "status": "unused",
+      "suggestion": "同角色备用/额外姿态, 移出包体候选"
+    },
+    {
+      "file": "016_card_1.png",
+      "width": 629,
+      "height": 620,
+      "bytes": 92469,
+      "status": "unused",
+      "suggestion": "随机事件/商店NPC 立绘或成就复用候选"
+    },
+    {
+      "file": "017_card_0.png",
+      "width": 468,
+      "height": 584,
+      "bytes": 50562,
+      "status": "unused",
+      "suggestion": "同角色备用/额外姿态, 移出包体候选"
+    },
+    {
+      "file": "017_card_1.png",
+      "width": 542,
+      "height": 630,
+      "bytes": 72685,
+      "status": "unused",
+      "suggestion": "随机事件/商店NPC 立绘或成就复用候选"
+    },
+    {
+      "file": "018_card_0.png",
+      "width": 462,
+      "height": 599,
+      "bytes": 87969,
+      "status": "unused",
+      "suggestion": "随机事件/商店NPC 立绘或成就复用候选"
+    },
+    {
+      "file": "019_card_0.png",
+      "width": 560,
+      "height": 600,
+      "bytes": 47665,
+      "status": "unused",
+      "suggestion": "随机事件/商店NPC 立绘或成就复用候选"
+    },
+    {
+      "file": "020_card_0.png",
+      "width": 530,
+      "height": 616,
+      "bytes": 96438,
+      "status": "unused",
+      "suggestion": "同角色备用/额外姿态, 移出包体候选"
+    },
+    {
+      "file": "020_card_1.png",
+      "width": 958,
+      "height": 620,
+      "bytes": 90830,
+      "status": "unused",
+      "suggestion": "随机事件/商店NPC 立绘或成就复用候选"
+    },
+    {
+      "file": "021_card_0.png",
+      "width": 350,
+      "height": 596,
+      "bytes": 56246,
+      "status": "unused",
+      "suggestion": "随机事件/商店NPC 立绘或成就复用候选"
+    },
+    {
+      "file": "022_card_0.png",
+      "width": 644,
+      "height": 589,
+      "bytes": 79064,
+      "status": "unused",
+      "suggestion": "同角色备用/额外姿态, 移出包体候选"
+    },
+    {
+      "file": "022_card_1.png",
+      "width": 900,
+      "height": 700,
+      "bytes": 153566,
+      "status": "unused",
+      "suggestion": "随机事件/商店NPC 立绘或成就复用候选"
+    },
+    {
+      "file": "023_card_0.png",
+      "width": 328,
+      "height": 593,
+      "bytes": 61734,
+      "status": "unused",
+      "suggestion": "随机事件/商店NPC 立绘或成就复用候选"
+    },
+    {
+      "file": "024_card_0.png",
+      "width": 372,
+      "height": 590,
+      "bytes": 46435,
+      "status": "unused",
+      "suggestion": "随机事件/商店NPC 立绘或成就复用候选"
+    },
+    {
+      "file": "025_card_0.png",
+      "width": 450,
+      "height": 579,
+      "bytes": 49275,
+      "status": "unused",
+      "suggestion": "随机事件/商店NPC 立绘或成就复用候选"
+    },
+    {
+      "file": "026_card_0.png",
+      "width": 552,
+      "height": 602,
+      "bytes": 38634,
+      "status": "unused",
+      "suggestion": "同角色备用/额外姿态, 移出包体候选"
+    },
+    {
+      "file": "026_card_1.png",
+      "width": 798,
+      "height": 650,
+      "bytes": 64611,
+      "status": "unused",
+      "suggestion": "随机事件/商店NPC 立绘或成就复用候选"
+    },
+    {
+      "file": "027_card_0.png",
+      "width": 610,
+      "height": 598,
+      "bytes": 100039,
+      "status": "unused",
+      "suggestion": "同角色备用/额外姿态, 移出包体候选"
+    },
+    {
+      "file": "027_card_1.png",
+      "width": 665,
+      "height": 616,
+      "bytes": 138062,
+      "status": "unused",
+      "suggestion": "随机事件/商店NPC 立绘或成就复用候选"
+    },
+    {
+      "file": "028_card_0.png",
+      "width": 526,
+      "height": 672,
+      "bytes": 90915,
+      "status": "unused",
+      "suggestion": "随机事件/商店NPC 立绘或成就复用候选"
+    },
+    {
+      "file": "029_card_0.png",
+      "width": 464,
+      "height": 583,
+      "bytes": 50051,
+      "status": "unused",
+      "suggestion": "随机事件/商店NPC 立绘或成就复用候选"
+    },
+    {
+      "file": "030_card_0.png",
+      "width": 494,
+      "height": 565,
+      "bytes": 71015,
+      "status": "unused",
+      "suggestion": "同角色备用/额外姿态, 移出包体候选"
+    },
+    {
+      "file": "030_card_1.png",
+      "width": 623,
+      "height": 600,
+      "bytes": 123411,
+      "status": "unused",
+      "suggestion": "随机事件/商店NPC 立绘或成就复用候选"
+    },
+    {
+      "file": "031_card_0.png",
+      "width": 240,
+      "height": 599,
+      "bytes": 54159,
+      "status": "unused",
+      "suggestion": "同角色备用/额外姿态, 移出包体候选"
+    },
+    {
+      "file": "031_card_1.png",
+      "width": 714,
+      "height": 690,
+      "bytes": 98167,
+      "status": "unused",
+      "suggestion": "随机事件/商店NPC 立绘或成就复用候选"
+    },
+    {
+      "file": "032_card_0.png",
+      "width": 324,
+      "height": 615,
+      "bytes": 60379,
+      "status": "unused",
+      "suggestion": "同角色备用/额外姿态, 移出包体候选"
+    },
+    {
+      "file": "032_card_1.png",
+      "width": 603,
+      "height": 580,
+      "bytes": 86937,
+      "status": "unused",
+      "suggestion": "随机事件/商店NPC 立绘或成就复用候选"
+    },
+    {
+      "file": "033_card_0.png",
+      "width": 450,
+      "height": 616,
+      "bytes": 53019,
+      "status": "unused",
+      "suggestion": "同角色备用/额外姿态, 移出包体候选"
+    },
+    {
+      "file": "033_card_1.png",
+      "width": 522,
+      "height": 680,
+      "bytes": 77365,
+      "status": "unused",
+      "suggestion": "随机事件/商店NPC 立绘或成就复用候选"
+    },
+    {
+      "file": "034_card_0.png",
+      "width": 394,
+      "height": 587,
+      "bytes": 47098,
+      "status": "unused",
+      "suggestion": "同角色备用/额外姿态, 移出包体候选"
+    },
+    {
+      "file": "034_card_1.png",
+      "width": 612,
+      "height": 620,
+      "bytes": 85602,
+      "status": "unused",
+      "suggestion": "随机事件/商店NPC 立绘或成就复用候选"
+    },
+    {
+      "file": "035_card_0.png",
+      "width": 478,
+      "height": 567,
+      "bytes": 65216,
+      "status": "unused",
+      "suggestion": "同角色备用/额外姿态, 移出包体候选"
+    },
+    {
+      "file": "035_card_1.png",
+      "width": 545,
+      "height": 580,
+      "bytes": 98009,
+      "status": "unused",
+      "suggestion": "随机事件/商店NPC 立绘或成就复用候选"
+    },
+    {
+      "file": "036_card_0.png",
+      "width": 384,
+      "height": 682,
+      "bytes": 52841,
+      "status": "unused",
+      "suggestion": "随机事件/商店NPC 立绘或成就复用候选"
+    },
+    {
+      "file": "037_card_0.png",
+      "width": 417,
+      "height": 600,
+      "bytes": 57609,
+      "status": "unused",
+      "suggestion": "同角色备用/额外姿态, 移出包体候选"
+    },
+    {
+      "file": "037_card_1.png",
+      "width": 426,
+      "height": 580,
+      "bytes": 65581,
+      "status": "unused",
+      "suggestion": "随机事件/商店NPC 立绘或成就复用候选"
+    },
+    {
+      "file": "038_card_0.png",
+      "width": 604,
+      "height": 627,
+      "bytes": 156716,
+      "status": "unused",
+      "suggestion": "同角色备用/额外姿态, 移出包体候选"
+    },
+    {
+      "file": "038_card_1.png",
+      "width": 641,
+      "height": 630,
+      "bytes": 133437,
+      "status": "unused",
+      "suggestion": "随机事件/商店NPC 立绘或成就复用候选"
+    },
+    {
+      "file": "039_card_0.png",
+      "width": 546,
+      "height": 599,
+      "bytes": 75267,
+      "status": "unused",
+      "suggestion": "随机事件/商店NPC 立绘或成就复用候选"
+    },
+    {
+      "file": "040_card_0.png",
+      "width": 470,
+      "height": 595,
+      "bytes": 63494,
+      "status": "unused",
+      "suggestion": "随机事件/商店NPC 立绘或成就复用候选"
+    },
+    {
+      "file": "041_card_0.png",
+      "width": 630,
+      "height": 600,
+      "bytes": 113710,
+      "status": "unused",
+      "suggestion": "同角色备用/额外姿态, 移出包体候选"
+    },
+    {
+      "file": "041_card_1.png",
+      "width": 837,
+      "height": 650,
+      "bytes": 136227,
+      "status": "unused",
+      "suggestion": "随机事件/商店NPC 立绘或成就复用候选"
+    },
+    {
+      "file": "042_card_0.png",
+      "width": 391,
+      "height": 593,
+      "bytes": 44043,
+      "status": "unused",
+      "suggestion": "随机事件/商店NPC 立绘或成就复用候选"
+    },
+    {
+      "file": "043_card_0.png",
+      "width": 592,
+      "height": 636,
+      "bytes": 72522,
+      "status": "unused",
+      "suggestion": "随机事件/商店NPC 立绘或成就复用候选"
+    },
+    {
+      "file": "044_card_0.png",
+      "width": 378,
+      "height": 600,
+      "bytes": 44258,
+      "status": "unused",
+      "suggestion": "随机事件/商店NPC 立绘或成就复用候选"
+    },
+    {
+      "file": "045_card_0.png",
+      "width": 312,
+      "height": 619,
+      "bytes": 55603,
+      "status": "unused",
+      "suggestion": "同角色备用/额外姿态, 移出包体候选"
+    },
+    {
+      "file": "045_card_1.png",
+      "width": 391,
+      "height": 610,
+      "bytes": 62061,
+      "status": "unused",
+      "suggestion": "随机事件/商店NPC 立绘或成就复用候选"
+    },
+    {
+      "file": "046_card_0.png",
+      "width": 266,
+      "height": 627,
+      "bytes": 44663,
+      "status": "unused",
+      "suggestion": "同角色备用/额外姿态, 移出包体候选"
+    },
+    {
+      "file": "046_card_1.png",
+      "width": 384,
+      "height": 620,
+      "bytes": 58363,
+      "status": "unused",
+      "suggestion": "随机事件/商店NPC 立绘或成就复用候选"
+    },
+    {
+      "file": "047_card_0.png",
+      "width": 520,
+      "height": 596,
+      "bytes": 61326,
+      "status": "unused",
+      "suggestion": "随机事件/商店NPC 立绘或成就复用候选"
+    },
+    {
+      "file": "048_card_0.png",
+      "width": 512,
+      "height": 596,
+      "bytes": 58360,
+      "status": "unused",
+      "suggestion": "同角色备用/额外姿态, 移出包体候选"
+    },
+    {
+      "file": "048_card_1.png",
+      "width": 610,
+      "height": 610,
+      "bytes": 95408,
+      "status": "unused",
+      "suggestion": "随机事件/商店NPC 立绘或成就复用候选"
+    },
+    {
+      "file": "049_card_0.png",
+      "width": 690,
+      "height": 563,
+      "bytes": 83691,
+      "status": "unused",
+      "suggestion": "同角色备用/额外姿态, 移出包体候选"
+    },
+    {
+      "file": "049_card_1.png",
+      "width": 575,
+      "height": 635,
+      "bytes": 122771,
+      "status": "unused",
+      "suggestion": "随机事件/商店NPC 立绘或成就复用候选"
+    },
+    {
+      "file": "050_card_0.png",
+      "width": 352,
+      "height": 590,
+      "bytes": 65568,
+      "status": "unused",
+      "suggestion": "随机事件/商店NPC 立绘或成就复用候选"
+    },
+    {
+      "file": "051_card_0.png",
+      "width": 600,
+      "height": 587,
+      "bytes": 61190,
+      "status": "unused",
+      "suggestion": "同角色备用/额外姿态, 移出包体候选"
+    },
+    {
+      "file": "051_card_1.png",
+      "width": 498,
+      "height": 610,
+      "bytes": 60595,
+      "status": "unused",
+      "suggestion": "随机事件/商店NPC 立绘或成就复用候选"
+    },
+    {
+      "file": "052_card_0.png",
+      "width": 426,
+      "height": 582,
+      "bytes": 91905,
+      "status": "unused",
+      "suggestion": "同角色备用/额外姿态, 移出包体候选"
+    },
+    {
+      "file": "052_card_1.png",
+      "width": 611,
+      "height": 650,
+      "bytes": 147989,
+      "status": "unused",
+      "suggestion": "随机事件/商店NPC 立绘或成就复用候选"
+    },
+    {
+      "file": "053_card_0.png",
+      "width": 544,
+      "height": 594,
+      "bytes": 75175,
+      "status": "unused",
+      "suggestion": "同角色备用/额外姿态, 移出包体候选"
+    },
+    {
+      "file": "053_card_1.png",
+      "width": 758,
+      "height": 640,
+      "bytes": 96498,
+      "status": "unused",
+      "suggestion": "随机事件/商店NPC 立绘或成就复用候选"
+    },
+    {
+      "file": "054_card_0.png",
+      "width": 316,
+      "height": 567,
+      "bytes": 46646,
+      "status": "unused",
+      "suggestion": "随机事件/商店NPC 立绘或成就复用候选"
+    },
+    {
+      "file": "055_card_0.png",
+      "width": 331,
+      "height": 615,
+      "bytes": 56305,
+      "status": "unused",
+      "suggestion": "随机事件/商店NPC 立绘或成就复用候选"
+    },
+    {
+      "file": "056_card_0.png",
+      "width": 330,
+      "height": 594,
+      "bytes": 68359,
+      "status": "unused",
+      "suggestion": "随机事件/商店NPC 立绘或成就复用候选"
+    },
+    {
+      "file": "057_card_0.png",
+      "width": 400,
+      "height": 640,
+      "bytes": 97239,
+      "status": "unused",
+      "suggestion": "随机事件/商店NPC 立绘或成就复用候选"
+    },
+    {
+      "file": "058_card_0.png",
+      "width": 400,
+      "height": 687,
+      "bytes": 104177,
+      "status": "unused",
+      "suggestion": "随机事件/商店NPC 立绘或成就复用候选"
+    },
+    {
+      "file": "059_card_0.png",
+      "width": 430,
+      "height": 696,
+      "bytes": 102379,
+      "status": "unused",
+      "suggestion": "随机事件/商店NPC 立绘或成就复用候选"
+    },
+    {
+      "file": "060_card_0.png",
+      "width": 450,
+      "height": 676,
+      "bytes": 91217,
+      "status": "unused",
+      "suggestion": "随机事件/商店NPC 立绘或成就复用候选"
+    },
+    {
+      "file": "061_card_0.png",
+      "width": 386,
+      "height": 594,
+      "bytes": 101891,
+      "status": "unused",
+      "suggestion": "同角色备用/额外姿态, 移出包体候选"
+    },
+    {
+      "file": "061_card_1.png",
+      "width": 506,
+      "height": 630,
+      "bytes": 134936,
+      "status": "unused",
+      "suggestion": "随机事件/商店NPC 立绘或成就复用候选"
+    },
+    {
+      "file": "062_card_0.png",
+      "width": 348,
+      "height": 602,
+      "bytes": 81484,
+      "status": "unused",
+      "suggestion": "随机事件/商店NPC 立绘或成就复用候选"
+    },
+    {
+      "file": "063_card_0.png",
+      "width": 650,
+      "height": 585,
+      "bytes": 84650,
+      "status": "unused",
+      "suggestion": "同角色备用/额外姿态, 移出包体候选"
+    },
+    {
+      "file": "063_card_1.png",
+      "width": 739,
+      "height": 640,
+      "bytes": 126696,
+      "status": "unused",
+      "suggestion": "随机事件/商店NPC 立绘或成就复用候选"
+    },
+    {
+      "file": "064_card_0.png",
+      "width": 370,
+      "height": 603,
+      "bytes": 59774,
+      "status": "unused",
+      "suggestion": "随机事件/商店NPC 立绘或成就复用候选"
+    },
+    {
+      "file": "065_card_0.png",
+      "width": 750,
+      "height": 582,
+      "bytes": 115258,
+      "status": "unused",
+      "suggestion": "随机事件/商店NPC 立绘或成就复用候选"
+    },
+    {
+      "file": "066_card_0.png",
+      "width": 466,
+      "height": 640,
+      "bytes": 42817,
+      "status": "unused",
+      "suggestion": "随机事件/商店NPC 立绘或成就复用候选"
+    },
+    {
+      "file": "067_card_0.png",
+      "width": 290,
+      "height": 601,
+      "bytes": 59479,
+      "status": "unused",
+      "suggestion": "随机事件/商店NPC 立绘或成就复用候选"
+    },
+    {
+      "file": "068_card_0.png",
+      "width": 280,
+      "height": 614,
+      "bytes": 53638,
+      "status": "unused",
+      "suggestion": "随机事件/商店NPC 立绘或成就复用候选"
+    },
+    {
+      "file": "069_card_0.png",
+      "width": 626,
+      "height": 579,
+      "bytes": 115214,
+      "status": "unused",
+      "suggestion": "随机事件/商店NPC 立绘或成就复用候选"
+    },
+    {
+      "file": "070_card_0.png",
+      "width": 704,
+      "height": 597,
+      "bytes": 81180,
+      "status": "unused",
+      "suggestion": "随机事件/商店NPC 立绘或成就复用候选"
+    },
+    {
+      "file": "071_card_0.png",
+      "width": 592,
+      "height": 584,
+      "bytes": 93645,
+      "status": "unused",
+      "suggestion": "随机事件/商店NPC 立绘或成就复用候选"
+    },
+    {
+      "file": "072_card_0.png",
+      "width": 350,
+      "height": 610,
+      "bytes": 50786,
+      "status": "unused",
+      "suggestion": "随机事件/商店NPC 立绘或成就复用候选"
+    },
+    {
+      "file": "073_card_0.png",
+      "width": 670,
+      "height": 623,
+      "bytes": 51950,
+      "status": "unused",
+      "suggestion": "随机事件/商店NPC 立绘或成就复用候选"
+    },
+    {
+      "file": "074_card_0.png",
+      "width": 674,
+      "height": 599,
+      "bytes": 63394,
+      "status": "unused",
+      "suggestion": "随机事件/商店NPC 立绘或成就复用候选"
+    },
+    {
+      "file": "075_card_0.png",
+      "width": 270,
+      "height": 617,
+      "bytes": 53980,
+      "status": "unused",
+      "suggestion": "同角色备用/额外姿态, 移出包体候选"
+    },
+    {
+      "file": "075_card_1.png",
+      "width": 268,
+      "height": 620,
+      "bytes": 54627,
+      "status": "unused",
+      "suggestion": "随机事件/商店NPC 立绘或成就复用候选"
+    },
+    {
+      "file": "076_card_0.png",
+      "width": 580,
+      "height": 572,
+      "bytes": 57842,
+      "status": "unused",
+      "suggestion": "同角色备用/额外姿态, 移出包体候选"
+    },
+    {
+      "file": "076_card_1.png",
+      "width": 690,
+      "height": 570,
+      "bytes": 67094,
+      "status": "in_use",
+      "suggestion": "职业立绘(玩家角色卡, 战斗与角色选择界面显示)"
+    },
+    {
+      "file": "077_card_0.png",
+      "width": 626,
+      "height": 579,
+      "bytes": 115211,
+      "status": "unused",
+      "suggestion": "随机事件/商店NPC 立绘或成就复用候选"
+    },
+    {
+      "file": "078_card_0.png",
+      "width": 432,
+      "height": 579,
+      "bytes": 56674,
+      "status": "unused",
+      "suggestion": "同角色备用/额外姿态, 移出包体候选"
+    },
+    {
+      "file": "078_card_1.png",
+      "width": 581,
+      "height": 600,
+      "bytes": 89166,
+      "status": "unused",
+      "suggestion": "随机事件/商店NPC 立绘或成就复用候选"
+    },
+    {
+      "file": "079_card_0.png",
+      "width": 370,
+      "height": 609,
+      "bytes": 87764,
+      "status": "unused",
+      "suggestion": "同角色备用/额外姿态, 移出包体候选"
+    },
+    {
+      "file": "079_card_1.png",
+      "width": 701,
+      "height": 690,
+      "bytes": 207898,
+      "status": "unused",
+      "suggestion": "随机事件/商店NPC 立绘或成就复用候选"
+    },
+    {
+      "file": "080_card_0.png",
+      "width": 746,
+      "height": 602,
+      "bytes": 135641,
+      "status": "unused",
+      "suggestion": "随机事件/商店NPC 立绘或成就复用候选"
+    },
+    {
+      "file": "081_card_0.png",
+      "width": 560,
+      "height": 604,
+      "bytes": 60468,
+      "status": "unused",
+      "suggestion": "随机事件/商店NPC 立绘或成就复用候选"
+    },
+    {
+      "file": "082_card_0.png",
+      "width": 520,
+      "height": 621,
+      "bytes": 52351,
+      "status": "unused",
+      "suggestion": "随机事件/商店NPC 立绘或成就复用候选"
+    },
+    {
+      "file": "083_card_0.png",
+      "width": 596,
+      "height": 615,
+      "bytes": 72239,
+      "status": "unused",
+      "suggestion": "同角色备用/额外姿态, 移出包体候选"
+    },
+    {
+      "file": "083_card_1.png",
+      "width": 543,
+      "height": 670,
+      "bytes": 107578,
+      "status": "unused",
+      "suggestion": "随机事件/商店NPC 立绘或成就复用候选"
+    },
+    {
+      "file": "084_card_0.png",
+      "width": 320,
+      "height": 622,
+      "bytes": 57319,
+      "status": "unused",
+      "suggestion": "同角色备用/额外姿态, 移出包体候选"
+    },
+    {
+      "file": "084_card_1.png",
+      "width": 419,
+      "height": 650,
+      "bytes": 63302,
+      "status": "unused",
+      "suggestion": "随机事件/商店NPC 立绘或成就复用候选"
+    },
+    {
+      "file": "085_card_0.png",
+      "width": 482,
+      "height": 621,
+      "bytes": 54024,
+      "status": "unused",
+      "suggestion": "随机事件/商店NPC 立绘或成就复用候选"
+    },
+    {
+      "file": "086_card_0.png",
+      "width": 480,
+      "height": 640,
+      "bytes": 79130,
+      "status": "unused",
+      "suggestion": "随机事件/商店NPC 立绘或成就复用候选"
+    },
+    {
+      "file": "087_card_0.png",
+      "width": 350,
+      "height": 605,
+      "bytes": 52178,
+      "status": "unused",
+      "suggestion": "同角色备用/额外姿态, 移出包体候选"
+    },
+    {
+      "file": "087_card_1.png",
+      "width": 524,
+      "height": 640,
+      "bytes": 64220,
+      "status": "unused",
+      "suggestion": "随机事件/商店NPC 立绘或成就复用候选"
+    },
+    {
+      "file": "088_card_0.png",
+      "width": 450,
+      "height": 610,
+      "bytes": 69686,
+      "status": "unused",
+      "suggestion": "同角色备用/额外姿态, 移出包体候选"
+    },
+    {
+      "file": "088_card_1.png",
+      "width": 496,
+      "height": 640,
+      "bytes": 81987,
+      "status": "unused",
+      "suggestion": "随机事件/商店NPC 立绘或成就复用候选"
+    },
+    {
+      "file": "089_card_0.png",
+      "width": 430,
+      "height": 608,
+      "bytes": 62578,
+      "status": "unused",
+      "suggestion": "同角色备用/额外姿态, 移出包体候选"
+    },
+    {
+      "file": "089_card_1.png",
+      "width": 461,
+      "height": 620,
+      "bytes": 83869,
+      "status": "unused",
+      "suggestion": "随机事件/商店NPC 立绘或成就复用候选"
+    },
+    {
+      "file": "090_card_0.png",
+      "width": 562,
+      "height": 564,
+      "bytes": 56153,
+      "status": "unused",
+      "suggestion": "同角色备用/额外姿态, 移出包体候选"
+    },
+    {
+      "file": "090_card_1.png",
+      "width": 639,
+      "height": 600,
+      "bytes": 71630,
+      "status": "unused",
+      "suggestion": "随机事件/商店NPC 立绘或成就复用候选"
+    },
+    {
+      "file": "091_card_0.png",
+      "width": 704,
+      "height": 613,
+      "bytes": 119935,
+      "status": "unused",
+      "suggestion": "同角色备用/额外姿态, 移出包体候选"
+    },
+    {
+      "file": "091_card_1.png",
+      "width": 657,
+      "height": 600,
+      "bytes": 178682,
+      "status": "unused",
+      "suggestion": "随机事件/商店NPC 立绘或成就复用候选"
+    },
+    {
+      "file": "092_card_0.png",
+      "width": 470,
+      "height": 598,
+      "bytes": 70455,
+      "status": "unused",
+      "suggestion": "同角色备用/额外姿态, 移出包体候选"
+    },
+    {
+      "file": "092_card_1.png",
+      "width": 532,
+      "height": 610,
+      "bytes": 74659,
+      "status": "unused",
+      "suggestion": "随机事件/商店NPC 立绘或成就复用候选"
+    },
+    {
+      "file": "093_card_0.png",
+      "width": 532,
+      "height": 764,
+      "bytes": 71304,
+      "status": "unused",
+      "suggestion": "随机事件/商店NPC 立绘或成就复用候选"
+    },
+    {
+      "file": "094_card_0.png",
+      "width": 430,
+      "height": 581,
+      "bytes": 68269,
+      "status": "unused",
+      "suggestion": "同角色备用/额外姿态, 移出包体候选"
+    },
+    {
+      "file": "094_card_1.png",
+      "width": 513,
+      "height": 600,
+      "bytes": 90345,
+      "status": "unused",
+      "suggestion": "随机事件/商店NPC 立绘或成就复用候选"
+    },
+    {
+      "file": "095_card_0.png",
+      "width": 700,
+      "height": 621,
+      "bytes": 95827,
+      "status": "unused",
+      "suggestion": "随机事件/商店NPC 立绘或成就复用候选"
+    },
+    {
+      "file": "096_card_0.png",
+      "width": 680,
+      "height": 607,
+      "bytes": 112326,
+      "status": "unused",
+      "suggestion": "随机事件/商店NPC 立绘或成就复用候选"
+    },
+    {
+      "file": "097_card_0.png",
+      "width": 494,
+      "height": 615,
+      "bytes": 95779,
+      "status": "unused",
+      "suggestion": "随机事件/商店NPC 立绘或成就复用候选"
+    },
+    {
+      "file": "098_card_0.png",
+      "width": 400,
+      "height": 610,
+      "bytes": 76927,
+      "status": "unused",
+      "suggestion": "随机事件/商店NPC 立绘或成就复用候选"
+    },
+    {
+      "file": "099_card_0.png",
+      "width": 528,
+      "height": 610,
+      "bytes": 89794,
+      "status": "unused",
+      "suggestion": "随机事件/商店NPC 立绘或成就复用候选"
+    },
+    {
+      "file": "100_card_0.png",
+      "width": 613,
+      "height": 620,
+      "bytes": 86841,
+      "status": "unused",
+      "suggestion": "同角色备用/额外姿态, 移出包体候选"
+    },
+    {
+      "file": "100_card_1.png",
+      "width": 621,
+      "height": 600,
+      "bytes": 141006,
+      "status": "unused",
+      "suggestion": "随机事件/商店NPC 立绘或成就复用候选"
+    },
+    {
+      "file": "101_card_0.png",
+      "width": 414,
+      "height": 610,
+      "bytes": 74418,
+      "status": "unused",
+      "suggestion": "随机事件/商店NPC 立绘或成就复用候选"
+    },
+    {
+      "file": "102_card_0.png",
+      "width": 455,
+      "height": 610,
+      "bytes": 59046,
+      "status": "unused",
+      "suggestion": "同角色备用/额外姿态, 移出包体候选"
+    },
+    {
+      "file": "102_card_1.png",
+      "width": 481,
+      "height": 630,
+      "bytes": 90389,
+      "status": "unused",
+      "suggestion": "随机事件/商店NPC 立绘或成就复用候选"
+    },
+    {
+      "file": "103_card_0.png",
+      "width": 460,
+      "height": 620,
+      "bytes": 59907,
+      "status": "unused",
+      "suggestion": "同角色备用/额外姿态, 移出包体候选"
+    },
+    {
+      "file": "103_card_1.png",
+      "width": 459,
+      "height": 620,
+      "bytes": 83181,
+      "status": "unused",
+      "suggestion": "随机事件/商店NPC 立绘或成就复用候选"
+    },
+    {
+      "file": "104_card_0.png",
+      "width": 472,
+      "height": 700,
+      "bytes": 67998,
+      "status": "unused",
+      "suggestion": "随机事件/商店NPC 立绘或成就复用候选"
+    },
+    {
+      "file": "105_card_0.png",
+      "width": 800,
+      "height": 651,
+      "bytes": 124242,
+      "status": "unused",
+      "suggestion": "同角色备用/额外姿态, 移出包体候选"
+    },
+    {
+      "file": "105_card_1.png",
+      "width": 536,
+      "height": 640,
+      "bytes": 128891,
+      "status": "in_use",
+      "suggestion": "职业立绘(玩家角色卡, 战斗与角色选择界面显示)"
+    },
+    {
+      "file": "106_card_0.png",
+      "width": 800,
+      "height": 651,
+      "bytes": 131181,
+      "status": "unused",
+      "suggestion": "同角色备用/额外姿态, 移出包体候选"
+    },
+    {
+      "file": "106_card_1.png",
+      "width": 671,
+      "height": 640,
+      "bytes": 154193,
+      "status": "in_use",
+      "suggestion": "职业立绘(玩家角色卡, 战斗与角色选择界面显示)"
+    },
+    {
+      "file": "107_card_0.png",
+      "width": 581,
+      "height": 630,
+      "bytes": 87842,
+      "status": "unused",
+      "suggestion": "同角色备用/额外姿态, 移出包体候选"
+    },
+    {
+      "file": "107_card_1.png",
+      "width": 739,
+      "height": 630,
+      "bytes": 103196,
+      "status": "unused",
+      "suggestion": "随机事件/商店NPC 立绘或成就复用候选"
+    },
+    {
+      "file": "108_card_0.png",
+      "width": 539,
+      "height": 620,
+      "bytes": 72024,
+      "status": "unused",
+      "suggestion": "同角色备用/额外姿态, 移出包体候选"
+    },
+    {
+      "file": "108_card_1.png",
+      "width": 545,
+      "height": 620,
+      "bytes": 85464,
+      "status": "unused",
+      "suggestion": "随机事件/商店NPC 立绘或成就复用候选"
+    },
+    {
+      "file": "109_card_0.png",
+      "width": 624,
+      "height": 670,
+      "bytes": 100065,
+      "status": "unused",
+      "suggestion": "随机事件/商店NPC 立绘或成就复用候选"
+    },
+    {
+      "file": "110_card_0.png",
+      "width": 564,
+      "height": 630,
+      "bytes": 115124,
+      "status": "unused",
+      "suggestion": "同角色备用/额外姿态, 移出包体候选"
+    },
+    {
+      "file": "110_card_1.png",
+      "width": 650,
+      "height": 650,
+      "bytes": 172355,
+      "status": "unused",
+      "suggestion": "随机事件/商店NPC 立绘或成就复用候选"
+    },
+    {
+      "file": "111_card_0.png",
+      "width": 341,
+      "height": 620,
+      "bytes": 206482,
+      "status": "unused",
+      "suggestion": "同角色备用/额外姿态, 移出包体候选"
+    },
+    {
+      "file": "111_card_1.png",
+      "width": 394,
+      "height": 854,
+      "bytes": 80180,
+      "status": "in_use",
+      "suggestion": "职业立绘(玩家角色卡, 战斗与角色选择界面显示)"
+    },
+    {
+      "file": "112_card_0.png",
+      "width": 495,
+      "height": 600,
+      "bytes": 70840,
+      "status": "unused",
+      "suggestion": "同角色备用/额外姿态, 移出包体候选"
+    },
+    {
+      "file": "112_card_1.png",
+      "width": 631,
+      "height": 670,
+      "bytes": 128727,
+      "status": "unused",
+      "suggestion": "随机事件/商店NPC 立绘或成就复用候选"
+    },
+    {
+      "file": "113_card_0.png",
+      "width": 378,
+      "height": 640,
+      "bytes": 59497,
+      "status": "unused",
+      "suggestion": "随机事件/商店NPC 立绘或成就复用候选"
+    },
+    {
+      "file": "114_card_0.png",
+      "width": 386,
+      "height": 620,
+      "bytes": 51442,
+      "status": "unused",
+      "suggestion": "同角色备用/额外姿态, 移出包体候选"
+    },
+    {
+      "file": "114_card_1.png",
+      "width": 681,
+      "height": 620,
+      "bytes": 70284,
+      "status": "unused",
+      "suggestion": "随机事件/商店NPC 立绘或成就复用候选"
+    },
+    {
+      "file": "115_card_0.png",
+      "width": 667,
+      "height": 610,
+      "bytes": 68596,
+      "status": "unused",
+      "suggestion": "同角色备用/额外姿态, 移出包体候选"
+    },
+    {
+      "file": "115_card_1.png",
+      "width": 503,
+      "height": 650,
+      "bytes": 96078,
+      "status": "unused",
+      "suggestion": "随机事件/商店NPC 立绘或成就复用候选"
+    },
+    {
+      "file": "116_card_0.png",
+      "width": 457,
+      "height": 640,
+      "bytes": 77161,
+      "status": "unused",
+      "suggestion": "随机事件/商店NPC 立绘或成就复用候选"
+    },
+    {
+      "file": "117_card_0.png",
+      "width": 413,
+      "height": 620,
+      "bytes": 50046,
+      "status": "unused",
+      "suggestion": "随机事件/商店NPC 立绘或成就复用候选"
+    },
+    {
+      "file": "118_card_0.png",
+      "width": 570,
+      "height": 640,
+      "bytes": 42849,
+      "status": "unused",
+      "suggestion": "随机事件/商店NPC 立绘或成就复用候选"
+    },
+    {
+      "file": "119_card_0.png",
+      "width": 540,
+      "height": 700,
+      "bytes": 40489,
+      "status": "unused",
+      "suggestion": "随机事件/商店NPC 立绘或成就复用候选"
+    },
+    {
+      "file": "120_card_0.png",
+      "width": 455,
+      "height": 610,
+      "bytes": 98797,
+      "status": "unused",
+      "suggestion": "同角色备用/额外姿态, 移出包体候选"
+    },
+    {
+      "file": "120_card_1.png",
+      "width": 467,
+      "height": 700,
+      "bytes": 113229,
+      "status": "unused",
+      "suggestion": "随机事件/商店NPC 立绘或成就复用候选"
+    },
+    {
+      "file": "121_card_0.png",
+      "width": 474,
+      "height": 638,
+      "bytes": 72425,
+      "status": "unused",
+      "suggestion": "同角色备用/额外姿态, 移出包体候选"
+    },
+    {
+      "file": "121_card_1.png",
+      "width": 474,
+      "height": 640,
+      "bytes": 96021,
+      "status": "unused",
+      "suggestion": "随机事件/商店NPC 立绘或成就复用候选"
+    },
+    {
+      "file": "122_card_0.png",
+      "width": 432,
+      "height": 640,
+      "bytes": 69253,
+      "status": "unused",
+      "suggestion": "同角色备用/额外姿态, 移出包体候选"
+    },
+    {
+      "file": "122_card_1.png",
+      "width": 435,
+      "height": 640,
+      "bytes": 74934,
+      "status": "unused",
+      "suggestion": "随机事件/商店NPC 立绘或成就复用候选"
+    },
+    {
+      "file": "123_card_0.png",
+      "width": 492,
+      "height": 620,
+      "bytes": 71842,
+      "status": "unused",
+      "suggestion": "随机事件/商店NPC 立绘或成就复用候选"
+    },
+    {
+      "file": "124_card_0.png",
+      "width": 286,
+      "height": 610,
+      "bytes": 51275,
+      "status": "unused",
+      "suggestion": "随机事件/商店NPC 立绘或成就复用候选"
+    },
+    {
+      "file": "125_card_0.png",
+      "width": 450,
+      "height": 630,
+      "bytes": 84754,
+      "status": "unused",
+      "suggestion": "同角色备用/额外姿态, 移出包体候选"
+    },
+    {
+      "file": "125_card_1.png",
+      "width": 578,
+      "height": 640,
+      "bytes": 95878,
+      "status": "unused",
+      "suggestion": "随机事件/商店NPC 立绘或成就复用候选"
+    },
+    {
+      "file": "126_card_0.png",
+      "width": 496,
+      "height": 620,
+      "bytes": 58443,
+      "status": "unused",
+      "suggestion": "随机事件/商店NPC 立绘或成就复用候选"
+    },
+    {
+      "file": "127_card_0.png",
+      "width": 665,
+      "height": 650,
+      "bytes": 106134,
+      "status": "unused",
+      "suggestion": "同角色备用/额外姿态, 移出包体候选"
+    },
+    {
+      "file": "127_card_1.png",
+      "width": 745,
+      "height": 650,
+      "bytes": 148909,
+      "status": "unused",
+      "suggestion": "随机事件/商店NPC 立绘或成就复用候选"
+    },
+    {
+      "file": "128_card_0.png",
+      "width": 550,
+      "height": 610,
+      "bytes": 65942,
+      "status": "unused",
+      "suggestion": "同角色备用/额外姿态, 移出包体候选"
+    },
+    {
+      "file": "128_card_1.png",
+      "width": 659,
+      "height": 600,
+      "bytes": 76083,
+      "status": "unused",
+      "suggestion": "随机事件/商店NPC 立绘或成就复用候选"
+    },
+    {
+      "file": "129_card_0.png",
+      "width": 386,
+      "height": 620,
+      "bytes": 69414,
+      "status": "unused",
+      "suggestion": "随机事件/商店NPC 立绘或成就复用候选"
+    },
+    {
+      "file": "130_card_0.png",
+      "width": 658,
+      "height": 640,
+      "bytes": 99273,
+      "status": "unused",
+      "suggestion": "随机事件/商店NPC 立绘或成就复用候选"
+    },
+    {
+      "file": "131_card_0.png",
+      "width": 567,
+      "height": 580,
+      "bytes": 55093,
+      "status": "unused",
+      "suggestion": "同角色备用/额外姿态, 移出包体候选"
+    },
+    {
+      "file": "131_card_1.png",
+      "width": 574,
+      "height": 590,
+      "bytes": 54341,
+      "status": "unused",
+      "suggestion": "随机事件/商店NPC 立绘或成就复用候选"
+    },
+    {
+      "file": "132_card_0.png",
+      "width": 409,
+      "height": 590,
+      "bytes": 59627,
+      "status": "unused",
+      "suggestion": "随机事件/商店NPC 立绘或成就复用候选"
+    },
+    {
+      "file": "133_card_0.png",
+      "width": 753,
+      "height": 582,
+      "bytes": 121218,
+      "status": "unused",
+      "suggestion": "随机事件/商店NPC 立绘或成就复用候选"
+    },
+    {
+      "file": "134_card_0.png",
+      "width": 433,
+      "height": 650,
+      "bytes": 67067,
+      "status": "unused",
+      "suggestion": "随机事件/商店NPC 立绘或成就复用候选"
+    },
+    {
+      "file": "135_card_0.png",
+      "width": 538,
+      "height": 620,
+      "bytes": 61193,
+      "status": "unused",
+      "suggestion": "随机事件/商店NPC 立绘或成就复用候选"
+    },
+    {
+      "file": "136_card_0.png",
+      "width": 607,
+      "height": 680,
+      "bytes": 107841,
+      "status": "unused",
+      "suggestion": "随机事件/商店NPC 立绘或成就复用候选"
+    },
+    {
+      "file": "137_card_0.png",
+      "width": 778,
+      "height": 580,
+      "bytes": 104217,
+      "status": "unused",
+      "suggestion": "同角色备用/额外姿态, 移出包体候选"
+    },
+    {
+      "file": "137_card_1.png",
+      "width": 740,
+      "height": 610,
+      "bytes": 152623,
+      "status": "unused",
+      "suggestion": "随机事件/商店NPC 立绘或成就复用候选"
+    },
+    {
+      "file": "138_card_0.png",
+      "width": 426,
+      "height": 640,
+      "bytes": 70160,
+      "status": "unused",
+      "suggestion": "同角色备用/额外姿态, 移出包体候选"
+    },
+    {
+      "file": "138_card_1.png",
+      "width": 545,
+      "height": 610,
+      "bytes": 100878,
+      "status": "unused",
+      "suggestion": "随机事件/商店NPC 立绘或成就复用候选"
+    },
+    {
+      "file": "139_card_0.png",
+      "width": 454,
+      "height": 640,
+      "bytes": 50826,
+      "status": "unused",
+      "suggestion": "随机事件/商店NPC 立绘或成就复用候选"
+    },
+    {
+      "file": "140_card_0.png",
+      "width": 498,
+      "height": 640,
+      "bytes": 59344,
+      "status": "unused",
+      "suggestion": "随机事件/商店NPC 立绘或成就复用候选"
+    },
+    {
+      "file": "141_card_0.png",
+      "width": 788,
+      "height": 700,
+      "bytes": 66897,
+      "status": "unused",
+      "suggestion": "随机事件/商店NPC 立绘或成就复用候选"
+    },
+    {
+      "file": "142_card_0.png",
+      "width": 476,
+      "height": 620,
+      "bytes": 64758,
+      "status": "unused",
+      "suggestion": "同角色备用/额外姿态, 移出包体候选"
+    },
+    {
+      "file": "142_card_1.png",
+      "width": 503,
+      "height": 670,
+      "bytes": 95191,
+      "status": "unused",
+      "suggestion": "随机事件/商店NPC 立绘或成就复用候选"
+    },
+    {
+      "file": "143_card_0.png",
+      "width": 473,
+      "height": 610,
+      "bytes": 70426,
+      "status": "unused",
+      "suggestion": "同角色备用/额外姿态, 移出包体候选"
+    },
+    {
+      "file": "143_card_1.png",
+      "width": 608,
+      "height": 550,
+      "bytes": 103801,
+      "status": "unused",
+      "suggestion": "随机事件/商店NPC 立绘或成就复用候选"
+    },
+    {
+      "file": "144_card_0.png",
+      "width": 436,
+      "height": 600,
+      "bytes": 46885,
+      "status": "unused",
+      "suggestion": "随机事件/商店NPC 立绘或成就复用候选"
+    },
+    {
+      "file": "145_card_0.png",
+      "width": 676,
+      "height": 620,
+      "bytes": 117974,
+      "status": "unused",
+      "suggestion": "随机事件/商店NPC 立绘或成就复用候选"
+    },
+    {
+      "file": "146_card_0.png",
+      "width": 721,
+      "height": 650,
+      "bytes": 126219,
+      "status": "unused",
+      "suggestion": "同角色备用/额外姿态, 移出包体候选"
+    },
+    {
+      "file": "146_card_1.png",
+      "width": 890,
+      "height": 638,
+      "bytes": 117177,
+      "status": "unused",
+      "suggestion": "随机事件/商店NPC 立绘或成就复用候选"
+    },
+    {
+      "file": "147_card_0.png",
+      "width": 278,
+      "height": 600,
+      "bytes": 46307,
+      "status": "unused",
+      "suggestion": "随机事件/商店NPC 立绘或成就复用候选"
+    },
+    {
+      "file": "148_card_0.png",
+      "width": 684,
+      "height": 680,
+      "bytes": 52112,
+      "status": "unused",
+      "suggestion": "同角色备用/额外姿态, 移出包体候选"
+    },
+    {
+      "file": "148_card_1.png",
+      "width": 880,
+      "height": 660,
+      "bytes": 82981,
+      "status": "unused",
+      "suggestion": "随机事件/商店NPC 立绘或成就复用候选"
+    },
+    {
+      "file": "149_card_0.png",
+      "width": 456,
+      "height": 660,
+      "bytes": 54082,
+      "status": "unused",
+      "suggestion": "同角色备用/额外姿态, 移出包体候选"
+    },
+    {
+      "file": "149_card_1.png",
+      "width": 592,
+      "height": 660,
+      "bytes": 81248,
+      "status": "unused",
+      "suggestion": "随机事件/商店NPC 立绘或成就复用候选"
+    },
+    {
+      "file": "150_card_0.png",
+      "width": 350,
+      "height": 620,
+      "bytes": 49935,
+      "status": "unused",
+      "suggestion": "随机事件/商店NPC 立绘或成就复用候选"
+    },
+    {
+      "file": "151_card_0.png",
+      "width": 551,
+      "height": 620,
+      "bytes": 57343,
+      "status": "unused",
+      "suggestion": "同角色备用/额外姿态, 移出包体候选"
+    },
+    {
+      "file": "151_card_1.png",
+      "width": 442,
+      "height": 630,
+      "bytes": 67548,
+      "status": "unused",
+      "suggestion": "随机事件/商店NPC 立绘或成就复用候选"
+    },
+    {
+      "file": "152_card_0.png",
+      "width": 572,
+      "height": 620,
+      "bytes": 76667,
+      "status": "unused",
+      "suggestion": "随机事件/商店NPC 立绘或成就复用候选"
+    },
+    {
+      "file": "153_card_0.png",
+      "width": 408,
+      "height": 550,
+      "bytes": 80457,
+      "status": "unused",
+      "suggestion": "随机事件/商店NPC 立绘或成就复用候选"
+    },
+    {
+      "file": "154_card_0.png",
+      "width": 427,
+      "height": 620,
+      "bytes": 55055,
+      "status": "unused",
+      "suggestion": "同角色备用/额外姿态, 移出包体候选"
+    },
+    {
+      "file": "154_card_1.png",
+      "width": 648,
+      "height": 570,
+      "bytes": 89280,
+      "status": "unused",
+      "suggestion": "随机事件/商店NPC 立绘或成就复用候选"
+    },
+    {
+      "file": "155_card_0.png",
+      "width": 507,
+      "height": 650,
+      "bytes": 82052,
+      "status": "unused",
+      "suggestion": "随机事件/商店NPC 立绘或成就复用候选"
+    },
+    {
+      "file": "156_card_0.png",
+      "width": 417,
+      "height": 590,
+      "bytes": 43698,
+      "status": "unused",
+      "suggestion": "同角色备用/额外姿态, 移出包体候选"
+    },
+    {
+      "file": "156_card_1.png",
+      "width": 569,
+      "height": 600,
+      "bytes": 58441,
+      "status": "unused",
+      "suggestion": "随机事件/商店NPC 立绘或成就复用候选"
+    },
+    {
+      "file": "157_card_0.png",
+      "width": 431,
+      "height": 638,
+      "bytes": 70474,
+      "status": "unused",
+      "suggestion": "同角色备用/额外姿态, 移出包体候选"
+    },
+    {
+      "file": "157_card_1.png",
+      "width": 590,
+      "height": 640,
+      "bytes": 91755,
+      "status": "unused",
+      "suggestion": "随机事件/商店NPC 立绘或成就复用候选"
+    },
+    {
+      "file": "158_card_0.png",
+      "width": 283,
+      "height": 610,
+      "bytes": 44778,
+      "status": "unused",
+      "suggestion": "随机事件/商店NPC 立绘或成就复用候选"
+    },
+    {
+      "file": "159_card_0.png",
+      "width": 465,
+      "height": 620,
+      "bytes": 61273,
+      "status": "unused",
+      "suggestion": "同角色备用/额外姿态, 移出包体候选"
+    },
+    {
+      "file": "159_card_1.png",
+      "width": 568,
+      "height": 580,
+      "bytes": 69365,
+      "status": "unused",
+      "suggestion": "随机事件/商店NPC 立绘或成就复用候选"
+    },
+    {
+      "file": "160_card_0.png",
+      "width": 614,
+      "height": 620,
+      "bytes": 81945,
+      "status": "unused",
+      "suggestion": "同角色备用/额外姿态, 移出包体候选"
+    },
+    {
+      "file": "160_card_1.png",
+      "width": 617,
+      "height": 620,
+      "bytes": 91102,
+      "status": "unused",
+      "suggestion": "随机事件/商店NPC 立绘或成就复用候选"
+    },
+    {
+      "file": "161_card_0.png",
+      "width": 399,
+      "height": 600,
+      "bytes": 57147,
+      "status": "unused",
+      "suggestion": "同角色备用/额外姿态, 移出包体候选"
+    },
+    {
+      "file": "161_card_1.png",
+      "width": 454,
+      "height": 620,
+      "bytes": 65561,
+      "status": "unused",
+      "suggestion": "随机事件/商店NPC 立绘或成就复用候选"
+    },
+    {
+      "file": "162_card_0.png",
+      "width": 684,
+      "height": 600,
+      "bytes": 73433,
+      "status": "unused",
+      "suggestion": "同角色备用/额外姿态, 移出包体候选"
+    },
+    {
+      "file": "162_card_1.png",
+      "width": 592,
+      "height": 600,
+      "bytes": 101360,
+      "status": "unused",
+      "suggestion": "随机事件/商店NPC 立绘或成就复用候选"
+    },
+    {
+      "file": "163_card_0.png",
+      "width": 689,
+      "height": 630,
+      "bytes": 111764,
+      "status": "unused",
+      "suggestion": "同角色备用/额外姿态, 移出包体候选"
+    },
+    {
+      "file": "163_card_1.png",
+      "width": 958,
+      "height": 630,
+      "bytes": 142735,
+      "status": "unused",
+      "suggestion": "随机事件/商店NPC 立绘或成就复用候选"
+    },
+    {
+      "file": "164_card_0.png",
+      "width": 468,
+      "height": 630,
+      "bytes": 61627,
+      "status": "unused",
+      "suggestion": "同角色备用/额外姿态, 移出包体候选"
+    },
+    {
+      "file": "164_card_1.png",
+      "width": 544,
+      "height": 650,
+      "bytes": 105155,
+      "status": "unused",
+      "suggestion": "随机事件/商店NPC 立绘或成就复用候选"
+    },
+    {
+      "file": "165_card_0.png",
+      "width": 658,
+      "height": 630,
+      "bytes": 73256,
+      "status": "unused",
+      "suggestion": "同角色备用/额外姿态, 移出包体候选"
+    },
+    {
+      "file": "165_card_1.png",
+      "width": 586,
+      "height": 640,
+      "bytes": 85685,
+      "status": "unused",
+      "suggestion": "随机事件/商店NPC 立绘或成就复用候选"
+    },
+    {
+      "file": "168_card_0.png",
+      "width": 501,
+      "height": 630,
+      "bytes": 70560,
+      "status": "unused",
+      "suggestion": "同角色备用/额外姿态, 移出包体候选"
+    },
+    {
+      "file": "168_card_1.png",
+      "width": 486,
+      "height": 630,
+      "bytes": 70753,
+      "status": "unused",
+      "suggestion": "随机事件/商店NPC 立绘或成就复用候选"
+    },
+    {
+      "file": "169_card_0.png",
+      "width": 309,
+      "height": 600,
+      "bytes": 42909,
+      "status": "unused",
+      "suggestion": "随机事件/商店NPC 立绘或成就复用候选"
+    },
+    {
+      "file": "170_card_0.png",
+      "width": 523,
+      "height": 638,
+      "bytes": 68547,
+      "status": "unused",
+      "suggestion": "随机事件/商店NPC 立绘或成就复用候选"
+    },
+    {
+      "file": "171_card_0.png",
+      "width": 448,
+      "height": 640,
+      "bytes": 74517,
+      "status": "unused",
+      "suggestion": "同角色备用/额外姿态, 移出包体候选"
+    },
+    {
+      "file": "171_card_1.png",
+      "width": 454,
+      "height": 640,
+      "bytes": 98422,
+      "status": "unused",
+      "suggestion": "随机事件/商店NPC 立绘或成就复用候选"
+    },
+    {
+      "file": "172_card_0.png",
+      "width": 394,
+      "height": 610,
+      "bytes": 41082,
+      "status": "unused",
+      "suggestion": "随机事件/商店NPC 立绘或成就复用候选"
+    },
+    {
+      "file": "173_card_0.png",
+      "width": 396,
+      "height": 620,
+      "bytes": 51823,
+      "status": "unused",
+      "suggestion": "随机事件/商店NPC 立绘或成就复用候选"
+    },
+    {
+      "file": "174_card_0.png",
+      "width": 387,
+      "height": 610,
+      "bytes": 57805,
+      "status": "unused",
+      "suggestion": "随机事件/商店NPC 立绘或成就复用候选"
+    },
+    {
+      "file": "175_card_0.png",
+      "width": 637,
+      "height": 630,
+      "bytes": 71227,
+      "status": "unused",
+      "suggestion": "同角色备用/额外姿态, 移出包体候选"
+    },
+    {
+      "file": "175_card_1.png",
+      "width": 669,
+      "height": 620,
+      "bytes": 75942,
+      "status": "unused",
+      "suggestion": "随机事件/商店NPC 立绘或成就复用候选"
+    },
+    {
+      "file": "176_card_0.png",
+      "width": 317,
+      "height": 630,
+      "bytes": 56378,
+      "status": "unused",
+      "suggestion": "同角色备用/额外姿态, 移出包体候选"
+    },
+    {
+      "file": "176_card_1.png",
+      "width": 302,
+      "height": 630,
+      "bytes": 60757,
+      "status": "unused",
+      "suggestion": "随机事件/商店NPC 立绘或成就复用候选"
+    },
+    {
+      "file": "177_card_0.png",
+      "width": 416,
+      "height": 640,
+      "bytes": 52174,
+      "status": "unused",
+      "suggestion": "同角色备用/额外姿态, 移出包体候选"
+    },
+    {
+      "file": "177_card_1.png",
+      "width": 822,
+      "height": 630,
+      "bytes": 89015,
+      "status": "unused",
+      "suggestion": "随机事件/商店NPC 立绘或成就复用候选"
+    },
+    {
+      "file": "178_card_0.png",
+      "width": 575,
+      "height": 610,
+      "bytes": 72152,
+      "status": "unused",
+      "suggestion": "同角色备用/额外姿态, 移出包体候选"
+    },
+    {
+      "file": "178_card_1.png",
+      "width": 720,
+      "height": 640,
+      "bytes": 117153,
+      "status": "unused",
+      "suggestion": "随机事件/商店NPC 立绘或成就复用候选"
+    },
+    {
+      "file": "179_card_0.png",
+      "width": 610,
+      "height": 610,
+      "bytes": 71538,
+      "status": "unused",
+      "suggestion": "同角色备用/额外姿态, 移出包体候选"
+    },
+    {
+      "file": "179_card_1.png",
+      "width": 630,
+      "height": 610,
+      "bytes": 101420,
+      "status": "unused",
+      "suggestion": "随机事件/商店NPC 立绘或成就复用候选"
+    },
+    {
+      "file": "180_card_0.png",
+      "width": 529,
+      "height": 640,
+      "bytes": 87691,
+      "status": "unused",
+      "suggestion": "同角色备用/额外姿态, 移出包体候选"
+    },
+    {
+      "file": "180_card_1.png",
+      "width": 455,
+      "height": 640,
+      "bytes": 73170,
+      "status": "unused",
+      "suggestion": "随机事件/商店NPC 立绘或成就复用候选"
+    },
+    {
+      "file": "181_card_0.png",
+      "width": 525,
+      "height": 610,
+      "bytes": 66669,
+      "status": "unused",
+      "suggestion": "同角色备用/额外姿态, 移出包体候选"
+    },
+    {
+      "file": "181_card_1.png",
+      "width": 648,
+      "height": 620,
+      "bytes": 87901,
+      "status": "unused",
+      "suggestion": "随机事件/商店NPC 立绘或成就复用候选"
+    },
+    {
+      "file": "182_card_0.png",
+      "width": 388,
+      "height": 620,
+      "bytes": 65090,
+      "status": "unused",
+      "suggestion": "同角色备用/额外姿态, 移出包体候选"
+    },
+    {
+      "file": "182_card_1.png",
+      "width": 504,
+      "height": 620,
+      "bytes": 76635,
+      "status": "unused",
+      "suggestion": "随机事件/商店NPC 立绘或成就复用候选"
+    },
+    {
+      "file": "183_card_0.png",
+      "width": 435,
+      "height": 610,
+      "bytes": 73843,
+      "status": "unused",
+      "suggestion": "同角色备用/额外姿态, 移出包体候选"
+    },
+    {
+      "file": "183_card_1.png",
+      "width": 539,
+      "height": 610,
+      "bytes": 92711,
+      "status": "unused",
+      "suggestion": "随机事件/商店NPC 立绘或成就复用候选"
+    },
+    {
+      "file": "184_card_0.png",
+      "width": 621,
+      "height": 640,
+      "bytes": 93025,
+      "status": "unused",
+      "suggestion": "同角色备用/额外姿态, 移出包体候选"
+    },
+    {
+      "file": "184_card_1.png",
+      "width": 656,
+      "height": 640,
+      "bytes": 110883,
+      "status": "unused",
+      "suggestion": "随机事件/商店NPC 立绘或成就复用候选"
+    },
+    {
+      "file": "185_card_0.png",
+      "width": 621,
+      "height": 640,
+      "bytes": 106278,
+      "status": "unused",
+      "suggestion": "同角色备用/额外姿态, 移出包体候选"
+    },
+    {
+      "file": "185_card_1.png",
+      "width": 656,
+      "height": 640,
+      "bytes": 124594,
+      "status": "unused",
+      "suggestion": "随机事件/商店NPC 立绘或成就复用候选"
+    },
+    {
+      "file": "186_card_0.png",
+      "width": 437,
+      "height": 640,
+      "bytes": 75030,
+      "status": "unused",
+      "suggestion": "随机事件/商店NPC 立绘或成就复用候选"
+    },
+    {
+      "file": "187_card_0.png",
+      "width": 494,
+      "height": 610,
+      "bytes": 77034,
+      "status": "unused",
+      "suggestion": "同角色备用/额外姿态, 移出包体候选"
+    },
+    {
+      "file": "187_card_1.png",
+      "width": 562,
+      "height": 630,
+      "bytes": 87748,
+      "status": "unused",
+      "suggestion": "随机事件/商店NPC 立绘或成就复用候选"
+    },
+    {
+      "file": "188_card_0.png",
+      "width": 234,
+      "height": 630,
+      "bytes": 41139,
+      "status": "unused",
+      "suggestion": "随机事件/商店NPC 立绘或成就复用候选"
+    },
+    {
+      "file": "191_card_0.png",
+      "width": 615,
+      "height": 610,
+      "bytes": 60630,
+      "status": "unused",
+      "suggestion": "同角色备用/额外姿态, 移出包体候选"
+    },
+    {
+      "file": "191_card_1.png",
+      "width": 576,
+      "height": 600,
+      "bytes": 82974,
+      "status": "unused",
+      "suggestion": "随机事件/商店NPC 立绘或成就复用候选"
+    },
+    {
+      "file": "192_card_0.png",
+      "width": 565,
+      "height": 640,
+      "bytes": 49076,
+      "status": "unused",
+      "suggestion": "随机事件/商店NPC 立绘或成就复用候选"
+    },
+    {
+      "file": "193_card_0.png",
+      "width": 537,
+      "height": 620,
+      "bytes": 81204,
+      "status": "unused",
+      "suggestion": "随机事件/商店NPC 立绘或成就复用候选"
+    },
+    {
+      "file": "194_card_0.png",
+      "width": 404,
+      "height": 650,
+      "bytes": 55675,
+      "status": "unused",
+      "suggestion": "随机事件/商店NPC 立绘或成就复用候选"
+    },
+    {
+      "file": "195_card_0.png",
+      "width": 329,
+      "height": 610,
+      "bytes": 63053,
+      "status": "unused",
+      "suggestion": "随机事件/商店NPC 立绘或成就复用候选"
+    },
+    {
+      "file": "197_card_0.png",
+      "width": 508,
+      "height": 600,
+      "bytes": 59715,
+      "status": "unused",
+      "suggestion": "同角色备用/额外姿态, 移出包体候选"
+    },
+    {
+      "file": "197_card_1.png",
+      "width": 518,
+      "height": 600,
+      "bytes": 81806,
+      "status": "unused",
+      "suggestion": "随机事件/商店NPC 立绘或成就复用候选"
+    },
+    {
+      "file": "198_card_0.png",
+      "width": 480,
+      "height": 635,
+      "bytes": 82048,
+      "status": "unused",
+      "suggestion": "同角色备用/额外姿态, 移出包体候选"
+    },
+    {
+      "file": "198_card_1.png",
+      "width": 453,
+      "height": 640,
+      "bytes": 105818,
+      "status": "in_use",
+      "suggestion": "职业立绘(玩家角色卡, 战斗与角色选择界面显示)"
+    },
+    {
+      "file": "199_card_0.png",
+      "width": 439,
+      "height": 640,
+      "bytes": 62182,
+      "status": "unused",
+      "suggestion": "同角色备用/额外姿态, 移出包体候选"
+    },
+    {
+      "file": "199_card_1.png",
+      "width": 634,
+      "height": 638,
+      "bytes": 103936,
+      "status": "unused",
+      "suggestion": "随机事件/商店NPC 立绘或成就复用候选"
+    },
+    {
+      "file": "200_card_0.png",
+      "width": 473,
+      "height": 615,
+      "bytes": 67727,
+      "status": "unused",
+      "suggestion": "随机事件/商店NPC 立绘或成就复用候选"
+    },
+    {
+      "file": "201_card_0.png",
+      "width": 677,
+      "height": 640,
+      "bytes": 76020,
+      "status": "unused",
+      "suggestion": "同角色备用/额外姿态, 移出包体候选"
+    },
+    {
+      "file": "201_card_1.png",
+      "width": 484,
+      "height": 640,
+      "bytes": 74962,
+      "status": "unused",
+      "suggestion": "随机事件/商店NPC 立绘或成就复用候选"
+    },
+    {
+      "file": "202_card_0.png",
+      "width": 758,
+      "height": 640,
+      "bytes": 153072,
+      "status": "unused",
+      "suggestion": "同角色备用/额外姿态, 移出包体候选"
+    },
+    {
+      "file": "202_card_1.png",
+      "width": 717,
+      "height": 640,
+      "bytes": 182018,
+      "status": "unused",
+      "suggestion": "随机事件/商店NPC 立绘或成就复用候选"
+    },
+    {
+      "file": "203_card_0.png",
+      "width": 581,
+      "height": 610,
+      "bytes": 61940,
+      "status": "unused",
+      "suggestion": "同角色备用/额外姿态, 移出包体候选"
+    },
+    {
+      "file": "203_card_1.png",
+      "width": 602,
+      "height": 600,
+      "bytes": 75119,
+      "status": "unused",
+      "suggestion": "随机事件/商店NPC 立绘或成就复用候选"
+    },
+    {
+      "file": "204_card_0.png",
+      "width": 437,
+      "height": 640,
+      "bytes": 54340,
+      "status": "unused",
+      "suggestion": "随机事件/商店NPC 立绘或成就复用候选"
+    },
+    {
+      "file": "205_card_0.png",
+      "width": 343,
+      "height": 640,
+      "bytes": 46483,
+      "status": "unused",
+      "suggestion": "随机事件/商店NPC 立绘或成就复用候选"
+    },
+    {
+      "file": "206_card_0.png",
+      "width": 666,
+      "height": 620,
+      "bytes": 67246,
+      "status": "unused",
+      "suggestion": "随机事件/商店NPC 立绘或成就复用候选"
+    }
+  ]
+}

@@ -1,0 +1,38 @@
+{
+  "id": "rpg-dark-gold",
+  "brand": {
+    "name": "肉鸽RPG UI 审查白板",
+    "checkedAt": "2026-12-19",
+    "sources": [
+      {
+        "kind": "scene-derived",
+        "reference": "Derived from the game's existing dark-dungeon + antique-gold UI palette (settings.py COLORS, ui frame assets)."
+      }
+    ]
+  },
+  "palette": {
+    "primary": "#C9A227",
+    "series": ["#C9A227", "#5B8FD9", "#4FA37A", "#D9695C"],
+    "other": "#8A8598",
+    "background": "#14121F",
+    "text": "#F2EDE4",
+    "mutedText": "#B8B2C8",
+    "connector": "#7A748C",
+    "neutral": {
+      "fill": "#1E1B2E",
+      "stroke": "#3A3552",
+      "text": "#F2EDE4"
+    },
+    "secondary": {
+      "fill": "#171526",
+      "stroke": "#2E2A44",
+      "text": "#F2EDE4"
+    },
+    "semantic": {
+      "success": "#4FA37A",
+      "warning": "#D9A441",
+      "danger": "#D9695C",
+      "info": "#5B8FD9"
+    }
+  }
+}

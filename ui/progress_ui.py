@@ -1,0 +1,1105 @@
+# progress_ui.py
+import pygame
+import os
+import math
+from settings import *
+from utils import get_font, draw_health_bar, wrap_text, get_ui_scale
+from resources import resource_manager
+from collections import OrderedDict
+from . import get_char_image
+from data.classes import CLASSES
+
+
+class ProgressUIMixin:
+    def draw_rebirth_screen(self, game_state):
+        """绘制转生界面（内容按字体高度自适应排布，避免底部溢出）"""
+        from rebirth import REBIRTH_PERKS, REBIRTH_MIN_FLOOR, can_rebirth, calculate_rebirth_points
+        from rebirth import get_unlocked_content, get_next_unlock, REBIRTH_UNLOCKS
+
+        scale = get_ui_scale()
+        self.overlay.set_alpha(200)
+        self.overlay.fill((15, 10, 25))
+        self.screen.blit(self.overlay, (0, 0))
+
+        title_font = get_font('TITLE')
+        font = get_font('MEDIUM')
+        small_font = get_font('SMALL')
+
+        title_surf = title_font.render("转生系统", True, (255, 150, 200))
+        title_rect = title_surf.get_rect(center=(self.width // 2, int(self.height * 0.06)))
+        self.screen.blit(title_surf, title_rect)
+
+        rebirth_count = getattr(game_state, 'rebirth_count', 0)
+        rebirth_points = getattr(game_state, 'rebirth_points', 0)
+        perks = getattr(game_state, 'rebirth_perks', {})
+
+        left_x = int(self.width * 0.10)
+        info_y = title_rect.bottom + int(10 * scale)
+        info_lines = [
+            f"转生次数: {rebirth_count}",
+            f"可用转生点: {rebirth_points}",
+            f"当前层数: {game_state.dungeon_floor} (需{REBIRTH_MIN_FLOOR}层可转生)",
+        ]
+        info_step = font.get_height() + int(3 * scale)
+        for i, line in enumerate(info_lines):
+            s = font.render(line, True, COLORS['WHITE'])
+            self.screen.blit(s, (left_x, info_y + i * info_step))
+        y_cursor = info_y + len(info_lines) * info_step + int(4 * scale)
+
+        can_reb = can_rebirth(game_state)
+        points = calculate_rebirth_points(game_state) if can_reb else 0
+        reb_text = f"[R] 执行转生（获得 {points} 转生点）" if can_reb else f"[R] 需到达第{REBIRTH_MIN_FLOOR}层"
+        reb_color = COLORS['ATK_UP'] if can_reb else COLORS['GRAY']
+        reb_s = font.render(reb_text, True, reb_color)
+        reb_rect = reb_s.get_rect(center=(self.width // 2, y_cursor + font.get_height() // 2))
+        self.screen.blit(reb_s, reb_rect)
+        y_cursor = reb_rect.bottom + int(6 * scale)
+
+        # 转生解锁内容展示
+        unlocked = get_unlocked_content(game_state)
+        next_unlock = get_next_unlock(game_state)
+        small_step = small_font.get_height() + 2
+        if unlocked:
+            unlock_title = small_font.render("已解锁内容:", True, (100, 255, 180))
+            self.screen.blit(unlock_title, (left_x, y_cursor))
+            y_cursor += small_step
+            for u in unlocked:
+                us = small_font.render(f"  ✓ {u['name']}: {u['desc']}", True, (100, 255, 180))
+                self.screen.blit(us, (int(self.width * 0.12), y_cursor))
+                y_cursor += small_step
+        if next_unlock:
+            nu = next_unlock
+            nu_s = small_font.render(f"下次解锁({nu['count']}次转生): {nu['name']} - {nu['desc']}", True, (200, 180, 255))
+            self.screen.blit(nu_s, (left_x, y_cursor))
+            y_cursor += small_step + int(2 * scale)
+
+        perk_title = font.render("永久增益（数字键购买）", True, (200, 200, 255))
+        perk_title_y = y_cursor + int(4 * scale)
+        self.screen.blit(perk_title, (left_x, perk_title_y))
+
+        list_y = perk_title_y + font.get_height() + int(6 * scale)
+        list_bottom = self.get_footer_top() - int(8 * scale)
+        row_h = max(int(font.get_height() + 12 * scale),
+                    min(int(self.height * 0.06), (list_bottom - list_y) // max(1, len(REBIRTH_PERKS))))
+        row_bg_h = row_h - max(2, int(4 * scale))
+        for i, perk in enumerate(REBIRTH_PERKS):
+            y = list_y + i * row_h
+            if y + row_bg_h > list_bottom:
+                break
+            cy = y + row_bg_h // 2
+            level = perks.get(perk['id'], 0)
+            maxed = level >= perk['max_level']
+            can_buy = not maxed and rebirth_points >= perk['cost']
+
+            bg = (40, 30, 50) if can_buy else (25, 20, 30)
+            pygame.draw.rect(self.screen, bg, (int(self.width * 0.08), y, int(self.width * 0.84), row_bg_h))
+
+            num_s = small_font.render(f"[{i+1}]", True, COLORS['GOLD'] if can_buy else COLORS['GRAY'])
+            self.screen.blit(num_s, num_s.get_rect(midleft=(int(self.width * 0.09), cy)))
+
+            name_color = (255, 220, 100) if can_buy else (150, 150, 150)
+            name_s = font.render(perk['name'], True, name_color)
+            self.screen.blit(name_s, name_s.get_rect(midleft=(int(self.width * 0.15), cy)))
+
+            desc_s = small_font.render(perk['desc'], True, COLORS['LIGHT_GRAY'])
+            self.screen.blit(desc_s, desc_s.get_rect(midleft=(int(self.width * 0.35), cy)))
+
+            lv_s = font.render(f"Lv.{level}/{perk['max_level']}", True,
+                (100, 255, 100) if maxed else COLORS['WHITE'])
+            self.screen.blit(lv_s, lv_s.get_rect(midleft=(int(self.width * 0.70), cy)))
+
+            cost_s = small_font.render(f"{perk['cost']}点", True,
+                COLORS['ERROR_RED'] if maxed else (200, 200, 50))
+            self.screen.blit(cost_s, cost_s.get_rect(midleft=(int(self.width * 0.83), cy)))
+
+        self.draw_footer_hint("[数字键] 购买增益  [R] 转生  [ESC/空格] 返回", COLORS['WHITE'])
+        self.draw_close_button('close_rebirth')
+
+    def draw_bestiary_screen(self, game_state):
+        """绘制图鉴界面"""
+        scale = get_ui_scale()
+        self.overlay.set_alpha(200)
+        self.overlay.fill(COLORS['OVERLAY'])
+        self.screen.blit(self.overlay, (0, 0))
+
+        from bestiary import BestiaryManager
+
+        title_font = get_font('TITLE')
+        med_font = get_font('MEDIUM')
+        small_font = get_font('SMALL')
+
+        bm = BestiaryManager.get()
+        stats = bm.get_stats()
+
+        title = title_font.render("图鉴", True, (150, 100, 255))
+        self.screen.blit(title, title.get_rect(center=(self.width // 2, int(self.height * 0.08))))
+
+        stat_text = f"敌人: {stats['enemy_count']} | BOSS: {stats['boss_count']} | 物品: {stats['item_count']}"
+        stat_s = med_font.render(stat_text, True, COLORS['LIGHT_GRAY'])
+        self.screen.blit(stat_s, stat_s.get_rect(center=(self.width // 2, int(self.height * 0.14))))
+
+        tabs = [('enemy', '敌人图鉴'), ('boss', 'BOSS图鉴'), ('item', '物品图鉴')]
+        tab_y = int(self.height * 0.18)
+        tab_x = int(self.width * 0.15)
+        for ti, (tab_key, tab_name) in enumerate(tabs):
+            tx = tab_x + ti * int(self.width * 0.2)
+            is_active = (game_state.bestiary_tab == tab_key)
+            bg = (60, 50, 80) if is_active else COLORS['PANEL_MID']
+            bc = (150, 100, 255) if is_active else (80, 80, 100)
+            pygame.draw.rect(self.screen, bg, (tx, tab_y, int(self.width * 0.18), int(self.height * 0.04)))
+            pygame.draw.rect(self.screen, bc, (tx, tab_y, int(self.width * 0.18), int(self.height * 0.04)), 2)
+            self.buttons.append({'action': f'bestiary_tab_{tab_key}', 'rect': pygame.Rect(tx, tab_y, int(self.width * 0.18), int(self.height * 0.04))})
+            ts = small_font.render(tab_name, True, COLORS['WHITE'] if is_active else COLORS['LIGHT_GRAY'])
+            self.screen.blit(ts, ts.get_rect(center=(tx + int(self.width * 0.09), tab_y + int(self.height * 0.02))))
+
+        list_y = int(self.height * 0.26)
+        list_h = max(int(self.height * 0.3), self.get_footer_top() - int(8 * scale) - list_y)
+        item_h = int(self.height * 0.05)
+        scroll = game_state.bestiary_scroll
+
+        # 图鉴行左侧缩略图: 名称 -> 敌人图片名 / 物品模板 反查表
+        enemy_img_map = {}
+        try:
+            from character import ENEMY_CONFIG
+            enemy_img_map = {cfg.get('name', ''): img for img, cfg in ENEMY_CONFIG.items()}
+        except Exception:
+            pass
+        item_tpl_map = {}
+        try:
+            from items import ITEMS
+            item_tpl_map = {t.get('name', ''): t for t in ITEMS.values()}
+        except Exception:
+            pass
+
+        thumb_size = max(16, item_h - 8)
+        thumb_x = int(self.width * 0.1) + 4
+        name_x = thumb_x + thumb_size + int(8 * scale)
+
+        def draw_thumb_box(iy, color):
+            pygame.draw.rect(self.screen, (20, 20, 30),
+                             (thumb_x, iy + 4, thumb_size, thumb_size))
+            pygame.draw.rect(self.screen, color,
+                             (thumb_x, iy + 4, thumb_size, thumb_size), 1)
+
+        if game_state.bestiary_tab == 'enemy':
+            entries = bm.get_enemy_list()
+            if not entries:
+                empty_surf = med_font.render("暂无敌人记录，继续探索吧！", True, COLORS['LIGHT_GRAY'])
+                self.screen.blit(empty_surf, empty_surf.get_rect(center=(self.width // 2, list_y + list_h // 2)))
+            for ei, (name, data) in enumerate(entries):
+                iy = list_y + (ei - scroll) * (item_h + 4)
+                if iy < list_y or iy + item_h > list_y + list_h:
+                    continue
+                pygame.draw.rect(self.screen, COLORS['PANEL_MID'], (int(self.width * 0.1), iy, int(self.width * 0.8), item_h))
+                pygame.draw.rect(self.screen, (80, 80, 100), (int(self.width * 0.1), iy, int(self.width * 0.8), item_h), 1)
+                draw_thumb_box(iy, (80, 80, 100))
+                img_name = enemy_img_map.get(name)
+                frame = resource_manager.get_enemy_frame(img_name) if img_name else None
+                if frame:
+                    thumb = pygame.transform.smoothscale(frame, (thumb_size, thumb_size))
+                    self.screen.blit(thumb, (thumb_x, iy + 4))
+                ns = med_font.render(name, True, COLORS['WHITE'])
+                self.screen.blit(ns, (name_x, iy + (item_h - ns.get_height()) // 2))
+                info = f"击杀: {data['count']}  首次: 第{data['first_floor']}层  最后: 第{data['last_floor']}层"
+                is_ = small_font.render(info, True, COLORS['LIGHT_GRAY'])
+                self.screen.blit(is_, (int(self.width * 0.5), iy + (item_h - is_.get_height()) // 2))
+
+        elif game_state.bestiary_tab == 'boss':
+            entries = bm.get_boss_list()
+            if not entries:
+                empty_surf = med_font.render("暂无BOSS记录，继续挑战吧！", True, COLORS['LIGHT_GRAY'])
+                self.screen.blit(empty_surf, empty_surf.get_rect(center=(self.width // 2, list_y + list_h // 2)))
+            for ei, (name, data) in enumerate(entries):
+                iy = list_y + (ei - scroll) * (item_h + 4)
+                if iy < list_y or iy + item_h > list_y + list_h:
+                    continue
+                pygame.draw.rect(self.screen, (50, 30, 30), (int(self.width * 0.1), iy, int(self.width * 0.8), item_h))
+                pygame.draw.rect(self.screen, (180, 50, 50), (int(self.width * 0.1), iy, int(self.width * 0.8), item_h), 1)
+                draw_thumb_box(iy, (180, 50, 50))
+                base_name = name[7:] if name.startswith('BOSS - ') else name
+                img_name = enemy_img_map.get(base_name)
+                frame = resource_manager.get_enemy_frame(img_name) if img_name else None
+                if frame:
+                    thumb = pygame.transform.smoothscale(frame, (thumb_size, thumb_size))
+                    self.screen.blit(thumb, (thumb_x, iy + 4))
+                ns = med_font.render(f"◆ {name}", True, (255, 150, 100))
+                self.screen.blit(ns, (name_x, iy + (item_h - ns.get_height()) // 2))
+                info = f"击杀: {data['count']}  击败于: 第{data['floor']}层"
+                is_ = small_font.render(info, True, COLORS['LIGHT_GRAY'])
+                self.screen.blit(is_, (int(self.width * 0.5), iy + (item_h - is_.get_height()) // 2))
+
+        elif game_state.bestiary_tab == 'item':
+            entries = bm.get_item_list()
+            if not entries:
+                empty_surf = med_font.render("暂无物品记录，继续收集吧！", True, COLORS['LIGHT_GRAY'])
+                self.screen.blit(empty_surf, empty_surf.get_rect(center=(self.width // 2, list_y + list_h // 2)))
+            from items import ITEM_RARITY
+            for ei, (name, data) in enumerate(entries):
+                iy = list_y + (ei - scroll) * (item_h + 4)
+                if iy < list_y or iy + item_h > list_y + list_h:
+                    continue
+                rarity = data.get('rarity', 'common')
+                rcolor = ITEM_RARITY.get(rarity, {}).get('color', (255, 255, 255))
+                pygame.draw.rect(self.screen, COLORS['PANEL_MID'], (int(self.width * 0.1), iy, int(self.width * 0.8), item_h))
+                pygame.draw.rect(self.screen, rcolor, (int(self.width * 0.1), iy, int(self.width * 0.8), item_h), 1)
+                draw_thumb_box(iy, rcolor)
+                icon_surf = None
+                rec_icon = data.get('icon')
+                rec_icon_type = data.get('icon_type')
+                if rec_icon and rec_icon_type == 'image':
+                    icon_surf = resource_manager.get_item_image(rec_icon, thumb_size, thumb_size)
+                if icon_surf is None:
+                    tpl = item_tpl_map.get(name)
+                    if tpl and tpl.get('icon_type') == 'image':
+                        icon_surf = resource_manager.get_item_image(tpl.get('icon'), thumb_size, thumb_size)
+                    icon_char = None
+                    if icon_surf is None:
+                        icon_char = (rec_icon if rec_icon and rec_icon_type != 'image'
+                                     else (tpl or {}).get('icon'))
+                if icon_surf:
+                    self.screen.blit(icon_surf, (thumb_x, iy + 4))
+                else:
+                    icon_char = icon_char if (icon_char and ord(str(icon_char)[0]) > 0x80) else '物'
+                    ic = med_font.render(icon_char[0], True, COLORS['WHITE'])
+                    self.screen.blit(ic, ic.get_rect(center=(thumb_x + thumb_size // 2, iy + 4 + thumb_size // 2)))
+                ns = med_font.render(name, True, rcolor)
+                self.screen.blit(ns, (name_x, iy + (item_h - ns.get_height()) // 2))
+                rarity_name = ITEM_RARITY.get(rarity, {}).get('name', '普通')
+                info = f"{rarity_name}  获得: {data['count']}次"
+                is_ = small_font.render(info, True, COLORS['LIGHT_GRAY'])
+                self.screen.blit(is_, (int(self.width * 0.5), iy + (item_h - is_.get_height()) // 2))
+
+        self.draw_footer_hint("[Tab] 切换分类  [↑↓] 滚动  [ESC] 关闭")
+        self.draw_close_button('close_bestiary')
+
+    def draw_crafting_screen(self, game_state):
+        """绘制锻造/合成界面"""
+        scale = get_ui_scale()
+        self.overlay.set_alpha(200)
+        self.overlay.fill(COLORS['OVERLAY'])
+        self.screen.blit(self.overlay, (0, 0))
+
+        from crafting import get_recipes_by_category, CRAFTING_RECIPES
+
+        title_font = get_font('TITLE')
+        med_font = get_font('MEDIUM')
+        small_font = get_font('SMALL')
+
+        title = title_font.render("锻造工坊", True, (200, 150, 80))
+        self.screen.blit(title, title.get_rect(center=(self.width // 2, int(self.height * 0.08))))
+
+        gold_text = med_font.render(f"◆ {game_state.player.gold} 金币", True, COLORS['GOLD'])
+        gold_rect = gold_text.get_rect(midleft=(int(self.width * 0.04), int(self.height * 0.08)))
+        self.screen.blit(gold_text, gold_rect)
+
+        cats = [('all', '全部'), ('consumable', '消耗品'), ('enhance', '装备强化'), ('forge', '装备锻造')]
+        tab_y = int(self.height * 0.14)
+        tab_x = int(self.width * 0.04)
+        for ci, (cat_key, cat_name) in enumerate(cats):
+            tx = tab_x + ci * int(self.width * 0.12)
+            is_active = (game_state.crafting_category == cat_key)
+            bg = (80, 70, 50) if is_active else COLORS['SLOT_BG_ALT']
+            bc = (200, 150, 80) if is_active else (80, 80, 100)
+            pygame.draw.rect(self.screen, bg, (tx, tab_y, int(self.width * 0.11), int(self.height * 0.04)))
+            pygame.draw.rect(self.screen, bc, (tx, tab_y, int(self.width * 0.11), int(self.height * 0.04)), 2)
+            self.buttons.append({'action': f'craft_cat_{cat_key}', 'rect': pygame.Rect(tx, tab_y, int(self.width * 0.11), int(self.height * 0.04))})
+            ts = small_font.render(cat_name, True, COLORS['WHITE'] if is_active else COLORS['LIGHT_GRAY'])
+            self.screen.blit(ts, ts.get_rect(center=(tx + int(self.width * 0.055), tab_y + int(self.height * 0.02))))
+
+        recipes = get_recipes_by_category(game_state.crafting_category)
+        list_y = int(self.height * 0.22)
+        btn_y = int(self.height * 0.88)
+        list_h = max(int(self.height * 0.3), btn_y - int(8 * scale) - list_y)
+        item_h = int(self.height * 0.08)
+
+        from crafting import get_scaled_cost
+        floor = getattr(game_state, 'dungeon_floor', 1)
+        max_visible = max(1, (list_h + 5) // (item_h + 5))
+        start_row = max(0, min(game_state.selected_craft_index - max_visible + 1,
+                               max(0, len(recipes) - max_visible)))
+        if game_state.selected_craft_index < start_row:
+            start_row = game_state.selected_craft_index
+        desc_offset = med_font.get_height() + int(2 * scale)
+        for ri, recipe in enumerate(recipes[start_row:], start=start_row):
+            iy = list_y + (ri - start_row) * (item_h + 5)
+            if iy + item_h > list_y + list_h:
+                break
+            is_sel = (ri == game_state.selected_craft_index)
+            scaled_cost = get_scaled_cost(recipe, floor)
+            can_afford = game_state.player.gold >= scaled_cost
+
+            bg = (50, 50, 80) if is_sel else COLORS['PANEL_MID']
+            if not can_afford:
+                bg = (50, 30, 30)
+            bc = (200, 150, 80) if is_sel else (80, 80, 100)
+            pygame.draw.rect(self.screen, bg, (int(self.width * 0.04), iy, int(self.width * 0.92), item_h))
+            pygame.draw.rect(self.screen, bc, (int(self.width * 0.04), iy, int(self.width * 0.92), item_h), 2)
+
+            self.buttons.append({'action': f'craft_select_{ri}', 'rect': pygame.Rect(int(self.width * 0.04), iy, int(self.width * 0.92), item_h)})
+
+            ns = med_font.render(recipe['name'], True, COLORS['WHITE'] if can_afford else (150, 100, 100))
+            self.screen.blit(ns, (int(self.width * 0.06), iy + int(4 * scale)))
+            ds = small_font.render(recipe['desc'], True, COLORS['LIGHT_GRAY'] if can_afford else (120, 80, 80))
+            self.screen.blit(ds, (int(self.width * 0.06), iy + int(4 * scale) + desc_offset))
+
+            cost_color = COLORS['GOLD'] if can_afford else COLORS['ERROR_RED']
+            cost_s = med_font.render(f"◆ {scaled_cost}", True, cost_color)
+            self.screen.blit(cost_s, (int(self.width * 0.85), iy + int(4 * scale)))
+
+        btn_w = int(self.width * 0.15)
+        btn_h = int(self.height * 0.05)
+        btn_x = self.width // 2 - btn_w - 10
+        pygame.draw.rect(self.screen, (80, 60, 30), (btn_x, btn_y, btn_w, btn_h))
+        pygame.draw.rect(self.screen, (200, 150, 80), (btn_x, btn_y, btn_w, btn_h), 2)
+        self.buttons.append({'action': 'craft_execute', 'rect': pygame.Rect(btn_x, btn_y, btn_w, btn_h)})
+        cs = med_font.render("锻造！", True, COLORS['GOLD'])
+        self.screen.blit(cs, cs.get_rect(center=(btn_x + btn_w // 2, btn_y + btn_h // 2)))
+
+        close_btn_x = self.width // 2 + 10
+        pygame.draw.rect(self.screen, (60, 40, 40), (close_btn_x, btn_y, btn_w, btn_h))
+        pygame.draw.rect(self.screen, (200, 100, 100), (close_btn_x, btn_y, btn_w, btn_h), 2)
+        self.buttons.append({'action': 'close_crafting', 'rect': pygame.Rect(close_btn_x, btn_y, btn_w, btn_h)})
+        close_s = med_font.render("关闭", True, (255, 150, 150))
+        self.screen.blit(close_s, close_s.get_rect(center=(close_btn_x + btn_w // 2, btn_y + btn_h // 2)))
+
+        self.draw_footer_hint("[↑↓] 选择  [Enter/鼠标] 锻造  [Tab] 切换分类  [ESC] 关闭")
+
+    def draw_talent_screen(self, game_state):
+        """绘制天赋界面"""
+        scale = get_ui_scale()
+        self.overlay.set_alpha(220)
+        self.overlay.fill(COLORS['OVERLAY'])
+        self.screen.blit(self.overlay, (0, 0))
+
+        from talents import TALENT_TREES, get_reset_cost
+        from utils import wrap_text
+
+        title_font = get_font('TITLE')
+        medium_font = get_font('MEDIUM')
+        small_font = get_font('SMALL')
+
+        player = game_state.player
+        learned = getattr(player, 'learned_talents', {})
+        tp = getattr(player, 'talent_points', 0)
+
+        title_surf = title_font.render("天赋", True, COLORS['GOLD'])
+        title_rect = title_surf.get_rect(center=(self.width // 2, int(self.height * 0.02) + title_font.get_height() // 2))
+        self.screen.blit(title_surf, title_rect)
+        header_y = title_rect.bottom + int(4 * scale)
+
+        tp_text = f"可用天赋点: {tp}"
+        tp_color = COLORS['GOLD'] if tp > 0 else COLORS['GRAY']
+        tp_surf = medium_font.render(tp_text, True, tp_color)
+        self.screen.blit(tp_surf, (self.width // 2 - tp_surf.get_width() // 2, header_y))
+        header_y += medium_font.get_height() + int(2 * scale)
+
+        # 统计信息
+        total_spent = sum(learned.values())
+        spent_text = f"总投入: {total_spent} 点"
+        spent_surf = small_font.render(spent_text, True, COLORS['LIGHT_GRAY'])
+        self.screen.blit(spent_surf, (self.width // 2 - spent_surf.get_width() // 2, header_y))
+        header_y += small_font.get_height() + int(2 * scale)
+
+        # 重置按钮提示（同时是可点击的鼠标热区）
+        reset_cost = get_reset_cost(game_state.dungeon_floor)
+        can_reset = total_spent > 0 and player.gold >= reset_cost
+        reset_color = (200, 150, 80) if can_reset else COLORS['GRAY']
+        reset_text = f"[R] 重置天赋（花费 {reset_cost} 金币）"
+        reset_surf = small_font.render(reset_text, True, reset_color)
+        reset_rect = reset_surf.get_rect(center=(self.width // 2, header_y + small_font.get_height() // 2))
+        self.screen.blit(reset_surf, reset_rect)
+        if can_reset:
+            self.buttons.append({'action': 'talent_reset', 'rect': reset_rect.inflate(24, 10)})
+        header_y = reset_rect.bottom + int(4 * scale)
+
+        # 天赋属性中按百分比计量的 stat（其余按"点"显示）
+        pct_stats = {
+            'crit_rate', 'crit_damage', 'double_strike_chance', 'execute_threshold',
+            'armor_pierce', 'dmg_reduction', 'thorns', 'status_resist',
+            'elem_damage_mult', 'elem_resist', 'skill_power_mult',
+            'gold_bonus', 'exp_bonus', 'lifesteal', 'dodge_rate',
+        }
+
+        branch_keys = list(TALENT_TREES.keys())
+        col_width = int(self.width * 0.22)
+        col_gap = int(self.width * 0.02)
+        total_w = col_width * 4 + col_gap * 3
+        start_x = (self.width - total_w) // 2
+        top_y = max(int(self.height * 0.16), header_y + int(6 * scale))
+        hint_y = self.height - int(12 * scale) - small_font.get_height()
+        # 根据最多天赋数与底部提示行位置动态调整卡片高度，确保不超出屏幕
+        max_talents = max(len(v['talents']) for v in TALENT_TREES.values())
+        talent_h = min(int(self.height * 0.13),
+                       max(small_font.get_height() + int(20 * scale),
+                           (hint_y - top_y - int(self.height * 0.07)) // max_talents))
+
+        for ci, bkey in enumerate(branch_keys):
+            branch = TALENT_TREES[bkey]
+            bx = start_x + ci * (col_width + col_gap)
+            bcolor = branch['color']
+            is_selected = (ci == getattr(game_state, 'talent_branch_index', 0))
+
+            btitle = f"{branch['icon']} {branch['name']}"
+            btitle_surf = medium_font.render(btitle, True, bcolor)
+            if btitle_surf.get_width() > col_width:
+                ratio = col_width / btitle_surf.get_width()
+                btitle_surf = pygame.transform.smoothscale(btitle_surf,
+                    (max(1, int(btitle_surf.get_width() * ratio)),
+                     max(1, int(btitle_surf.get_height() * ratio))))
+            self.screen.blit(btitle_surf, (bx + col_width // 2 - btitle_surf.get_width() // 2, top_y))
+            # 点击系标题切换当前系
+            self.buttons.append({
+                'action': f'talent_branch_{ci}',
+                'rect': pygame.Rect(bx, top_y - 4, col_width, int(self.height * 0.04)),
+            })
+
+            num_talents = len(branch['talents'])
+            bg_rect = pygame.Rect(bx, top_y + int(self.height * 0.04), col_width, talent_h * num_talents + int(self.height * 0.02))
+            bg_surf = pygame.Surface((bg_rect.w, bg_rect.h), pygame.SRCALPHA)
+            bg_surf.fill((bcolor[0]//8, bcolor[1]//8, bcolor[2]//8, 180))
+            self.screen.blit(bg_surf, bg_rect.topleft)
+            border_w = 3 if is_selected else 2
+            pygame.draw.rect(self.screen, bcolor, bg_rect, border_w, border_radius=6)
+            if is_selected:
+                indicator = small_font.render("▼", True, COLORS['GOLD'])
+                self.screen.blit(indicator, (bx + col_width // 2 - indicator.get_width() // 2, top_y + int(self.height * 0.035)))
+
+            for ti, talent in enumerate(branch['talents']):
+                ty = top_y + int(self.height * 0.05) + ti * talent_h
+                lvl = learned.get(talent['id'], 0)
+                maxed = lvl >= talent['max_level']
+                can_learn = tp > 0 and not maxed
+
+                card_rect = pygame.Rect(bx + 6, ty, col_width - 12, talent_h - 6)
+                # 卡片整体可点击学习（与数字键1-8等价）
+                self.buttons.append({'action': f'talent_learn_{ci}_{ti}', 'rect': card_rect})
+                card_color = (bcolor[0]//4, bcolor[1]//4, bcolor[2]//4, 200) if lvl > 0 else (30, 30, 40, 200)
+                card_surf = pygame.Surface((card_rect.w, card_rect.h), pygame.SRCALPHA)
+                card_surf.fill(card_color)
+                self.screen.blit(card_surf, card_rect.topleft)
+                border_color = COLORS['GOLD'] if can_learn else (bcolor[0]//2, bcolor[1]//2, bcolor[2]//2)
+                pygame.draw.rect(self.screen, border_color, card_rect, 1, border_radius=4)
+
+                key_text = f"[{ti+1}]"
+                key_color = COLORS['GOLD'] if can_learn else COLORS['GRAY']
+                key_surf = small_font.render(key_text, True, key_color)
+                self.screen.blit(key_surf, (card_rect.x + 4, card_rect.y + 2))
+
+                name_color = COLORS['WHITE'] if lvl > 0 else COLORS['GRAY']
+                if maxed:
+                    name_color = COLORS['GOLD']
+                max_name_w = card_rect.w - key_surf.get_width() - 16
+                name_display = talent['name']
+                name_surf = small_font.render(name_display, True, name_color)
+                if name_surf.get_width() > max_name_w:
+                    trial = ''
+                    for ch in name_display:
+                        if small_font.size(trial + ch + '…')[0] <= max_name_w:
+                            trial += ch
+                        else:
+                            break
+                    name_display = trial + '…'
+                    name_surf = small_font.render(name_display, True, name_color)
+                self.screen.blit(name_surf, (card_rect.x + key_surf.get_width() + 8, card_rect.y + 2))
+
+                bar_x = card_rect.x + 4
+                bar_y = card_rect.y + card_rect.h - int(13 * scale)
+                bar_w = card_rect.w - 8
+                bar_h = max(4, int(6 * scale))
+                pygame.draw.rect(self.screen, COLORS['DARK_GRAY'], (bar_x, bar_y, bar_w, bar_h))
+                fill_w = int(bar_w * lvl / talent['max_level'])
+                pygame.draw.rect(self.screen, bcolor, (bar_x, bar_y, fill_w, bar_h))
+
+                lvl_text = f"Lv.{lvl}/{talent['max_level']}"
+                lvl_color = COLORS['GOLD'] if lvl > 0 else COLORS['GRAY']
+                lvl_surf = small_font.render(lvl_text, True, lvl_color)
+                lvl_x = card_rect.right - lvl_surf.get_width() - 4
+                lvl_y = card_rect.y + 2
+                self.screen.blit(lvl_surf, (lvl_x, lvl_y))
+
+                desc_max_w = card_rect.w - 8
+                desc_lines = wrap_text(talent['desc'], small_font, desc_max_w)
+                desc_area_top = card_rect.y + small_font.get_height() + int(3 * scale)
+                desc_area_bottom = bar_y - int(2 * scale)
+                desc_line_h = small_font.get_height() + 1
+                # 已学时预留最后一行显示"当前实际加成"（金色），方便决策
+                cur_text = ''
+                if lvl > 0:
+                    unit = '%' if talent['stat'] in pct_stats else ''
+                    cur_val = talent['effect_per_level'] * lvl
+                    cur_text = f"当前: +{cur_val}{unit}"
+                reserve = 1 if cur_text else 0
+                avail_lines = max(1, (desc_area_bottom - desc_area_top) // desc_line_h)
+                max_desc_lines = max(1, avail_lines - reserve) if avail_lines > reserve else avail_lines
+                if len(desc_lines) > max_desc_lines:
+                    kept = desc_lines[:max_desc_lines]
+                    last = kept[-1]
+                    while last and small_font.size(last + '…')[0] > desc_max_w:
+                        last = last[:-1]
+                    kept[-1] = last + '…'
+                    desc_lines = kept
+                drawn_lines = len(desc_lines)
+                old_clip = self.screen.get_clip()
+                desc_rect_clip = pygame.Rect(card_rect.x + 2, desc_area_top,
+                                             card_rect.w - 4, max(1, desc_area_bottom - desc_area_top))
+                self.screen.set_clip(desc_rect_clip)
+                for li, line in enumerate(desc_lines):
+                    dy = desc_area_top + li * desc_line_h
+                    if dy < desc_area_bottom:
+                        ds = small_font.render(line, True, COLORS['LIGHT_GRAY'])
+                        self.screen.blit(ds, (card_rect.x + 4, dy))
+                if cur_text and desc_area_bottom - desc_line_h >= desc_area_top + drawn_lines * desc_line_h:
+                    cs = small_font.render(cur_text, True, COLORS['GOLD'])
+                    self.screen.blit(cs, (card_rect.x + 4,
+                                          desc_area_bottom - desc_line_h + 1))
+                self.screen.set_clip(old_clip)
+
+        hints = [
+            ("数字键 1-8", "升级天赋", COLORS['GOLD']),
+            ("Tab", "切换分支", COLORS['WHITE']),
+            ("R", "重置天赋", (200, 150, 80)),
+            ("空格", "返回", COLORS['GRAY']),
+        ]
+        hint_surfs = []
+        total_w = 0
+        for key, action, color in hints:
+            ks = small_font.render(f"[{key}]", True, color)
+            as_ = small_font.render(action, True, COLORS['LIGHT_GRAY'])
+            gap = ks.get_width() + as_.get_width() + 25
+            hint_surfs.append((ks, as_))
+            total_w += gap
+        hx = self.width // 2 - total_w // 2
+        for ks, as_ in hint_surfs:
+            self.screen.blit(ks, (hx, hint_y))
+            self.screen.blit(as_, (hx + ks.get_width() + 3, hint_y))
+            hx += ks.get_width() + as_.get_width() + 25
+
+    def draw_achievement_screen(self, game_state):
+        """绘制成就界面"""
+        from achievements import AchievementManager
+        from collections import OrderedDict
+
+        scale = get_ui_scale()
+        ACH_CARD_H_FRAC = 0.09
+        ACH_CARD_SEP_Y = 8
+        ACH_CARD_SEP_X = 15
+
+        self.overlay.set_alpha(200)
+        self.overlay.fill(COLORS['OVERLAY'])
+        self.screen.blit(self.overlay, (0, 0))
+
+        title_font = get_font('TITLE')
+        med_font = get_font('MEDIUM')
+        small_font = get_font('SMALL')
+
+        am = AchievementManager.get()
+        all_ach = am.achievements_for_ui()
+
+        groups = OrderedDict()
+        for a in all_ach:
+            cat = a.get('category', '其他')
+            groups.setdefault(cat, []).append(a)
+
+        tabs_list = ['ALL'] + list(groups.keys())
+        cat_tab = getattr(game_state, 'ach_cat_tab', 0)
+        rarity_tab = getattr(game_state, 'ach_rarity_tab', 0)
+
+        title = title_font.render("成就", True, COLORS['GOLD'])
+        self.screen.blit(title, title.get_rect(center=(self.width // 2, int(self.height * 0.05))))
+
+        unlocked_count = sum(1 for a in all_ach if a['unlocked'])
+        total_count = len(all_ach)
+        stats_text = f"已解锁: {unlocked_count}/{total_count}"
+        stats_surf = med_font.render(stats_text, True, COLORS['LIGHT_GRAY'])
+        self.screen.blit(stats_surf, stats_surf.get_rect(center=(self.width // 2, int(self.height * 0.09))))
+
+        tab_y = int(self.height * 0.12)
+        tab_x = int(self.width * 0.05)
+        tab_w = int(self.width * 0.1)
+        tab_h = int(self.height * 0.04)
+        gap = int(self.width * 0.005)
+
+        self.buttons.append({
+            'action': 'ach_cat_0',
+            'rect': pygame.Rect(tab_x, tab_y, tab_w, tab_h),
+        })
+        bg = COLORS['SELECTED_BG'] if cat_tab == 0 else COLORS['PANEL_MID']
+        bc = COLORS['GOLD'] if cat_tab == 0 else (80, 80, 100)
+        pygame.draw.rect(self.screen, bg, (tab_x, tab_y, tab_w, tab_h))
+        pygame.draw.rect(self.screen, bc, (tab_x, tab_y, tab_w, tab_h), 2)
+        ts = small_font.render("全部", True, COLORS['WHITE'] if cat_tab == 0 else COLORS['LIGHT_GRAY'])
+        self.screen.blit(ts, ts.get_rect(center=(tab_x + tab_w // 2, tab_y + tab_h // 2)))
+
+        for ci, cat_name in enumerate(tabs_list[1:], 1):
+            tx = tab_x + ci * (tab_w + gap)
+            self.buttons.append({
+                'action': f'ach_cat_{ci}',
+                'rect': pygame.Rect(tx, tab_y, tab_w, tab_h),
+            })
+            bg = COLORS['SELECTED_BG'] if cat_tab == ci else COLORS['PANEL_MID']
+            bc = COLORS['GOLD'] if cat_tab == ci else (80, 80, 100)
+            pygame.draw.rect(self.screen, bg, (tx, tab_y, tab_w, tab_h))
+            pygame.draw.rect(self.screen, bc, (tx, tab_y, tab_w, tab_h), 2)
+            ts = small_font.render(cat_name, True, COLORS['WHITE'] if cat_tab == ci else COLORS['LIGHT_GRAY'])
+            self.screen.blit(ts, ts.get_rect(center=(tx + tab_w // 2, tab_y + tab_h // 2)))
+
+        rarity_y = tab_y + tab_h + int(self.height * 0.01)
+        rarity_x = int(self.width * 0.05)
+        rarity_w = int(self.width * 0.12)
+        rarity_h = int(self.height * 0.035)
+        rarity_gap = int(self.width * 0.01)
+        rarity_labels = ['全部', '已解锁', '未解锁']
+
+        for ri, rlabel in enumerate(rarity_labels):
+            rx = rarity_x + ri * (rarity_w + rarity_gap)
+            self.buttons.append({
+                'action': f'ach_rarity_{ri}',
+                'rect': pygame.Rect(rx, rarity_y, rarity_w, rarity_h),
+            })
+            bg = COLORS['SELECTED_BG'] if rarity_tab == ri else COLORS['PANEL_MID']
+            bc = COLORS['GOLD'] if rarity_tab == ri else (80, 80, 100)
+            pygame.draw.rect(self.screen, bg, (rx, rarity_y, rarity_w, rarity_h))
+            pygame.draw.rect(self.screen, bc, (rx, rarity_y, rarity_w, rarity_h), 2)
+            rs = small_font.render(rlabel, True, COLORS['WHITE'] if rarity_tab == ri else COLORS['LIGHT_GRAY'])
+            self.screen.blit(rs, rs.get_rect(center=(rx + rarity_w // 2, rarity_y + rarity_h // 2)))
+
+        filter_cat = None if cat_tab == 0 else tabs_list[cat_tab]
+        filtered = []
+        for a in all_ach:
+            if filter_cat and a.get('category', '其他') != filter_cat:
+                continue
+            if rarity_tab == 1 and not a['unlocked']:
+                continue
+            if rarity_tab == 2 and a['unlocked']:
+                continue
+            filtered.append(a)
+
+        cols = 2
+        list_y = rarity_y + rarity_h + int(self.height * 0.02)
+        # 列表区域底部预留关闭按钮/提示行空间, 避免卡片压在底部控件下
+        list_bottom = self.get_footer_top() - int(8 * scale)
+        card_pad = int(6 * scale)
+        card_gap_y = int(3 * scale)
+        row1_h = max(med_font.get_height(), small_font.get_height())
+        card_h = max(int(self.height * ACH_CARD_H_FRAC),
+                     card_pad * 2 + row1_h + card_gap_y * 2 + small_font.get_height() * 2)
+        list_h = max(card_h, list_bottom - list_y)
+        sep_y = max(6, int(ACH_CARD_SEP_Y * scale))
+        sep_x = max(12, int(ACH_CARD_SEP_X * scale))
+
+        scroll = getattr(game_state, 'achievement_scroll', 0)
+        selected_idx = getattr(game_state, 'achievement_index', 0)
+
+        total_rows = (len(filtered) + cols - 1) // cols
+        total_h = total_rows * (card_h + sep_y)
+
+        viewport_y = list_y
+        viewport_h = list_h
+
+        list_left = int(self.width * 0.03)
+        list_right = int(self.width * 0.97)
+        viewport_rect = pygame.Rect(list_left, viewport_y, list_right - list_left, viewport_h)
+        # 卡片宽度按视口均分, 保证右列卡片与裁剪区域右缘对齐, 不被裁掉右侧文字
+        card_w = (list_right - list_left - sep_x * (cols - 1)) // cols
+        old_clip = self.screen.get_clip()
+        self.screen.set_clip(viewport_rect)
+
+        for idx, ach in enumerate(filtered):
+            row = idx // cols
+            col = idx % cols
+            cx = list_left + col * (card_w + sep_x)
+            cy = list_y + row * (card_h + sep_y) - scroll
+
+            if cy + card_h < list_y or cy > list_y + list_h:
+                continue
+
+            is_sel = (idx == selected_idx)
+            is_unlocked = ach['unlocked']
+            card_color = (40, 35, 25) if is_unlocked else (30, 30, 40)
+            border_color = COLORS['GOLD'] if is_sel else (100, 100, 130)
+            if is_unlocked:
+                border_color = COLORS['ATK_UP'] if is_sel else COLORS['GOLD']
+
+            card_rect = pygame.Rect(cx, cy, card_w, card_h)
+            pygame.draw.rect(self.screen, card_color, card_rect)
+            pygame.draw.rect(self.screen, border_color, card_rect, 2)
+
+            left_x = cx + int(10 * scale)
+            top_y = cy + card_pad
+
+            icon_text = "★" if is_unlocked else "☆"
+            icon_color = COLORS['GOLD'] if is_unlocked else COLORS['GRAY']
+            icon_surf = med_font.render(icon_text, True, icon_color)
+            self.screen.blit(icon_surf, (left_x, top_y))
+
+            name_x = left_x + icon_surf.get_width() + int(6 * scale)
+            name_color = COLORS['GOLD'] if is_unlocked else COLORS['GRAY']
+            name_surf = med_font.render(ach['name'], True, name_color)
+            name_y = top_y + (row1_h - name_surf.get_height()) // 2
+            self.screen.blit(name_surf, (name_x, name_y))
+
+            cat_surf = small_font.render(f"[{ach.get('category', '')}]", True, COLORS['LIGHT_GRAY'])
+            cat_y = top_y + (row1_h - cat_surf.get_height()) // 2
+            self.screen.blit(cat_surf, (card_rect.right - cat_surf.get_width() - int(10 * scale), cat_y))
+
+            desc_y = top_y + row1_h + card_gap_y
+            desc_color = COLORS['WHITE'] if is_unlocked else COLORS['GRAY']
+            max_desc_w = card_rect.width - int(20 * scale)
+            desc_text = ach['desc']
+            desc_surf = small_font.render(desc_text, True, desc_color)
+            if desc_surf.get_width() > max_desc_w:
+                trial = ''
+                for ch in desc_text:
+                    if small_font.size(trial + ch + '…')[0] <= max_desc_w:
+                        trial += ch
+                    else:
+                        break
+                desc_surf = small_font.render(trial + '…', True, desc_color)
+            self.screen.blit(desc_surf, (left_x, desc_y))
+
+            row_h = small_font.get_height()
+            prog_row_y = desc_y + row_h + card_gap_y
+            progress_w = card_rect.width - int(20 * scale)
+            bar_w = int(progress_w * 0.58)
+            bar_h = max(8, int(row_h * 0.55))
+            bar_y = prog_row_y + (row_h - bar_h) // 2
+            pygame.draw.rect(self.screen, COLORS['DARK_GRAY'], (left_x, bar_y, bar_w, bar_h))
+
+            current = ach.get('current', 0)
+            target = ach.get('target', '达成')
+            if is_unlocked:
+                fill_w = bar_w
+                pygame.draw.rect(self.screen, COLORS['ATK_UP'], (left_x, bar_y, fill_w, bar_h))
+                prog_text = small_font.render("✓ 已完成", True, COLORS['ATK_UP'])
+            elif isinstance(target, int) and target > 0:
+                ratio = min(1.0, current / target) if target else 0
+                fill_w = int(bar_w * ratio)
+                pygame.draw.rect(self.screen, COLORS['BLUE'], (left_x, bar_y, fill_w, bar_h))
+                prog_text = small_font.render(f"{current}/{target}", True, COLORS['WHITE'])
+            else:
+                prog_text = small_font.render("条件未达成", True, COLORS['GRAY'])
+
+            self.screen.blit(prog_text, prog_text.get_rect(
+                midright=(left_x + progress_w, prog_row_y + row_h // 2)))
+
+            hit_rect = card_rect.clip(viewport_rect)
+            if hit_rect.width > 0 and hit_rect.height > 0:
+                self.buttons.append({
+                    'action': f'ach_card_{idx}',
+                    'rect': hit_rect,
+                })
+
+        self.screen.set_clip(old_clip)
+
+        self.draw_footer_hint("[Tab] 分类  [Q/W] 稀有度  [↑↓←→/鼠标] 选择  [ESC/A] 返回")
+        self.draw_close_button('close_achievement')
+
+    def draw_player_status_standalone(self, game_state):
+        """独立绘制玩家状态界面（左侧头像 + 右侧属性 + 底部装备）"""
+        self.overlay.set_alpha(200)
+        self.overlay.fill(COLORS['OVERLAY'])
+        self.screen.blit(self.overlay, (0, 0))
+
+        title_font = get_font('TITLE')
+        med_font = get_font('MEDIUM')
+        small_font = get_font('SMALL')
+        tiny_font = get_font('TINY')
+        scale = get_ui_scale()
+
+        player = game_state.player
+        if not player:
+            return
+
+        panel_w = int(self.width * 0.65)
+        # 底部预留关闭按钮空间, 避免按钮超出屏幕被裁切
+        panel_h = int(self.height * 0.86)
+        panel_x = (self.width - panel_w) // 2
+        panel_y = int(self.height * 0.03)
+
+        if self.pause_bg:
+            panel_bg = pygame.transform.scale(self.pause_bg, (panel_w, panel_h))
+            self.screen.blit(panel_bg, (panel_x, panel_y))
+        else:
+            pygame.draw.rect(self.screen, (35, 30, 50), (panel_x, panel_y, panel_w, panel_h))
+
+        frame_w = 8
+
+        if self.status_panel_frame:
+            orig = self.status_panel_frame
+            rotated = pygame.transform.rotate(orig, 90)
+
+            top_border = pygame.transform.scale(rotated, (panel_w, frame_w * 2))
+            bottom_border = pygame.transform.flip(top_border, False, True)
+
+            left_border = pygame.transform.scale(orig, (frame_w * 2, panel_h))
+            right_border = pygame.transform.flip(left_border, True, False)
+
+            self.screen.blit(top_border, (panel_x, panel_y - frame_w))
+            self.screen.blit(bottom_border, (panel_x, panel_y + panel_h - frame_w))
+            self.screen.blit(left_border, (panel_x - frame_w, panel_y))
+            self.screen.blit(right_border, (panel_x + panel_w - frame_w, panel_y))
+        else:
+            border_color = COLORS['GOLD']
+            pygame.draw.rect(self.screen, border_color, (panel_x - frame_w, panel_y - frame_w, panel_w + frame_w * 2, frame_w), 2)
+            pygame.draw.rect(self.screen, border_color, (panel_x - frame_w, panel_y + panel_h, panel_w + frame_w * 2, frame_w), 2)
+            pygame.draw.rect(self.screen, border_color, (panel_x - frame_w, panel_y, frame_w, panel_h), 2)
+            pygame.draw.rect(self.screen, border_color, (panel_x + panel_w, panel_y, frame_w, panel_h), 2)
+
+        left_w = int(panel_w * 0.28)
+        right_w = panel_w - left_w
+        left_x = panel_x
+        right_x = panel_x + left_w
+
+        top_area_h = int(panel_h * 0.50)
+        bottom_area_h = panel_h - top_area_h - 10
+
+        portrait_y = panel_y - 4
+        left_bg = self.status_bg_clean
+
+        if left_bg:
+            orig_w, orig_h = left_bg.get_size()
+            max_h = int(top_area_h * 1.08)
+            max_w = left_w + 8
+            target_h = max_h
+            target_w = int(orig_w * target_h / orig_h)
+            if target_w > max_w:
+                target_w = max_w
+                target_h = int(orig_h * target_w / orig_w)
+            portrait_x = left_x - 4 + (left_w - target_w) // 2
+            portrait_scaled = pygame.transform.scale(left_bg, (target_w, target_h))
+            self.screen.blit(portrait_scaled, (portrait_x, portrait_y))
+
+            char_image = get_char_image(player)
+            if char_image:
+                char_size = int(target_w * 0.75)
+                char_scaled = pygame.transform.scale(char_image, (char_size, char_size))
+                char_x = portrait_x + (target_w - char_size) // 2 + 14
+                char_y = portrait_y + int(target_h * 0.25)
+                self.screen.blit(char_scaled, (char_x, char_y))
+
+            class_name = CLASSES.get(player.char_class, {}).get('name', player.char_class)
+            class_s = med_font.render(class_name, True, COLORS['GOLD'])
+            class_rect = class_s.get_rect(center=(portrait_x + target_w // 2 + 8, portrait_y + target_h - int(target_h * 0.08)))
+            self.screen.blit(class_s, class_rect)
+        else:
+            portrait_h = int(top_area_h * 0.9)
+            pygame.draw.rect(self.screen, (25, 20, 35), (left_x + 5, portrait_y, left_w - 10, portrait_h))
+            pygame.draw.rect(self.screen, COLORS['GOLD'], (left_x + 5, portrait_y, left_w - 10, portrait_h), 2)
+
+            char_image = get_char_image(player)
+            if char_image:
+                img_size = int(left_w * 0.75)
+                scaled = pygame.transform.scale(char_image, (img_size, img_size))
+                img_x = left_x + (left_w - img_size) // 2
+                img_y = portrait_y + (portrait_h - img_size) // 2
+                self.screen.blit(scaled, (img_x, img_y))
+
+            class_y = portrait_y + portrait_h + 5
+            class_name = CLASSES.get(player.char_class, {}).get('name', player.char_class)
+            class_text = f"{class_name}"
+            class_s = med_font.render(class_text, True, COLORS['GOLD'])
+            class_bg_w = int(left_w * 0.9)
+            class_bg_x = left_x + (left_w - class_bg_w) // 2
+            pygame.draw.rect(self.screen, (40, 35, 55), (class_bg_x, class_y, class_bg_w, int(top_area_h * 0.06)))
+            pygame.draw.rect(self.screen, COLORS['GOLD'], (class_bg_x, class_y, class_bg_w, int(top_area_h * 0.06)), 1)
+            self.screen.blit(class_s, class_s.get_rect(center=(class_bg_x + class_bg_w // 2, class_y + int(top_area_h * 0.03))))
+
+        crit_rate = player.get_talent_stat('crit_rate', 0)
+        crit_damage = player.get_talent_stat('crit_damage', 0)
+        skill_pts = getattr(player, 'skill_points', 0)
+        talent_pts = getattr(player, 'talent_points', 0)
+        elem_res = getattr(player, 'elemental_resistance', 0)
+        elem_bonus_map = getattr(player, 'element_dmg', {}) or {}
+        elem_labels = {'fire': '火焰', 'ice': '冰霜', 'lightning': '雷电', 'poison': '剧毒', 'shadow': '暗影'}
+        elem_parts = [f"{elem_labels.get(k, k)}+{v}" for k, v in elem_bonus_map.items() if v]
+        elem_bonus = '  '.join(elem_parts) if elem_parts else '无'
+
+        attr_lines = [
+            (f"等级: {player.level}", COLORS['GOLD']),
+            (f"HP: {player.hp}/{player.max_hp}", COLORS['HP_GREEN']),
+            (f"MP: {player.mp}/{player.max_mp}", COLORS['MP_BLUE']),
+            (f"攻击: {player.attack}", COLORS['RED']),
+            (f"防御: {player.defense}", COLORS['GREEN']),
+            (f"速度: {player.speed}", COLORS['BLUE']),
+            (f"经验: {player.exp}/{player.exp_to_next}", COLORS['LIGHT_GRAY']),
+            (f"金币: {player.gold}", COLORS['GOLD']),
+            (f"暴击: {crit_rate}%", COLORS['ORANGE']),
+            (f"爆伤: {crit_damage + 150}%", COLORS['ORANGE']),
+            (f"元素抗性: {elem_res}%", COLORS['CYAN']),
+            (f"技能点: {skill_pts} 天赋点: {talent_pts}", COLORS['YELLOW']),
+            (f"元素加成: {elem_bonus}", COLORS['CYAN']),
+        ]
+
+        col1_x = right_x
+        col_gap = 8
+        col_pad = 5
+        col_width = (right_w - col_gap - 16) // 2
+        col2_x = col1_x + col_width + col_gap
+
+        attr_count = len(attr_lines)
+        attr_rows = (attr_count + 1) // 2
+        attr_margin = 10
+        attr_gap = 5
+        avail_attr_h = top_area_h - 2 * attr_margin
+        attr_height = max(12, (avail_attr_h - (attr_rows - 1) * attr_gap) // attr_rows)
+
+        attr_total_h = attr_rows * attr_height + (attr_rows - 1) * attr_gap
+        attr_start_y = panel_y + (top_area_h - attr_total_h) // 2 + 15
+
+        attr_bg_surf = self.attr_bg
+
+        for i, (text, color) in enumerate(attr_lines):
+            is_full_width = (i == attr_count - 1)
+            if is_full_width:
+                row = i // 2
+                col = 0
+                x = col1_x
+                w = col_width * 2 + col_gap
+            else:
+                row = i // 2
+                col = i % 2
+                x = col1_x if col == 0 else col2_x
+                w = col_width
+
+            y = attr_start_y + row * (attr_height + attr_gap)
+
+            if attr_bg_surf:
+                attr_scaled = pygame.transform.scale(attr_bg_surf, (w, attr_height))
+                self.screen.blit(attr_scaled, (x, y))
+            else:
+                pygame.draw.rect(self.screen, COLORS['SLOT_BG'], (x, y, w, attr_height))
+                pygame.draw.rect(self.screen, COLORS['DARK_GRAY'], (x, y, w, attr_height), 1)
+
+            text_surf = small_font.render(text, True, color)
+            text_x = x + col_pad
+            text_y = y + (attr_height - text_surf.get_height()) // 2
+            self.screen.blit(text_surf, (text_x, text_y))
+
+        equip_margin = 4
+        equip_y = panel_y + top_area_h + 8
+        equip_height = bottom_area_h
+        equip_width = panel_w
+        equip_bg_x = panel_x + equip_margin
+        equip_bg_y = equip_y + equip_margin
+        equip_bg_w = equip_width - 2 * equip_margin
+        equip_bg_h = equip_height - 2 * equip_margin
+
+        equip_bg = self.status_equip_bg
+        if equip_bg:
+            equip_scaled = pygame.transform.scale(equip_bg, (equip_bg_w, equip_bg_h))
+            self.screen.blit(equip_scaled, (equip_bg_x, equip_bg_y))
+        else:
+            pygame.draw.rect(self.screen, COLORS['SLOT_BG'], (equip_bg_x, equip_bg_y, equip_bg_w, equip_bg_h))
+            pygame.draw.rect(self.screen, COLORS['GOLD'], (equip_bg_x, equip_bg_y, equip_bg_w, equip_bg_h), 2)
+
+        equip_title = small_font.render("装备属性:", True, COLORS['GOLD'])
+        title_h = equip_title.get_height()
+        title_y = equip_bg_y + 5
+        self.screen.blit(equip_title, (equip_bg_x + 14, title_y))
+
+        sep_y = title_y + title_h + 6
+        pygame.draw.line(self.screen, COLORS['GOLD'],
+                         (equip_bg_x + 16, sep_y),
+                         (equip_bg_x + equip_bg_w - 16, sep_y), 1)
+
+        equipped = getattr(player, 'equipped_items', {})
+        from items import SLOT_DISPLAY_NAMES as slot_names
+        stat_names = {'attack': '攻击', 'defense': '防御', 'max_hp': '生命', 'max_mp': '魔力', 'speed': '速度', 'crit_rate': '暴击率', 'crit_damage': '暴击伤害', 'dmg_reduction': '减伤', 'lifesteal': '吸血', 'hp_regen': '生命恢复', 'mp_regen': '魔力恢复', 'dodge_rate': '闪避', 'thorns': '荆棘反伤', 'gold_bonus': '金币加成', 'exp_bonus': '经验加成', 'fire_dmg': '火焰伤害', 'ice_dmg': '冰霜伤害', 'lightning_dmg': '雷电伤害', 'poison_dmg': '剧毒伤害', 'shadow_dmg': '暗影伤害', 'elem_damage_mult': '元素伤害倍率', 'damage_reflect': '伤害反弹', 'double_strike_chance': '连击概率', 'execute_threshold': '斩杀线', 'shield_per_battle': '每战护盾', 'cooldown_reduction': '冷却缩减'}
+        from .inventory_ui import PCT_STAT_KEYS as pct_stats  # 共享百分比键集, 防新增属性遗漏
+
+        equip_blocks = []
+        for slot, item_data in equipped.items():
+            if item_data:
+                slot_name = slot_names.get(slot, slot)
+                if item_data.get('is_legendary_tome'):
+                    slot_name = '传说法典'
+                elif item_data.get('is_tome'):
+                    slot_name = '法典'
+                name = item_data.get('name', '未知')
+                # 词条已独立于 stats,需经统一收集函数合并基础/元素/词条
+                from .inventory_ui import iter_equip_stat_rows, EQUIP_STAT_DISPLAY_NAMES
+                stat_entries = []
+                for stat_key, stat_value, is_pct, _is_affix in iter_equip_stat_rows(item_data):
+                    cn_name = EQUIP_STAT_DISPLAY_NAMES.get(stat_key, stat_key)
+                    stat_entries.append((cn_name, stat_value, '%' if is_pct else ''))
+                equip_blocks.append((slot_name, name, stat_entries))
+
+        if not equip_blocks:
+            equip_blocks.append(('', '无装备', []))
+
+        line_h = tiny_font.get_height()
+        content_pad_x = 18
+        content_top = sep_y + 5
+
+        items_count = len(equip_blocks)
+        cols_count = 2 if items_count > 2 else 1
+        col_gap = 10
+        total_col_gap = col_gap * (cols_count - 1)
+        col_width = (equip_bg_w - content_pad_x * 2 - total_col_gap) // cols_count
+
+        item_layouts = []
+        for slot_name, name, stat_entries in equip_blocks:
+            name_line = f"[{slot_name}] {name}" if slot_name else name
+            is_empty = (name == '无装备')
+            stat_lines = []
+            if stat_entries:
+                stat_parts = [f"{cn}+{val}{suffix}" for cn, val, suffix in stat_entries]
+                joined = "  ".join(stat_parts)
+                wrapped = wrap_text(joined, tiny_font, col_width - 2)
+                stat_lines = wrapped if wrapped else ['']
+            total_lines = 1 + len(stat_lines)
+            item_layouts.append((name_line, stat_lines, is_empty, total_lines))
+
+        rows_count = (items_count + cols_count - 1) // cols_count
+
+        row_heights = []
+        for r in range(rows_count):
+            max_h = 0
+            for c in range(cols_count):
+                idx = r * cols_count + c
+                if idx < len(item_layouts):
+                    _, _, _, tl = item_layouts[idx]
+                    h = tl * line_h + 4
+                    if h > max_h:
+                        max_h = h
+            row_heights.append(max_h)
+
+        y_cursor = content_top
+        for r in range(rows_count):
+            row_h = row_heights[r]
+            for c in range(cols_count):
+                idx = r * cols_count + c
+                if idx >= len(item_layouts):
+                    continue
+                name_line, stat_lines, is_empty, _ = item_layouts[idx]
+                block_x = equip_bg_x + content_pad_x + c * (col_width + col_gap)
+
+                name_y = y_cursor
+                name_color = COLORS['GRAY'] if is_empty else COLORS['YELLOW']
+                name_surf = tiny_font.render(name_line, True, name_color)
+                self.screen.blit(name_surf, (block_x, name_y))
+
+                stat_y = name_y + line_h + 1
+                for sl in stat_lines:
+                    stat_surf = tiny_font.render(sl, True, COLORS['GREEN'])
+                    self.screen.blit(stat_surf, (block_x + 3, stat_y))
+                    stat_y += line_h
+
+            y_cursor += row_h + 1
+
+        close_btn_w = max(int(120 * scale), med_font.size("关闭 [ESC]")[0] + int(24 * scale))
+        close_btn_h = max(int(35 * scale), med_font.get_height() + int(10 * scale))
+        close_btn_x = self.width // 2 - close_btn_w // 2
+        close_btn_y = min(panel_y + panel_h + int(6 * scale), self.height - close_btn_h - int(6 * scale))
+
+        close_btn_img = self.equip_close_btn
+        if close_btn_img:
+            close_btn_img = pygame.transform.scale(close_btn_img, (close_btn_w, close_btn_h))
+            self.screen.blit(close_btn_img, (close_btn_x, close_btn_y))
+        else:
+            pygame.draw.rect(self.screen, (80, 60, 30), (close_btn_x, close_btn_y, close_btn_w, close_btn_h))
+            pygame.draw.rect(self.screen, COLORS['GOLD'], (close_btn_x, close_btn_y, close_btn_w, close_btn_h), 2)
+
+        self.buttons.append({'action': 'close_player_status', 'rect': pygame.Rect(close_btn_x, close_btn_y, close_btn_w, close_btn_h)})
+        close_s = med_font.render("关闭 [ESC]", True, COLORS['WHITE'])
+        self.screen.blit(close_s, close_s.get_rect(center=(close_btn_x + close_btn_w // 2, close_btn_y + close_btn_h // 2)))

@@ -1,0 +1,52 @@
+# sounds.py — 合成音效的加载与播放(受击/技能/升级), 音频设备不可用时静默降级
+import os
+import pygame
+from settings import PATHS
+
+SFX_FILES = {
+    'hit': 'battle_hit.wav',
+    'skill': 'skill_cast.wav',
+    'levelup': 'level_up.wav',
+}
+
+_sounds = {}
+_volume = 1.0
+
+
+def init_volume(volume):
+    """设置所有音效音量(0-1), 随设置界面 sound_volume 联动。"""
+    global _volume
+    _volume = max(0.0, min(1.0, volume))
+    for snd in _sounds.values():
+        if snd:
+            try:
+                snd.set_volume(_volume)
+            except Exception:
+                pass
+
+
+def play(name):
+    """播放指定音效; 音频未初始化或文件缺失时静默跳过。"""
+    if not pygame.mixer.get_init():
+        return
+    snd = _sounds.get(name)
+    if snd is None:
+        filename = SFX_FILES.get(name)
+        if not filename:
+            return
+        path = os.path.join(PATHS['EFFECTS'], filename)
+        if not os.path.exists(path):
+            _sounds[name] = False
+            return
+        try:
+            snd = pygame.mixer.Sound(path)
+            snd.set_volume(_volume)
+            _sounds[name] = snd
+        except Exception:
+            _sounds[name] = False
+            return
+    if snd:
+        try:
+            snd.play()
+        except Exception:
+            pass

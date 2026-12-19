@@ -1,0 +1,193 @@
+{
+  "id": "rpg-dark-gold",
+  "version": 1,
+  "tags": [
+    "task",
+    "evidence-backed"
+  ],
+  "brandEvidence": {
+    "name": "肉鸽RPG UI 审查白板",
+    "checkedAt": "2026-12-19",
+    "sources": [
+      {
+        "kind": "scene-derived",
+        "reference": "Derived from the game's existing dark-dungeon + antique-gold UI palette (settings.py COLORS, ui frame assets)."
+      }
+    ],
+    "derivations": [
+      {
+        "role": "node.primary.text",
+        "method": "wcag-contrast-choice",
+        "basis": "Compared #FFFFFF and #0A0A0A on #C9A227; chose #0A0A0A."
+      },
+      {
+        "role": "node.emphasis.fill",
+        "method": "primary-overlay",
+        "basis": "Blended #C9A227 at 12% over #14121F; derived #2A2320."
+      },
+      {
+        "role": "node.emphasis.text",
+        "method": "wcag-contrast-choice",
+        "basis": "Compared #FFFFFF and #0A0A0A on #2A2320; chose #FFFFFF."
+      },
+      {
+        "role": "data.labelRoles[0].text",
+        "method": "wcag-contrast-choice",
+        "fill": "#5B8FD9",
+        "basis": "Compared #FFFFFF and #0A0A0A on #5B8FD9; chose #0A0A0A."
+      },
+      {
+        "role": "data.labelRoles[1].text",
+        "method": "wcag-contrast-choice",
+        "fill": "#4FA37A",
+        "basis": "Compared #FFFFFF and #0A0A0A on #4FA37A; chose #0A0A0A."
+      },
+      {
+        "role": "data.labelRoles[2].text",
+        "method": "wcag-contrast-choice",
+        "fill": "#D9695C",
+        "basis": "Compared #FFFFFF and #0A0A0A on #D9695C; chose #0A0A0A."
+      },
+      {
+        "role": "data.labelRoles[3].text",
+        "method": "wcag-contrast-choice",
+        "fill": "#8A8598",
+        "basis": "Compared #FFFFFF and #0A0A0A on #8A8598; chose #0A0A0A."
+      },
+      {
+        "role": "data.labelRoles[4].text",
+        "method": "wcag-contrast-choice",
+        "fill": "#D9A441",
+        "basis": "Compared #FFFFFF and #0A0A0A on #D9A441; chose #0A0A0A."
+      }
+    ]
+  },
+  "document": {
+    "background": "#14121F",
+    "text": "#F2EDE4",
+    "mutedText": "#B8B2C8",
+    "connector": "#7A748C",
+    "primaryConnector": "#C9A227"
+  },
+  "node": {
+    "neutral": {
+      "fill": "#1E1B2E",
+      "stroke": "#3A3552",
+      "text": "#F2EDE4"
+    },
+    "primary": {
+      "fill": "#C9A227",
+      "stroke": "#C9A227",
+      "text": "#0A0A0A"
+    },
+    "emphasis": {
+      "fill": "#2A2320",
+      "stroke": "#C9A227",
+      "text": "#FFFFFF"
+    },
+    "secondary": {
+      "fill": "#171526",
+      "stroke": "#2E2A44",
+      "text": "#F2EDE4"
+    }
+  },
+  "style": {
+    "shape": {
+      "roughness": 0,
+      "strokeWidth": 1,
+      "strokeStyle": "solid",
+      "fillStyle": "solid",
+      "opacity": 100,
+      "roundness": {
+        "type": 3
+      }
+    },
+    "text": {
+      "fontFamily": "helvetica",
+      "fontFamilyAliases": [
+        2,
+        "2"
+      ],
+      "codeFontFamily": "cascadia",
+      "codeFontFamilyAliases": [
+        3,
+        "3"
+      ],
+      "fontSize": 16,
+      "groupTitleFontSize": 20,
+      "titleFontSize": 28
+    },
+    "arrow": {
+      "roughness": 0,
+      "strokeWidth": 1,
+      "strokeStyle": "solid",
+      "opacity": 100,
+      "route": "straight",
+      "startArrowhead": null,
+      "endArrowhead": "triangle",
+      "roundness": null,
+      "elbowed": false
+    },
+    "allowed": {
+      "strokeWidths": [
+        1,
+        2
+      ],
+      "strokeStyles": [
+        "solid",
+        "dashed"
+      ],
+      "rectangleRoundnessTypes": [
+        null,
+        3
+      ],
+      "arrowRoutes": [
+        "straight",
+        "elbowed",
+        "curved"
+      ],
+      "arrowheads": [
+        null,
+        "triangle"
+      ]
+    }
+  },
+  "data": {
+    "accents": [],
+    "other": "#8A8598",
+    "labelRoles": [
+      {
+        "fill": "#5B8FD9",
+        "text": "#0A0A0A"
+      },
+      {
+        "fill": "#4FA37A",
+        "text": "#0A0A0A"
+      },
+      {
+        "fill": "#D9695C",
+        "text": "#0A0A0A"
+      },
+      {
+        "fill": "#8A8598",
+        "text": "#0A0A0A"
+      },
+      {
+        "fill": "#D9A441",
+        "text": "#0A0A0A"
+      }
+    ]
+  },
+  "semantic": {
+    "success": "#4FA37A",
+    "warning": "#D9A441",
+    "danger": "#D9695C",
+    "info": "#5B8FD9"
+  },
+  "series": [
+    "#C9A227",
+    "#5B8FD9",
+    "#4FA37A",
+    "#D9695C"
+  ]
+}
