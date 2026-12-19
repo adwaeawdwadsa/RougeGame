@@ -371,7 +371,7 @@ class ProgressUIMixin:
         self.overlay.fill(COLORS['OVERLAY'])
         self.screen.blit(self.overlay, (0, 0))
 
-        from talents import TALENT_TREES, get_reset_cost
+        from talents import TALENT_TREES, get_reset_cost, get_talent_unlock_info
         from utils import wrap_text
 
         title_font = get_font('TITLE')
@@ -427,8 +427,8 @@ class ProgressUIMixin:
         start_x = (self.width - total_w) // 2
         top_y = max(int(self.height * 0.16), header_y + int(6 * scale))
         hint_y = self.height - int(12 * scale) - small_font.get_height()
-        # 根据最多天赋数与底部提示行位置动态调整卡片高度，确保不超出屏幕
-        max_talents = max(len(v['talents']) for v in TALENT_TREES.values())
+        # 根据最多天赋数(含终极天赋)与底部提示行位置动态调整卡片高度，确保不超出屏幕
+        max_talents = max(len(v['talents']) + (1 if v.get('ultimate') else 0) for v in TALENT_TREES.values())
         talent_h = min(int(self.height * 0.13),
                        max(small_font.get_height() + int(20 * scale),
                            (hint_y - top_y - int(self.height * 0.07)) // max_talents))
@@ -454,7 +454,8 @@ class ProgressUIMixin:
             })
 
             num_talents = len(branch['talents'])
-            bg_rect = pygame.Rect(bx, top_y + int(self.height * 0.04), col_width, talent_h * num_talents + int(self.height * 0.02))
+            num_slots = num_talents + (1 if branch.get('ultimate') else 0)
+            bg_rect = pygame.Rect(bx, top_y + int(self.height * 0.04), col_width, talent_h * num_slots + int(self.height * 0.02))
             bg_surf = pygame.Surface((bg_rect.w, bg_rect.h), pygame.SRCALPHA)
             bg_surf.fill((bcolor[0]//8, bcolor[1]//8, bcolor[2]//8, 180))
             self.screen.blit(bg_surf, bg_rect.topleft)
@@ -464,32 +465,63 @@ class ProgressUIMixin:
                 indicator = small_font.render("▼", True, COLORS['GOLD'])
                 self.screen.blit(indicator, (bx + col_width // 2 - indicator.get_width() // 2, top_y + int(self.height * 0.035)))
 
-            for ti, talent in enumerate(branch['talents']):
+            slots = [(ti, t, False) for ti, t in enumerate(branch['talents'])]
+            if branch.get('ultimate'):
+                slots.append((len(branch['talents']), branch['ultimate'], True))
+            for ti, talent, is_ultimate in slots:
                 ty = top_y + int(self.height * 0.05) + ti * talent_h
                 lvl = learned.get(talent['id'], 0)
                 maxed = lvl >= talent['max_level']
-                can_learn = tp > 0 and not maxed
+                if is_ultimate:
+                    unlocked, req_pts, invested, branch_name = get_talent_unlock_info(talent, learned)
+                else:
+                    unlocked, req_pts, invested, branch_name = True, 0, 0, ''
+                can_learn = unlocked and tp > 0 and not maxed
 
                 card_rect = pygame.Rect(bx + 6, ty, col_width - 12, talent_h - 6)
-                # 卡片整体可点击学习（与数字键1-8等价）
+                # 卡片整体可点击学习（普通天赋与数字键1-8等价，终极天赋使用键9）
                 self.buttons.append({'action': f'talent_learn_{ci}_{ti}', 'rect': card_rect})
-                card_color = (bcolor[0]//4, bcolor[1]//4, bcolor[2]//4, 200) if lvl > 0 else (30, 30, 40, 200)
+                if is_ultimate:
+                    if lvl > 0:
+                        card_color = (80, 60, 20, 220)
+                    elif unlocked:
+                        card_color = (60, 45, 25, 210)
+                    else:
+                        card_color = (28, 28, 36, 210)
+                else:
+                    card_color = (bcolor[0]//4, bcolor[1]//4, bcolor[2]//4, 200) if lvl > 0 else (30, 30, 40, 200)
                 card_surf = pygame.Surface((card_rect.w, card_rect.h), pygame.SRCALPHA)
                 card_surf.fill(card_color)
                 self.screen.blit(card_surf, card_rect.topleft)
-                border_color = COLORS['GOLD'] if can_learn else (bcolor[0]//2, bcolor[1]//2, bcolor[2]//2)
-                pygame.draw.rect(self.screen, border_color, card_rect, 1, border_radius=4)
+                if is_ultimate:
+                    if lvl > 0:
+                        border_color = COLORS['GOLD']
+                    elif unlocked:
+                        border_color = (255, 200, 80)
+                    else:
+                        border_color = COLORS['GRAY']
+                else:
+                    border_color = COLORS['GOLD'] if can_learn else (bcolor[0]//2, bcolor[1]//2, bcolor[2]//2)
+                pygame.draw.rect(self.screen, border_color, card_rect, 2 if is_ultimate else 1, border_radius=4)
 
-                key_text = f"[{ti+1}]"
-                key_color = COLORS['GOLD'] if can_learn else COLORS['GRAY']
+                key_text = "[9]" if is_ultimate else f"[{ti+1}]"
+                key_color = COLORS['GOLD'] if (can_learn or (is_ultimate and lvl > 0)) else COLORS['GRAY']
                 key_surf = small_font.render(key_text, True, key_color)
                 self.screen.blit(key_surf, (card_rect.x + 4, card_rect.y + 2))
 
-                name_color = COLORS['WHITE'] if lvl > 0 else COLORS['GRAY']
-                if maxed:
-                    name_color = COLORS['GOLD']
+                if is_ultimate:
+                    if lvl > 0:
+                        name_color = COLORS['GOLD']
+                    elif unlocked:
+                        name_color = COLORS['WHITE']
+                    else:
+                        name_color = COLORS['GRAY']
+                else:
+                    name_color = COLORS['WHITE'] if lvl > 0 else COLORS['GRAY']
+                    if maxed:
+                        name_color = COLORS['GOLD']
                 max_name_w = card_rect.w - key_surf.get_width() - 16
-                name_display = talent['name']
+                name_display = f"终极·{talent['name']}" if is_ultimate else talent['name']
                 name_surf = small_font.render(name_display, True, name_color)
                 if name_surf.get_width() > max_name_w:
                     trial = ''
@@ -508,9 +540,10 @@ class ProgressUIMixin:
                 bar_h = max(4, int(6 * scale))
                 pygame.draw.rect(self.screen, COLORS['DARK_GRAY'], (bar_x, bar_y, bar_w, bar_h))
                 fill_w = int(bar_w * lvl / talent['max_level'])
-                pygame.draw.rect(self.screen, bcolor, (bar_x, bar_y, fill_w, bar_h))
+                fill_color = COLORS['GOLD'] if is_ultimate else bcolor
+                pygame.draw.rect(self.screen, fill_color, (bar_x, bar_y, fill_w, bar_h))
 
-                lvl_text = f"Lv.{lvl}/{talent['max_level']}"
+                lvl_text = "已激活" if (is_ultimate and lvl > 0) else f"Lv.{lvl}/{talent['max_level']}"
                 lvl_color = COLORS['GOLD'] if lvl > 0 else COLORS['GRAY']
                 lvl_surf = small_font.render(lvl_text, True, lvl_color)
                 lvl_x = card_rect.right - lvl_surf.get_width() - 4
@@ -522,9 +555,18 @@ class ProgressUIMixin:
                 desc_area_top = card_rect.y + small_font.get_height() + int(3 * scale)
                 desc_area_bottom = bar_y - int(2 * scale)
                 desc_line_h = small_font.get_height() + 1
-                # 已学时预留最后一行显示"当前实际加成"（金色），方便决策
+                # 已学时预留最后一行显示"当前实际加成"（金色）；终极天赋显示解锁条件/激活状态
                 cur_text = ''
-                if lvl > 0:
+                cur_color = COLORS['GOLD']
+                if is_ultimate:
+                    if lvl > 0:
+                        cur_text = "当前: 已激活"
+                    elif unlocked:
+                        cur_text = f"可解锁 (本系已投入{invested}点)"
+                    else:
+                        cur_text = f"需{branch_name}系投入{req_pts}点 (当前{invested})"
+                        cur_color = (255, 130, 130) if tp > 0 else COLORS['LIGHT_GRAY']
+                elif lvl > 0:
                     unit = '%' if talent['stat'] in pct_stats else ''
                     cur_val = talent['effect_per_level'] * lvl
                     cur_text = f"当前: +{cur_val}{unit}"
@@ -549,13 +591,13 @@ class ProgressUIMixin:
                         ds = small_font.render(line, True, COLORS['LIGHT_GRAY'])
                         self.screen.blit(ds, (card_rect.x + 4, dy))
                 if cur_text and desc_area_bottom - desc_line_h >= desc_area_top + drawn_lines * desc_line_h:
-                    cs = small_font.render(cur_text, True, COLORS['GOLD'])
+                    cs = small_font.render(cur_text, True, cur_color)
                     self.screen.blit(cs, (card_rect.x + 4,
                                           desc_area_bottom - desc_line_h + 1))
                 self.screen.set_clip(old_clip)
 
         hints = [
-            ("数字键 1-8", "升级天赋", COLORS['GOLD']),
+            ("数字键 1-9", "升级/解锁天赋", COLORS['GOLD']),
             ("Tab", "切换分支", COLORS['WHITE']),
             ("R", "重置天赋", (200, 150, 80)),
             ("空格", "返回", COLORS['GRAY']),

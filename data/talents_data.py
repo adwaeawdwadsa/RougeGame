@@ -38,6 +38,13 @@ TALENT_TREES = {
                 'desc': '攻击无视敌人6%防御(每级)',
             },
         ],
+        'ultimate': {
+            'id': 'ult_war_god', 'name': '战神之怒', 'max_level': 1,
+            'branch': 'attack', 'is_ultimate': True, 'required_branch_points': 8,
+            'stat': 'crit_rate', 'effect_per_level': 10,
+            'bonus_stats': {'crit_rate': 10, 'crit_damage': 40},
+            'desc': '暴击率+10%，暴击伤害+40%',
+        },
     },
     'defense': {
         'name': '防御',
@@ -75,6 +82,13 @@ TALENT_TREES = {
                 'desc': '每级10%概率抵抗负面状态(毒/眩晕/诅咒)',
             },
         ],
+        'ultimate': {
+            'id': 'ult_immovable', 'name': '不动如山', 'max_level': 1,
+            'branch': 'defense', 'is_ultimate': True, 'required_branch_points': 8,
+            'stat': 'dmg_reduction', 'effect_per_level': 10,
+            'bonus_stats': {'dmg_reduction': 10, 'thorns': 15, 'hp_regen': 4},
+            'desc': '伤害减免+10%，荆棘反伤+15%，每回合回复4HP',
+        },
     },
     'elemental': {
         'name': '元素',
@@ -117,6 +131,17 @@ TALENT_TREES = {
                 'desc': '每级增加5点暗影伤害',
             },
         ],
+        'ultimate': {
+            'id': 'ult_elem_lord', 'name': '元素主宰', 'max_level': 1,
+            'branch': 'elemental', 'is_ultimate': True, 'required_branch_points': 8,
+            'stat': 'elem_damage_mult', 'effect_per_level': 25,
+            'bonus_stats': {
+                'elem_damage_mult': 25, 'elem_resist': 10,
+                'fire_dmg': 5, 'ice_dmg': 5, 'lightning_dmg': 5,
+                'poison_dmg': 5, 'shadow_dmg': 5,
+            },
+            'desc': '元素伤害+25%，全元素+5，元素抗性+10%',
+        },
     },
     'utility': {
         'name': '辅助',
@@ -164,5 +189,12 @@ TALENT_TREES = {
                 'desc': '每回合回复2点MP(每级)',
             },
         ],
+        'ultimate': {
+            'id': 'ult_omniscient', 'name': '全能大师', 'max_level': 1,
+            'branch': 'utility', 'is_ultimate': True, 'required_branch_points': 8,
+            'stat': 'skill_power_mult', 'effect_per_level': 15,
+            'bonus_stats': {'skill_power_mult': 15, 'lifesteal': 8, 'gold_bonus': 20, 'exp_bonus': 20},
+            'desc': '技能效果+15%，吸血+8%，金币与经验获取+20%',
+        },
     },
 }

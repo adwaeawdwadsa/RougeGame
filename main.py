@@ -912,18 +912,23 @@ def main():
                         if event.key == pygame.K_TAB:
                             bi = (bi + 1) % len(branch_keys)
                             game_state.talent_branch_index = bi
-                        # 数字键1-8升级天赋（同时支持主键盘与小键盘）
+                        # 数字键1-9升级天赋（1-8普通天赋，9终极天赋；支持主键盘与小键盘）
                         talent_keys = [pygame.K_1, pygame.K_2, pygame.K_3, pygame.K_4,
-                                       pygame.K_5, pygame.K_6, pygame.K_7, pygame.K_8,
+                                       pygame.K_5, pygame.K_6, pygame.K_7, pygame.K_8, pygame.K_9,
                                        pygame.K_KP1, pygame.K_KP2, pygame.K_KP3, pygame.K_KP4,
-                                       pygame.K_KP5, pygame.K_KP6, pygame.K_KP7, pygame.K_KP8]
+                                       pygame.K_KP5, pygame.K_KP6, pygame.K_KP7, pygame.K_KP8, pygame.K_KP9]
                         for i, k in enumerate(talent_keys):
                             if event.key == k:
-                                idx = i % 8
+                                idx = i % 9
                                 branch = TALENT_TREES[branch_keys[bi]]
-                                if idx < len(branch['talents']):
-                                    talent_id = branch['talents'][idx]['id']
-                                    success, msg = game_state.player.learn_talent(talent_id)
+                                if idx == 8:
+                                    talent = branch.get('ultimate')
+                                elif idx < len(branch['talents']):
+                                    talent = branch['talents'][idx]
+                                else:
+                                    talent = None
+                                if talent:
+                                    success, msg = game_state.player.learn_talent(talent['id'])
                                     color = (255, 215, 0) if success else (255, 100, 100)
                                     game_state.add_log(f"[天赋] {msg}", color)
                         # R 重置天赋（消耗金币确认，费用与UI共用 talents.get_reset_cost）

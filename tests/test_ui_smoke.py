@@ -87,6 +87,25 @@ class UISmokeTests(unittest.TestCase):
         self.assertIn('toggle_status_detail', self.actions())
         self.assertIn('close_player_status', self.actions())
 
+    def test_talent_ultimate_card_render_and_click(self):
+        from action_dispatch import dispatch_action
+        gs = make_game(0)
+        gs.state = 'game'
+        gs.active_menu = 'talent'
+        gs.talent_branch_index = 0
+        gs.player.talent_points = 20
+        self.renderer.render(gs, 0.016, 60)
+        self.assertIn('talent_learn_0_6', self.actions())  # 攻击系6普通+终极卡
+        dispatch_action('talent_learn_0_6', gs, self.renderer, self.screen, None)
+        self.assertNotIn('ult_war_god', gs.player.learned_talents)
+        for _ in range(5):
+            gs.player.learn_talent('atk_pwr')
+        for _ in range(3):
+            gs.player.learn_talent('crit_rate')
+        self.renderer.render(gs, 0.016, 60)
+        dispatch_action('talent_learn_0_6', gs, self.renderer, self.screen, None)
+        self.assertEqual(gs.player.learned_talents.get('ult_war_god'), 1)
+
     def test_locked_skill_battle_menu_render(self):
         from character import Enemy
         gs = make_game(0)

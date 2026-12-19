@@ -171,6 +171,103 @@ class ClassDataTests(unittest.TestCase):
         self.assertIn('元素抗性', flat)
         self.assertIn('火焰抗性', flat)
 
+    def test_ultimate_talents_data_and_unlock_gate(self):
+        from talents import TALENT_TREES, get_branch_invested_points
+        for branch in TALENT_TREES.values():
+            ult = branch.get('ultimate')
+            self.assertIsNotNone(ult)
+            self.assertTrue(ult.get('is_ultimate'))
+            self.assertEqual(ult['max_level'], 1)
+            self.assertGreaterEqual(ult.get('required_branch_points', 0), 8)
+            self.assertGreaterEqual(len(ult.get('bonus_stats', {})), 2)
+
+        p = Player('测试', 'warrior')
+        p.talent_points = 20
+        ok, msg = p.learn_talent('ult_war_god')
+        self.assertFalse(ok)
+        self.assertIn('尚未解锁', msg)
+        self.assertEqual(p.learned_talents, {})
+        self.assertEqual(p.talent_points, 20)
+
+        for _ in range(5):
+            self.assertTrue(p.learn_talent('atk_pwr')[0])
+        for _ in range(2):
+            self.assertTrue(p.learn_talent('crit_rate')[0])
+        self.assertEqual(get_branch_invested_points(p.learned_talents, 'attack'), 7)
+        ok, msg = p.learn_talent('ult_war_god')
+        self.assertFalse(ok)
+        self.assertIn('当前7点', msg)
+
+        self.assertTrue(p.learn_talent('crit_rate')[0])  # 攻击系累计8点
+        before_crit = p.get_talent_stat('crit_rate')
+        before_crit_dmg = p.get_talent_stat('crit_damage')
+        ok, msg = p.learn_talent('ult_war_god')
+        self.assertTrue(ok, msg)
+        self.assertEqual(p.learned_talents['ult_war_god'], 1)
+        self.assertEqual(p.get_talent_stat('crit_rate'), before_crit + 10)
+        self.assertEqual(p.get_talent_stat('crit_damage'), before_crit_dmg + 40)
+        ok, msg = p.learn_talent('ult_war_god')
+        self.assertFalse(ok)
+        self.assertIn('满级', msg)
+
+    def test_ultimate_talent_effects_reset_and_save_load(self):
+        p = Player('测试', 'warrior')
+        p.talent_points = 30
+        for _ in range(5):
+            p.learn_talent('elem_pwr')
+        for _ in range(3):
+            p.learn_talent('elem_resist')
+        base_mult = p.get_talent_stat('elem_damage_mult')
+        base_res = p.get_talent_stat('elem_resist')
+        ok, msg = p.learn_talent('ult_elem_lord')
+        self.assertTrue(ok, msg)
+        self.assertEqual(p.get_talent_stat('elem_damage_mult'), base_mult + 25)
+        self.assertEqual(p.get_talent_stat('elem_resist'), base_res + 10)
+        for elem in ('fire', 'ice', 'lightning', 'poison', 'shadow'):
+            self.assertGreaterEqual(p.element_dmg[elem], 5)
+        tp_before = p.talent_points
+        ok, msg, refunded = p.reset_talents()
+        self.assertTrue(ok)
+        self.assertEqual(refunded, 9)  # 8普通 + 1终极
+        self.assertEqual(p.learned_talents, {})
+        self.assertEqual(p.talent_points, tp_before + 9)
+        for elem in ('fire', 'ice', 'lightning', 'poison', 'shadow'):
+            self.assertEqual(p.element_dmg[elem], 0)
+        self.assertEqual(p.get_talent_stat('elem_damage_mult'), 0)
+
+        import tempfile
+        import save_manager
+        from game_state import GameState
+        tmp = tempfile.TemporaryDirectory()
+        old_dir = save_manager.SAVE_DIR
+        save_manager.SAVE_DIR = tmp.name
+        try:
+            gs = make_game(0)
+            gp = gs.player
+            gp.talent_points = 20
+            base_elem = dict(gp.element_dmg)
+            for _ in range(5):
+                gp.learn_talent('elem_pwr')
+            for _ in range(3):
+                gp.learn_talent('fire_mastery')
+            ok, msg = gp.learn_talent('ult_elem_lord')
+            self.assertTrue(ok, msg)
+            before_elem = dict(gp.element_dmg)
+            ok, path = save_manager.save_game(gs, 0)
+            self.assertTrue(ok, path)
+            gs2 = GameState()
+            ok, msg = save_manager.load_game(gs2, 0)
+            self.assertTrue(ok, msg)
+            self.assertEqual(gs2.player.learned_talents.get('ult_elem_lord'), 1)
+            self.assertEqual(gs2.player.element_dmg, before_elem)
+            self.assertEqual(gs2.player.get_talent_stat('elem_damage_mult'), gp.get_talent_stat('elem_damage_mult'))
+            ok, msg, _ = gs2.player.reset_talents()
+            self.assertTrue(ok)
+            self.assertEqual(gs2.player.element_dmg, base_elem)
+        finally:
+            save_manager.SAVE_DIR = old_dir
+            tmp.cleanup()
+
     def test_skill_unlock_persists_after_save_load(self):
         import tempfile
         import save_manager

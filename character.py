@@ -409,14 +409,17 @@ class Player(Character):
     # ===== 天赋系统 =====
 
     def learn_talent(self, talent_id):
-        """学习/升级天赋，消耗1天赋点"""
-        from talents import get_talent_by_id
+        """学习/升级天赋，消耗1天赋点（终极天赋需本系投入达到门槛）"""
+        from talents import get_talent_by_id, get_talent_unlock_info
         talent = get_talent_by_id(talent_id)
         if not talent:
             return False, "天赋不存在"
         current_lvl = self.learned_talents.get(talent_id, 0)
         if current_lvl >= talent['max_level']:
             return False, f"{talent['name']} 已满级"
+        unlocked, required, invested, branch_name = get_talent_unlock_info(talent, self.learned_talents)
+        if not unlocked:
+            return False, f"{talent['name']}尚未解锁：需要{branch_name}系投入{required}点（当前{invested}点）"
         if self.talent_points <= 0:
             return False, "没有可用天赋点"
         new_lvl = current_lvl + 1
@@ -459,7 +462,12 @@ class Player(Character):
         total = 0
         for tid, lvl in self.learned_talents.items():
             talent = get_talent_by_id(tid)
-            if talent and talent['stat'] == stat_name:
+            if not talent:
+                continue
+            bonus = talent.get('bonus_stats')
+            if bonus:
+                total += bonus.get(stat_name, 0) * lvl
+            elif talent['stat'] == stat_name:
                 total += talent['effect_per_level'] * lvl
         # 合并词条百分比属性(各来源理论上都是数值,用 or 兜底防止异常 None 污染累加)
         total += getattr(self, f'_affix_{stat_name}', 0) or 0
@@ -486,9 +494,21 @@ class Player(Character):
         return min(cap_pct / 100.0, max(0.0, pct / 100.0))
 
     def _apply_talent_stat(self, talent, new_lvl, old_lvl):
-        """应用天赋固定属性加成（attack/defense/max_hp/max_mp/元素伤害/速度）"""
-        diff = (new_lvl - old_lvl) * talent['effect_per_level']
-        stat = talent['stat']
+        """应用天赋固定属性加成（含终极天赋多属性）"""
+        lvl_diff = new_lvl - old_lvl
+        if lvl_diff == 0:
+            return
+        bonus = talent.get('bonus_stats')
+        if bonus:
+            for stat_name, per_level in bonus.items():
+                self._apply_single_talent_stat(stat_name, lvl_diff * per_level)
+        else:
+            self._apply_single_talent_stat(talent['stat'], lvl_diff * talent['effect_per_level'])
+
+    def _apply_single_talent_stat(self, stat, diff):
+        """按属性名应用单项固定属性增减（百分比属性由 get_talent_stat 动态汇总）"""
+        if diff == 0:
+            return
         if stat == 'attack':
             self.attack += diff
         elif stat == 'defense':

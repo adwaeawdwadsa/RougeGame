@@ -426,10 +426,15 @@ def _h_talent_learn(action, game_state, ui, screen, sound):
     branch_keys = list(TALENT_TREES.keys())
     if not (0 <= bi < len(branch_keys)):
         return False
-    talents = TALENT_TREES[branch_keys[bi]]['talents']
-    if not (0 <= ti < len(talents)):
+    branch = TALENT_TREES[branch_keys[bi]]
+    talents = branch['talents']
+    if 0 <= ti < len(talents):
+        talent = talents[ti]
+    elif ti == len(talents) and branch.get('ultimate'):
+        talent = branch['ultimate']
+    else:
         return False
-    success, msg = game_state.player.learn_talent(talents[ti]['id'])
+    success, msg = game_state.player.learn_talent(talent['id'])
     color = (255, 215, 0) if success else (255, 100, 100)
     game_state.add_log(f"[天赋] {msg}", color)
     return True

@@ -244,7 +244,7 @@ def generate_shop_inventory(floor=1, count=24, category_filter='all', player_cla
         # 只有极低概率出现金币/金币袋
         if random.random() < 0.08:  # 8% 概率出现金币
             return ['gold', 'coins']
-        return ['potion', 'food', 'book']
+        return ['potion', 'food', 'book', 'crystal', 'chest']
 
     # 根据筛选类别决定商品比例
     if filter_cats:
@@ -1612,17 +1612,17 @@ ARMOR_ADJECTIVES = {
 }
 ACCESSORY_ADJECTIVES = {
     'common': ['朴素的', '简陋的', '暗淡的'],
-    'uncommon': ['神秘的', '古老的', '闪耀的'],
-    'rare': ['神圣的', '符文的', '星耀的'],
-    'epic': ['幽魂的', '圣光的', '龙魂的'],
+    'uncommon': ['神秘的', '古老的', '闪耀的', '翠影的', '灵风的'],
+    'rare': ['神圣的', '符文的', '星耀的', '炽焰的', '星月的'],
+    'epic': ['幽魂的', '圣光的', '龙魂的', '圣辉的', '珠光的', '翠玉的'],
     'legendary': ['永恒的', '天启的', '神明的'],
 }
 HELMET_ADJECTIVES = {
     'common': ['简陋的', '朴素的', '沉重的'],
-    'uncommon': ['坚固的', '精良的', '做工优良的'],
-    'rare': ['神秘的', '神圣的', '铁壁的'],
-    'epic': ['龙魂的', '深渊的', '圣光的'],
-    'legendary': ['永恒的', '神罚的', '天命的'],
+    'uncommon': ['坚固的', '精良的', '做工优良的', '寒星的'],
+    'rare': ['神秘的', '神圣的', '铁壁的', '赤炎的', '霜蓝的', '幽影的'],
+    'epic': ['龙魂的', '深渊的', '圣光的', '赤金的', '苍羽的', '紫金的'],
+    'legendary': ['永恒的', '神罚的', '天命的', '烈阳的'],
 }
 BOOTS_ADJECTIVES = {
     'common': ['轻便的', '简陋的', '普通的'],
@@ -1648,6 +1648,8 @@ CATEGORY_NAMES = {
     'gold': '金币袋',
     'coins': '金币',
     'book': '书籍',
+    'chest': '宝箱',
+    'crystal': '结晶',
 }
 
 # 商店分类筛选组
@@ -1657,7 +1659,7 @@ SHOP_CATEGORY_GROUPS = {
     'armor': {'label': '防具', 'categories': ['armor', 'helmet', 'boots', 'legs']},
     'accessory': {'label': '饰品', 'categories': ['ring', 'necklace']},
     'tome': {'label': '法典', 'categories': ['tome']},
-    'consumable': {'label': '消耗品', 'categories': ['potion', 'food', 'book', 'gold', 'coins']},
+    'consumable': {'label': '消耗品', 'categories': ['potion', 'food', 'book', 'crystal', 'chest', 'gold', 'coins']},
 }
 
 
@@ -1853,6 +1855,171 @@ CONSUMABLE_BLUEPRINTS = [
     ('coins', 'consumable', 'coins', 'Money (2).png', None),
     ('food', 'consumable', 'food', 'itembig_1002300701.png', None),
     ('book', 'consumable', 'book', 'itembig_1011600003.png', None),
+]
+
+# 新增素材专属物品：每个新素材图标对应一件独特物品，直接注册为静态模板。
+# 装备类会经 create_item_instance 正常追加词条/套装，并参与商店与掉落池抽取。
+NEW_ITEM_TEMPLATES = [
+    # ===== 新项链素材 =====
+    {
+        'id': 'necklace_flame', 'name': '炽焰的项链', 'type': 'equipment',
+        'category': 'necklace', 'slot': 'necklace', 'rarity': 'rare',
+        'icon': 'itembig_1001101003.png', 'base_price': 300,
+        'stats': {'attack': 14, 'max_hp': 60, 'crit_rate': 4},
+        'element_dmg': {'fire': 12},
+        'description': '炽焰气息流转的项链，能显著增强火焰伤害。',
+    },
+    {
+        'id': 'necklace_moon', 'name': '星月的项链', 'type': 'equipment',
+        'category': 'necklace', 'slot': 'necklace', 'rarity': 'rare',
+        'icon': 'itembig_1001101004.png', 'base_price': 300,
+        'stats': {'max_mp': 45, 'max_hp': 55, 'elem_damage_mult': 8},
+        'element_dmg': {'ice': 10},
+        'description': '凝聚星月清辉的项链，提升魔力与元素伤害。',
+    },
+    {
+        'id': 'necklace_venom', 'name': '翠影的项链', 'type': 'equipment',
+        'category': 'necklace', 'slot': 'necklace', 'rarity': 'uncommon',
+        'icon': 'itembig_1001101005.png', 'base_price': 120,
+        'stats': {'attack': 8, 'max_hp': 40, 'lifesteal': 3},
+        'element_dmg': {'poison': 6},
+        'description': '翠绿幽影缠绕的项链，附带毒素伤害与少量吸血。',
+    },
+    {
+        'id': 'necklace_holy', 'name': '圣辉的项链', 'type': 'equipment',
+        'category': 'necklace', 'slot': 'necklace', 'rarity': 'epic',
+        'icon': 'itembig_1001101006.png', 'base_price': 650,
+        'stats': {'max_hp': 120, 'defense': 20, 'hp_regen': 4},
+        'element_dmg': {'fire': 12, 'lightning': 10},
+        'description': '圣光与雷火交织的项链，提供坚实防护与持续回复。',
+    },
+    {
+        'id': 'necklace_wind', 'name': '灵风的项链', 'type': 'equipment',
+        'category': 'necklace', 'slot': 'necklace', 'rarity': 'uncommon',
+        'icon': 'itembig_1001101008.png', 'base_price': 120,
+        'stats': {'max_mp': 30, 'speed': 4, 'dodge_rate': 3},
+        'element_dmg': {'lightning': 6},
+        'description': '轻盈如风的项链，提升速度、闪避与雷电伤害。',
+    },
+    {
+        'id': 'necklace_pearl', 'name': '珠光的项链', 'type': 'equipment',
+        'category': 'necklace', 'slot': 'necklace', 'rarity': 'epic',
+        'icon': 'itembig_1001101009.png', 'base_price': 650,
+        'stats': {'max_hp': 110, 'max_mp': 60, 'shield_per_battle': 25},
+        'element_dmg': {'ice': 12},
+        'description': '温润珠光流转的项链，开战时提供护盾并提升冰霜伤害。',
+    },
+    # ===== 新戒指素材 =====
+    {
+        'id': 'ring_jade', 'name': '翠玉的戒指', 'type': 'equipment',
+        'category': 'ring', 'slot': 'ring', 'rarity': 'rare',
+        'icon': 'itembig_1010021004.png', 'base_price': 300,
+        'stats': {'attack': 16, 'defense': 10, 'crit_rate': 4, 'lifesteal': 3},
+        'element_dmg': {'poison': 10},
+        'description': '镶嵌翠玉的银环，兼具攻击、防御与毒素附魔。',
+    },
+    # ===== 新头盔素材 =====
+    {
+        'id': 'helmet_ember', 'name': '赤炎的头盔', 'type': 'equipment',
+        'category': 'helmet', 'slot': 'helmet', 'rarity': 'rare',
+        'icon': 'itembig_1001501006.png', 'base_price': 300,
+        'stats': {'defense': 28, 'max_hp': 70, 'attack': 8, 'crit_rate': 3},
+        'element_dmg': {'fire': 10},
+        'description': '赤红烈焰纹饰的头盔，攻防兼备并附带火焰伤害。',
+    },
+    {
+        'id': 'helmet_crimson', 'name': '赤金的头盔', 'type': 'equipment',
+        'category': 'helmet', 'slot': 'helmet', 'rarity': 'epic',
+        'icon': 'itembig_1001501013.png', 'base_price': 650,
+        'stats': {'defense': 55, 'max_hp': 140, 'attack': 15, 'crit_rate': 5},
+        'element_dmg': {'fire': 16},
+        'description': '赤金重铸的骑士头盔，提供高额防御与火焰增伤。',
+    },
+    {
+        'id': 'helmet_frost', 'name': '霜蓝的头盔', 'type': 'equipment',
+        'category': 'helmet', 'slot': 'helmet', 'rarity': 'rare',
+        'icon': 'itembig_1001503007.png', 'base_price': 300,
+        'stats': {'defense': 30, 'max_hp': 80, 'max_mp': 35, 'elem_resist': 8},
+        'element_dmg': {'ice': 10},
+        'description': '霜蓝寒铁打造的头盔，提升冰霜伤害与元素抗性。',
+    },
+    {
+        'id': 'helmet_plume', 'name': '苍羽的头盔', 'type': 'equipment',
+        'category': 'helmet', 'slot': 'helmet', 'rarity': 'epic',
+        'icon': 'itembig_1001503011.png', 'base_price': 650,
+        'stats': {'defense': 50, 'max_hp': 120, 'speed': 8, 'dodge_rate': 4},
+        'element_dmg': {'lightning': 14},
+        'description': '饰有苍羽的头盔，轻盈迅捷并强化雷电伤害。',
+    },
+    {
+        'id': 'helmet_star', 'name': '寒星的头盔', 'type': 'equipment',
+        'category': 'helmet', 'slot': 'helmet', 'rarity': 'uncommon',
+        'icon': 'itembig_1001503013.png', 'base_price': 120,
+        'stats': {'defense': 18, 'max_hp': 45, 'max_mp': 20, 'elem_resist': 4},
+        'element_dmg': {'ice': 6},
+        'description': '寒星点缀的头盔，适合前期提升生存与冰霜伤害。',
+    },
+    {
+        'id': 'helmet_shadow', 'name': '幽影的头盔', 'type': 'equipment',
+        'category': 'helmet', 'slot': 'helmet', 'rarity': 'rare',
+        'icon': 'itembig_1001505007.png', 'base_price': 300,
+        'stats': {'defense': 26, 'max_hp': 60, 'lifesteal': 4, 'dodge_rate': 3},
+        'element_dmg': {'shadow': 10},
+        'description': '紫黑幽影笼罩的头盔，附带暗影伤害与吸血。',
+    },
+    {
+        'id': 'helmet_amethyst', 'name': '紫金的头盔', 'type': 'equipment',
+        'category': 'helmet', 'slot': 'helmet', 'rarity': 'epic',
+        'icon': 'itembig_1001505013.png', 'base_price': 650,
+        'stats': {'defense': 52, 'max_hp': 130, 'max_mp': 50, 'skill_power_mult': 8},
+        'element_dmg': {'shadow': 12, 'poison': 10},
+        'description': '紫金雕琢的秘法头盔，强化技能效果与暗影、毒素伤害。',
+    },
+    {
+        'id': 'helmet_sun', 'name': '烈阳的头盔', 'type': 'equipment',
+        'category': 'helmet', 'slot': 'helmet', 'rarity': 'legendary',
+        'icon': 'itembig_1009600002.png', 'base_price': 1500,
+        'stats': {'defense': 95, 'max_hp': 260, 'attack': 30, 'crit_rate': 8, 'crit_damage': 20},
+        'element_dmg': {'fire': 25, 'lightning': 15},
+        'description': '烈阳铸就的传说头盔，攻防与暴击全面大幅提升。',
+    },
+    # ===== 新宝箱素材 =====
+    {
+        'id': 'chest_dragon', 'name': '龙纹宝箱', 'type': 'consumable',
+        'category': 'chest', 'rarity': 'rare', 'base_price': 150,
+        'icon': 'itembig_1003000014.png',
+        'effect': {'gold': (200, 500), 'exp': 40},
+        'description': '雕刻龙纹的宝箱，打开后获得 200~500 金币和 40 点经验。',
+    },
+    # ===== 新结晶素材 =====
+    {
+        'id': 'crystal_exp', 'name': '紫晶结晶', 'type': 'consumable',
+        'category': 'crystal', 'rarity': 'uncommon', 'base_price': 80,
+        'icon': 'itembig_1012300010.png',
+        'effect': {'exp': 80},
+        'description': '蕴含纯粹魔力的紫色结晶，研读后获得 80 点经验值。',
+    },
+    {
+        'id': 'crystal_mana', 'name': '魔力结晶', 'type': 'consumable',
+        'category': 'crystal', 'rarity': 'uncommon', 'base_price': 80,
+        'icon': 'itembig_1012300103.png',
+        'effect': {'restore_mp': 40},
+        'description': '清澈湛蓝的魔力结晶，使用后恢复 40 点魔力值。',
+    },
+    {
+        'id': 'crystal_power', 'name': '力量结晶', 'type': 'consumable',
+        'category': 'crystal', 'rarity': 'rare', 'base_price': 150,
+        'icon': 'itembig_1012300203.png',
+        'effect': {'buff_atk': 20, 'buff_duration': 3},
+        'description': '炽热橙红的力量结晶，使用后攻击力提升 20%（3 回合）。',
+    },
+    {
+        'id': 'crystal_guard', 'name': '守护结晶', 'type': 'consumable',
+        'category': 'crystal', 'rarity': 'rare', 'base_price': 150,
+        'icon': 'itembig_1012300303.png',
+        'effect': {'buff_def': 20, 'buff_duration': 3},
+        'description': '铭刻符文的冰蓝结晶，使用后防御力提升 20%（3 回合）。',
+    },
 ]
 
 # 食物子类型名称池（用于随机选名）
@@ -2470,6 +2637,30 @@ def discover_items():
                 if item_id not in ITEMS:
                     ITEMS[item_id] = _generate_consumable(item_id, category, icon_file, subtype=subtype)
                     new_count += 1
+
+    # 3. 新增素材专属物品：按静态模板注册（每件使用独立新图标）
+    for tpl in NEW_ITEM_TEMPLATES:
+        item_id = tpl['id']
+        if item_id in ITEMS:
+            continue
+        icon_file = tpl.get('icon')
+        if icon_file and not os.path.exists(os.path.join(items_dir, icon_file)):
+            continue
+        item = copy.deepcopy(tpl)
+        base_price = item.pop('base_price', 100)
+        item['icon_type'] = 'image'
+        if item.get('type') == 'equipment':
+            elem_dmg = item.get('element_dmg') or {}
+            if elem_dmg:
+                item['element_desc'] = "、".join(
+                    f"{_ELEMENT_NAMES_MAP.get(k, k)}+{v}" for k, v in elem_dmg.items())
+            slot = item.get('slot')
+            if slot in ('ring', 'necklace'):
+                item['accessory_subtype'] = slot
+                item['accessory_subtype_name'] = '戒指' if slot == 'ring' else '项链'
+        _apply_buy_sell_price(item, base_price)
+        ITEMS[item_id] = item
+        new_count += 1
 
     if new_count > 0:
         print(f"[物品系统] 自动发现 {new_count} 个物品")
