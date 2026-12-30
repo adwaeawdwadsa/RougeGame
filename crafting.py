@@ -135,6 +135,33 @@ CRAFTING_RECIPES = [
         'cost_gold': 180,
         'result_type': 'forge_class_equipment',
     },
+    {
+        'id': 'forge_divine_weapon',
+        'name': '打造神品武器',
+        'desc': '消耗神品锻造图纸、30神铸精粹与金币，打造一件本职业可用的红色神品武器',
+        'category': 'forge',
+        'cost_gold': 1200,
+        'materials': {'blueprint_divine_weapon': 1, 'forge_essence': 30},
+        'result_type': 'forge_divine_weapon',
+    },
+    {
+        'id': 'forge_divine_armor',
+        'name': '打造神品护甲',
+        'desc': '消耗神品锻造图纸、30神铸精粹与金币，打造一件红色神品防具（护甲/头盔/护腿/靴子）',
+        'category': 'forge',
+        'cost_gold': 1200,
+        'materials': {'blueprint_divine_weapon': 1, 'forge_essence': 30},
+        'result_type': 'forge_divine_armor',
+    },
+    {
+        'id': 'forge_divine_accessory',
+        'name': '打造神品饰品',
+        'desc': '消耗神品锻造图纸、20神铸精粹与金币，打造一件红色神品饰品（戒指/项链）',
+        'category': 'forge',
+        'cost_gold': 1000,
+        'materials': {'blueprint_divine_weapon': 1, 'forge_essence': 20},
+        'result_type': 'forge_divine_accessory',
+    },
     
     # === 消耗品升级 ===
     {
@@ -176,18 +203,75 @@ def get_scaled_cost(recipe, floor=1):
     return max(1, int(recipe['cost_gold'] * (1.0 + max(0, floor - 1) * 0.1)))
 
 
+def count_item_in_inventory(player, item_id):
+    """统计背包中指定物品的总数量（按 quantity 累加）。"""
+    total = 0
+    for item in getattr(player, 'inventory', []):
+        if item.get('id') == item_id:
+            total += int(item.get('quantity', 1))
+    return total
+
+
+def get_missing_materials(recipe, player):
+    """返回配方缺少的材料 {item_id: 缺少数量}。"""
+    missing = {}
+    for item_id, need in (recipe.get('materials') or {}).items():
+        have = count_item_in_inventory(player, item_id)
+        if have < need:
+            missing[item_id] = need - have
+    return missing
+
+
+def consume_materials(player, recipe):
+    """消耗配方所需材料，成功返回 True。"""
+    for item_id, need in (recipe.get('materials') or {}).items():
+        remaining = need
+        for item in list(player.inventory):
+            if remaining <= 0:
+                break
+            if item.get('id') != item_id:
+                continue
+            qty = int(item.get('quantity', 1))
+            if qty > remaining:
+                item['quantity'] = qty - remaining
+                remaining = 0
+            else:
+                remaining -= qty
+                player.inventory.remove(item)
+        if remaining > 0:
+            return False
+    return True
+
+
+def refund_materials(player, recipe):
+    """锻造失败时退还已消耗的材料。"""
+    from items import create_item_instance
+    for item_id, need in (recipe.get('materials') or {}).items():
+        inst = create_item_instance(item_id, quantity=need)
+        if inst:
+            player.inventory.append(inst)
+
+
 def can_craft(recipe, player, floor=1):
-    """检查玩家是否满足锻造条件"""
+    """检查玩家是否满足锻造条件（金币 + 材料）"""
     cost = get_scaled_cost(recipe, floor)
     if player.gold < cost:
         return False, "金币不足"
+    materials = recipe.get('materials') or {}
+    if materials:
+        from items import get_item
+        for item_id, need in materials.items():
+            have = count_item_in_inventory(player, item_id)
+            if have < need:
+                item_name = (get_item(item_id) or {}).get('name', item_id)
+                return False, f"缺少材料：{item_name} x{need - have}"
     return True, "可以锻造"
 
 
 def execute_craft(recipe, player, game_state):
     """执行锻造/合成，返回 (success, message, color)
 
-    会消耗金币，并给予产出物品或属性强化。
+    会消耗金币与配方材料，并给予产出物品或属性强化。
     """
     floor = getattr(game_state, 'dungeon_floor', 1)
     ok, msg = can_craft(recipe, player, floor)
@@ -196,6 +280,9 @@ def execute_craft(recipe, player, game_state):
 
     cost = get_scaled_cost(recipe, floor)
     player.gold -= cost
+    if recipe.get('materials') and not consume_materials(player, recipe):
+        player.gold += cost
+        return False, "材料不足，无法锻造", (255, 120, 120)
     result_type = recipe.get('result_type', 'consumable')
     
     if result_type == 'consumable':
@@ -222,8 +309,9 @@ def execute_craft(recipe, player, game_state):
         # 装备强化：随机选一件已装备的装备
         equipped = [(slot, item) for slot, item in player.equipped_items.items() if item]
         if not equipped:
-            # 退还金币
+            # 退还金币与材料
             player.gold += cost
+            refund_materials(player, recipe)
             return False, "你没有装备任何物品，无法强化！", (255, 120, 120)
         
         slot, item = random.choice(equipped)
@@ -283,6 +371,7 @@ def execute_craft(recipe, player, game_state):
             return True, f"锻造出 {item_text_label(item)}！", (255, 215, 0)
         
         player.gold += cost  # 退还
+        refund_materials(player, recipe)
         return False, "锻造失败，材料不够...", (255, 120, 120)
 
     elif result_type == 'forge_class_equipment':
@@ -294,6 +383,45 @@ def execute_craft(recipe, player, game_state):
             player.inventory.append(class_item)
             return True, f"锻造出 {item_text_label(class_item)}！", (255, 215, 0)
         player.gold += cost  # 退还
+        refund_materials(player, recipe)
         return False, "无法确定你的职业，锻造失败", (255, 120, 120)
+
+    elif result_type == 'forge_divine_weapon':
+        # 使用神品锻造图纸打造本职业神品武器
+        from items import generate_divine_weapon, item_text_label
+        class_key = getattr(player, 'char_class', None)
+        divine_item = generate_divine_weapon(class_key, floor)
+        if divine_item:
+            player.inventory.append(divine_item)
+            return True, f"神品出世！锻造出 {item_text_label(divine_item)}！", (255, 80, 80)
+        player.gold += cost
+        refund_materials(player, recipe)
+        return False, "无法确定你的职业，锻造失败", (255, 120, 120)
+
+    elif result_type == 'forge_divine_armor':
+        # 使用神品锻造图纸打造神品防具
+        from items import generate_divine_armor, item_text_label
+        class_key = getattr(player, 'char_class', None)
+        divine_item = generate_divine_armor(floor, class_key=class_key)
+        if divine_item:
+            player.inventory.append(divine_item)
+            return True, f"神品出世！锻造出 {item_text_label(divine_item)}！", (255, 80, 80)
+        player.gold += cost
+        refund_materials(player, recipe)
+        return False, "神品护甲锻造失败", (255, 120, 120)
+
+    elif result_type == 'forge_divine_accessory':
+        # 使用神品锻造图纸打造神品饰品
+        from items import generate_divine_accessory, item_text_label
+        class_key = getattr(player, 'char_class', None)
+        divine_item = generate_divine_accessory(floor, class_key=class_key)
+        if divine_item:
+            player.inventory.append(divine_item)
+            return True, f"神品出世！锻造出 {item_text_label(divine_item)}！", (255, 80, 80)
+        player.gold += cost
+        refund_materials(player, recipe)
+        return False, "神品饰品锻造失败", (255, 120, 120)
     
+    player.gold += cost
+    refund_materials(player, recipe)
     return False, "未知配方", (255, 120, 120)

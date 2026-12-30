@@ -2,8 +2,8 @@ import pygame
 import os
 import math
 from settings import *
-from utils import get_font, draw_health_bar, wrap_text, get_ui_scale
-from resources import resource_manager
+from utils import get_font, get_pixel_font, draw_health_bar, wrap_text, get_ui_scale
+from resources import resource_manager, scale_contain
 from . import get_attribute_name
 
 _skill_icon_raw = {}
@@ -34,7 +34,7 @@ def get_skill_icon(char_class, skill_index, size):
     if raw is False:
         _skill_icon_scaled[key] = None
         return None
-    scaled = pygame.transform.smoothscale(raw, (size, size))
+    scaled = scale_contain(raw, size, size, smooth=True)
     _skill_icon_scaled[key] = scaled
     return scaled
 
@@ -73,6 +73,8 @@ class BattleUIMixin:
         'def_up': ('防↑', COLORS['DEF_UP']),
         'def_down': ('防↓', COLORS['DEF_DOWN']),
         'stun': ('晕', COLORS['STUN_YELLOW']),
+        'guard': ('守', COLORS['SHIELD_BLUE']),
+        'counter': ('反', COLORS['HIGHLIGHT_BORDER']),
     }
 
     def draw_top_bar(self, player, enemy=None, game_state=None):
@@ -130,10 +132,27 @@ class BattleUIMixin:
             exp_text = small_font.render(f"EXP {player.exp}/{player.exp_to_next}", True, COLORS['WHITE'])
             self.screen.blit(exp_text, exp_text.get_rect(center=(x + block_w // 2, y + exp_h // 2)))
 
-        # 中间楼层信息
+        # 中间楼层信息(地区刷怪时附带地区名)
         if game_state:
-            floor_surf = font.render(f"第 {game_state.dungeon_floor} 层", True, COLORS['FLOOR_GRAY'])
+            floor_label = f"第 {game_state.dungeon_floor} 层"
+            try:
+                from world_map import get_active_region_id, get_region
+                rid = get_active_region_id(game_state)
+                if rid != 'main':
+                    floor_label += f" · {get_region(rid)['name']}"
+            except Exception:
+                pass
+            floor_surf = font.render(floor_label, True, COLORS['FLOOR_GRAY'])
             self.screen.blit(floor_surf, floor_surf.get_rect(center=(self.width // 2, y0 + font.get_height() // 2)))
+            # 敌方意图预告(普通/精英为下回合实际行动, BOSS为阶段与技能预告)
+            if enemy and enemy.is_alive and getattr(game_state, 'battle_active', False) and hasattr(enemy, 'get_intent_label'):
+                intent = enemy.get_intent_label()
+                if intent:
+                    danger = any(k in intent for k in ('BOSS', '狂暴', '重击'))
+                    intent_color = (255, 140, 110) if danger else (255, 220, 150)
+                    intent_surf = small_font.render(f"敌方意图: {intent}", True, intent_color)
+                    self.screen.blit(intent_surf, intent_surf.get_rect(
+                        center=(self.width // 2, y0 + font.get_height() + 4)))
 
         if enemy and enemy.is_alive:
             ex = self.width - pad_x - block_w
@@ -164,25 +183,27 @@ class BattleUIMixin:
 
         player_image = resource_manager.get_player_frame(delta_time, player.char_class)
         if player_image:
-            base_size = int(min(self.width, self.height) * 0.18)
-            orig_width, orig_height = player_image.get_size()
-            aspect_ratio = orig_width / orig_height
-            scaled_width = base_size
-            scaled_height = int(base_size / aspect_ratio)
-            scaled_image = pygame.transform.scale(player_image, (scaled_width, scaled_height))
+            max_w = int(min(self.width, self.height) * 0.22)
+            max_h = max(int((self.battle_bottom - self.battle_top) * 0.72), int(min(self.width, self.height) * 0.18))
+            scaled_image = scale_contain(player_image, max_w, max_h, smooth=True)
             image_rect = scaled_image.get_rect(center=(player_x, player_y))
             self.screen.blit(scaled_image, image_rect)
             image_bottom = image_rect.bottom
+            player_rect = image_rect
         else:
             circle_radius = int(min(self.width, self.height) * 0.06)
             pygame.draw.circle(self.screen, COLORS['BLUE'], (player_x, player_y), circle_radius)
             pygame.draw.circle(self.screen, COLORS['LIGHT_GRAY'], (player_x, player_y), circle_radius, 2)
             image_bottom = player_y + circle_radius
+            player_rect = pygame.Rect(player_x - circle_radius, player_y - circle_radius,
+                                      circle_radius * 2, circle_radius * 2)
+        game_state.ui_battle_player_rect = player_rect
 
         name_surf = small_font.render(player.name, True, COLORS['WHITE'])
         hp_text = small_font.render(f"HP: {player.hp}/{player.max_hp}", True, COLORS['HP_GREEN'])
         self._draw_battle_label(player_x, image_bottom + 2, name_surf, hp_text, small_font)
 
+        enemy_rect = None
         if enemy and enemy.is_alive:
             enemy_x = self.width - int(self.width * 0.15)
             enemy_y = center_y
@@ -190,15 +211,13 @@ class BattleUIMixin:
             enemy_image = resource_manager.get_enemy_frame(enemy.image_name) if hasattr(enemy, 'image_name') and enemy.image_name else None
 
             if enemy_image:
-                base_size = int(min(self.width, self.height) * 0.18)
-                orig_width, orig_height = enemy_image.get_size()
-                aspect_ratio = orig_width / orig_height
-                scaled_width = base_size
-                scaled_height = int(base_size / aspect_ratio)
-                scaled_image = pygame.transform.scale(enemy_image, (scaled_width, scaled_height))
+                max_w = int(min(self.width, self.height) * 0.22)
+                max_h = max(int((self.battle_bottom - self.battle_top) * 0.72), int(min(self.width, self.height) * 0.18))
+                scaled_image = scale_contain(enemy_image, max_w, max_h, smooth=False)
                 image_rect = scaled_image.get_rect(center=(enemy_x, enemy_y))
                 self.screen.blit(scaled_image, image_rect)
                 enemy_bottom = image_rect.bottom
+                enemy_rect = image_rect
             else:
                 if "魔王" in enemy.name or "龙" in enemy.name:
                     color = COLORS['RED']
@@ -215,10 +234,31 @@ class BattleUIMixin:
                 pygame.draw.circle(self.screen, color, (enemy_x, enemy_y), circle_radius)
                 pygame.draw.circle(self.screen, COLORS['LIGHT_GRAY'], (enemy_x, enemy_y), circle_radius, 2)
                 enemy_bottom = enemy_y + circle_radius
+                enemy_rect = pygame.Rect(enemy_x - circle_radius, enemy_y - circle_radius,
+                                         circle_radius * 2, circle_radius * 2)
 
             name_surf = small_font.render(enemy.name, True, COLORS['WHITE'])
             hp_text = small_font.render(f"HP: {enemy.hp}/{enemy.max_hp}", True, COLORS['HP_RED'])
             self._draw_battle_label(enemy_x, enemy_bottom + 2, name_surf, hp_text, small_font)
+        game_state.ui_battle_enemy_rect = enemy_rect
+
+        # 行动菜单中鼠标悬停角色/敌人立绘: 高亮边框并提示可点击查看信息
+        if (game_state.battle_active and game_state.active_menu in ('action', None)
+                and game_state.settings.get('show_tips', True)):
+            mouse_pos = pygame.mouse.get_pos()
+            hover_targets = [(player_rect, "点击查看角色状态")]
+            if enemy_rect:
+                hover_targets.append((enemy_rect, "点击查看敌人信息"))
+            for rect, tip_text in hover_targets:
+                if rect and rect.collidepoint(mouse_pos):
+                    pygame.draw.rect(self.screen, COLORS['GOLD'], rect.inflate(12, 12), 2, border_radius=6)
+                    tip_surf = small_font.render(tip_text, True, COLORS['GOLD'])
+                    tip_rect = tip_surf.get_rect(center=(rect.centerx, rect.top - 16))
+                    tip_rect.clamp_ip(pygame.Rect(4, 4, self.width - 8, self.height - 8))
+                    bg_surf = pygame.Surface((tip_rect.width + 12, tip_rect.height + 6), pygame.SRCALPHA)
+                    bg_surf.fill((15, 15, 30, 215))
+                    self.screen.blit(bg_surf, (tip_rect.x - 6, tip_rect.y - 3))
+                    self.screen.blit(tip_surf, tip_rect)
 
         if game_state.battle_active:
             turn_text = "◆ 玩家回合" if game_state.player_turn else "◆ 敌人回合"
@@ -232,12 +272,57 @@ class BattleUIMixin:
             vs_surf = vs_font.render("VS", True, COLORS['GOLD'])
             self.screen.blit(vs_surf, vs_surf.get_rect(center=(center_x, center_y)))
 
+        self._draw_battle_effects(game_state)
         self._draw_floating_texts(game_state)
+
+    def _draw_battle_effects(self, game_state):
+        """渲染战斗特效帧动画（火/冰/雷/毒/暴击/治疗等），按锚点对齐并清理过期条目。"""
+        fx_list = getattr(game_state, 'battle_effects', None)
+        if not fx_list:
+            return
+        if not game_state.settings.get('battle_animation', True):
+            game_state.battle_effects = []
+            return
+        try:
+            import effects as fx
+        except Exception:
+            return
+        now = pygame.time.get_ticks()
+        window_scale = max(0.5, self.height / 720.0)
+        alive = []
+        for entry in fx_list:
+            name = entry.get('name')
+            cfg = fx.get_effect_def(name)
+            if not cfg:
+                continue
+            frames = fx.get_effect_frames(name)
+            if not frames:
+                continue
+            fps = max(1, int(cfg.get('fps', 30)))
+            elapsed = max(0, now - entry.get('start_time', now))
+            if elapsed >= len(frames) * 1000.0 / fps:
+                continue
+            alive.append(entry)
+            frame_idx = min(len(frames) - 1, int(elapsed * fps / 1000.0))
+            scale = float(cfg.get('scale', 1.0)) * window_scale
+            surf = fx.get_scaled_effect_frame(name, frame_idx, scale)
+            if surf is None:
+                continue
+            origin = cfg.get('origin') or (frames[0].get_width() // 2, frames[0].get_height() // 2)
+            ax = int(entry.get('x', 0.5) * self.width) - int(round(origin[0] * scale))
+            ay = int(entry.get('y', 0.4) * self.height) - int(round(origin[1] * scale))
+            self.screen.blit(surf, (ax, ay))
+        if len(alive) != len(fx_list):
+            game_state.battle_effects = alive
 
     def _draw_floating_texts(self, game_state):
         """渲染战斗伤害飘字: 向上漂移+渐隐, 约 800ms 生命周期, 过期条目在此清理。"""
         texts = getattr(game_state, 'battle_floating_texts', None)
         if not texts:
+            return
+        if not game_state.settings.get('battle_animation', True):
+            # 关闭战斗动画时直接清理飘字, 不播放动画
+            game_state.battle_floating_texts = []
             return
         now = pygame.time.get_ticks()
         duration = 800
@@ -253,7 +338,7 @@ class BattleUIMixin:
             x = max(int(self.width * 0.08), min(x, int(self.width * 0.92)))
             y = int(t['y'] * self.height) - int(progress * self.height * 0.10)
             alpha = max(0, int(255 * (1 - progress)))
-            font = get_font('LARGE') if t.get('big') else get_font('MEDIUM')
+            font = get_pixel_font(base_size=34) if t.get('big') else get_pixel_font(base_size=22)
             shadow = font.render(t['text'], True, COLORS['BLACK'])
             shadow.set_alpha(min(alpha, 200))
             surf = font.render(t['text'], True, t['color'])
@@ -293,7 +378,20 @@ class BattleUIMixin:
 
         messages = game_state.log_messages[-max_lines:] if game_state.log_messages else []
 
-        for msg, color in messages:
+        # 文字速度设置: 控制最新一条日志的打字机显示速度(fast 直接完整显示)
+        text_speed = game_state.settings.get('text_speed', 'normal')
+        chars_per_sec = {'slow': 22, 'normal': 60, 'fast': 0}.get(text_speed, 60)
+        if messages:
+            anim_key = (len(messages), messages[-1][0], messages[-1][1])
+            now = pygame.time.get_ticks()
+            if anim_key != self._log_anim_key:
+                self._log_anim_key = anim_key
+                self._log_anim_start = now
+            elapsed_ms = max(0, now - self._log_anim_start)
+        else:
+            elapsed_ms = 0
+
+        for i, (msg, color) in enumerate(messages):
             max_text_w = int(self.width) - 20
             if font.size(msg)[0] > max_text_w:
                 ellipsis = "..."
@@ -301,6 +399,14 @@ class BattleUIMixin:
                 while msg_text and font.size(msg_text + ellipsis)[0] > max_text_w:
                     msg_text = msg_text[:-1]
                 msg = msg_text + ellipsis
+            # 仅最新一条日志使用打字机效果, 历史日志完整显示
+            if chars_per_sec > 0 and i == len(messages) - 1:
+                visible = int(elapsed_ms * chars_per_sec / 1000.0)
+                if visible < len(msg):
+                    msg = msg[:visible]
+            if not msg:
+                y += line_h
+                continue
             text_surf = font.render(msg, True, color)
             self.screen.blit(text_surf, (10, y))
             y += line_h
@@ -364,7 +470,7 @@ class BattleUIMixin:
         if icon:
             icon_x = x
             icon_y = panel_y + (panel_h - icon_size) // 2
-            self.screen.blit(icon, (icon_x, icon_y))
+            self.blit_contained(icon, pygame.Rect(icon_x, icon_y, icon_size, icon_size), smooth=True)
             pygame.draw.rect(self.screen, type_color, (icon_x, icon_y, icon_size, icon_size), 2, border_radius=4)
             x = icon_x + icon_size + int(12 * scale)
 
@@ -421,9 +527,19 @@ class BattleUIMixin:
             self.screen.blit(desc_surf, (x, desc_y))
             desc_y += line_h
 
-        # 右侧信息列: 预计伤害 + 下级预览
+        # 右侧信息列: 冷却 + 预计伤害 + 下级预览
         info_x = int(self.width * 0.62)
         info_y = y
+        if unlocked and hasattr(player, 'get_skill_cooldown'):
+            cd_max = player.get_skill_cooldown(idx)
+            if cd_max > 0:
+                cd_rem = player.get_skill_cooldown_remaining(idx) if hasattr(player, 'get_skill_cooldown_remaining') else 0
+                cd_text = f"冷却: {cd_max}回合"
+                if cd_rem > 0:
+                    cd_text += f" (剩余{cd_rem}回合)"
+                cd_color = (255, 160, 80) if cd_rem > 0 else COLORS['LIGHT_GRAY']
+                self.screen.blit(small_font.render(cd_text, True, cd_color), (info_x, info_y))
+                info_y += line_h
         enemy = getattr(game_state, 'current_enemy', None)
         damage_types = ('physical', 'fire', 'ice', 'lightning', 'shadow', 'poison_damage', 'debuff_damage', 'multi_hit', 'drain')
         if enemy and unlocked and skill_type in damage_types:
@@ -535,13 +651,42 @@ class BattleUIMixin:
         current_y += line_height_small + 5
 
         floor_text = f"第 {game_state.dungeon_floor} 层"
+        try:
+            from world_map import get_active_region_id, get_region
+            region_id = get_active_region_id(game_state)
+            if region_id != 'main':
+                floor_text += f" · {get_region(region_id)['name']}"
+        except Exception:
+            pass
         self.screen.blit(small_font.render(floor_text, True, COLORS['FLOOR_GRAY']), (x, current_y))
+        current_y += line_height_small + 3
+        try:
+            from world_map import get_active_region_id, get_region, get_region_milestone_info
+            rid = get_active_region_id(game_state)
+            if rid != 'main':
+                kills, remain, _next = get_region_milestone_info(game_state)
+                progress_text = f"地区击杀: {kills}（距里程碑还需 {remain}）"
+                progress_color = get_region(rid).get('color', COLORS['LIGHT_GRAY'])
+            else:
+                progress_text = f"本层进度: {game_state.enemies_defeated_floor}/{game_state.enemies_per_floor}"
+                progress_color = COLORS['LIGHT_GRAY']
+            self.screen.blit(small_font.render(progress_text, True, progress_color), (x, current_y))
+        except Exception:
+            pass
 
     def draw_action_bar(self, game_state):
         """绘制操作栏"""
         action_top = self.action_top + 5
         font = get_font('MEDIUM')
         small_font = get_font('SMALL')
+
+        # 每帧重置可点击热区, 避免切换菜单后命中上一帧的旧区域
+        game_state.ui_battle_action_rects = []
+        game_state.ui_escape_confirm_rects = {}
+        game_state.ui_enemy_info_close_rect = None
+        game_state.ui_enemy_info_panel_rect = None
+        game_state.ui_battle_tip_rect = None
+        game_state.ui_skill_card_rects = []
 
         self.action_bar_bg.set_alpha(200)
         self.action_bar_bg.fill(COLORS['PANEL_MID'])
@@ -555,21 +700,32 @@ class BattleUIMixin:
                 ("[I] 背包",        COLORS['GOLD'],        'inventory'),
                 ("[E] 装备",        (150, 80, 200),        'equipment'),
                 ("[T] 天赋",        (180, 255, 100),       'talent'),
+                ("[K] 技能",        (100, 210, 255),       'skills'),
+                ("[J] 进阶",        (255, 150, 190),       'class_advance'),
+                ("[N] 村庄",        (255, 220, 140),       'village'),
                 ("[S] 状态",        COLORS['BLUE'],        'status'),
                 ("[C] 锻造",        (200, 150, 80),        'crafting'),
+                ("[R] 符文",        (190, 140, 255),       'runes'),
+                ("[G] 地图",        (255, 215, 100),       'map'),
                 ("[B] 图鉴",        (150, 100, 255),       'bestiary'),
                 ("[F5] 存档",       COLORS['DEF_UP'],       'save'),
                 ("[F9] 读档",       (100, 160, 255),       'load'),
                 ("[A] 成就",        COLORS['ATK_UP'],       'achievement'),
                 ("[V] 转生",        (255, 150, 200),       'rebirth'),
             ]
-            # 13 个入口按 7 列 × 2 行排布, 保证全部落在底部行动栏内(原 6 列会令第 13 项换到第 3 行并掉出屏幕)
-            cols = 7
+            # 入口排布: >16 项时使用小字体 8 列 3 行, 保证全部落在底部行动栏内
+            if len(btn_texts) > 16:
+                font = small_font
+                cols = 8
+                row_step = font.get_height() + 1
+                y0 = action_top + 1
+            else:
+                cols = 8 if len(btn_texts) > 14 else 7
+                row_step = font.get_height() + max(2, int(self.height * 0.006))
+                y0 = action_top + int(self.height * 0.008)
             x0 = int(self.width * 0.02)
             spacing_x = (self.width - x0 * 2) // cols
-            row_step = font.get_height() + max(2, int(self.height * 0.006))
             btn_height = font.get_height() + 2
-            y0 = action_top + int(self.height * 0.008)
             for idx, (text, color, action) in enumerate(btn_texts):
                 r, c = divmod(idx, cols)
                 surf = font.render(text, True, color)
@@ -590,40 +746,81 @@ class BattleUIMixin:
         if game_state.battle_active and game_state.active_menu in ('action', None):
             actions = [
                 ("[S] 技能", COLORS['BLUE']),
+                ("[D] 防御", (120, 200, 255)),
                 ("[E] 逃跑", COLORS['GRAY']),
                 ("[I] 查看敌人", COLORS['GOLD']),
                 ("[B] 背包", (200, 180, 100)),
                 ("[Q] 状态", (100, 180, 220)),
             ]
-            x = int(self.width * 0.015)
             y = action_top + int(self.height * 0.005)
-            btn_width = int(self.width * 0.13)
-            btn_height = max(int(self.height * 0.035), font.get_height() + 8)
-            spacing_x = int(self.width * 0.135)
-            spacing_y = int(self.height * 0.04)
+            left_x = int(self.width * 0.015)
+            right_pad = int(self.width * 0.015)
 
-            for idx, (text, color) in enumerate(actions):
-                if idx == game_state.selected_action:
-                    pygame.draw.rect(self.screen, COLORS['HIGHLIGHT_BORDER'], (x - 5, y - 2, btn_width, btn_height), 2)
-                surf = font.render(text, True, color)
-                self.screen.blit(surf, (x, y + 2))
-                x += spacing_x
-
-                # 5 个行动项单行排布, 避免第 5 项换行后贴住屏幕底边
-                if (idx + 1) % 5 == 0:
-                    x = int(self.width * 0.015)
-                    y += spacing_y
-
-            # 伤害预估提示（使用稳定区间，避免每帧随机跳动）
+            # 先计算伤害预估提示（使用稳定区间，避免每帧随机跳动），
+            # 并为它预留右侧空间，行动按钮在剩余区域内排布，避免与[Q]状态重叠
             enemy = game_state.current_enemy
             player = game_state.player
+            base_tip_text = None
+            potion_count = 0
             if enemy and enemy.is_alive and player:
                 atk_min, atk_max = player.get_attack_power_range()
                 defense = enemy.get_defense() if hasattr(enemy, 'get_defense') else enemy.defense
                 est_min = max(1, int(atk_min * (100.0 / (100.0 + defense))))
                 est_max = max(1, int(atk_max * (100.0 / (100.0 + defense))))
-                tip = small_font.render(f"预计伤害: {est_min}~{est_max}", True, (255, 220, 130))
-                self.screen.blit(tip, (int(self.width * 0.7), action_top + int(self.height * 0.005)))
+                base_tip_text = f"预计伤害: {est_min}~{est_max}"
+                if game_state.settings.get('show_tips', True):
+                    for it in getattr(player, 'inventory', []) or []:
+                        if it.get('type') != 'consumable' or it.get('category') == 'blueprint':
+                            continue
+                        eff = it.get('effect', {})
+                        if 'heal' in eff or 'restore_mp' in eff or 'mana' in eff:
+                            potion_count += it.get('quantity', 1)
+
+            max_text_w = max(font.size(text)[0] for text, _ in actions)
+            min_gap = max(4, int(self.width * 0.008))
+            tip_gap = max(8, int(self.width * 0.012))
+            # 高亮框宽度为文字宽度 + 10, 间距需覆盖该宽度再加视觉间隔, 否则窄屏下相邻按钮会重叠
+            action_pad_w = 10
+            min_spacing = max_text_w + action_pad_w + min_gap
+            actions_min_w = (len(actions) - 1) * min_spacing + max_text_w
+            tip_surf = None
+            if base_tip_text:
+                candidates = []
+                if potion_count > 0:
+                    candidates.append(f"{base_tip_text}  [H]药水x{potion_count}")
+                candidates.append(base_tip_text)
+                for candidate in candidates:
+                    surf = small_font.render(candidate, True, (255, 220, 130))
+                    reserved = surf.get_width() + tip_gap
+                    # 仅当按钮与提示都能完整放下时才显示该候选文本, 窄窗口下自动省略药水提示
+                    if self.width - left_x - right_pad - reserved >= actions_min_w:
+                        tip_surf = surf
+                        break
+
+            tip_reserved = (tip_surf.get_width() + tip_gap) if tip_surf else 0
+            avail_w = self.width - left_x - right_pad - tip_reserved
+            # 优先按原比例间距排布; 空间不足时以 min_spacing 为下限, 同时不超过右侧可用宽度
+            max_spacing_fit = max(1, (avail_w - max_text_w) // max(1, len(actions) - 1))
+            spacing_x = min(max(int(self.width * 0.135), min_spacing), max_spacing_fit)
+            spacing_x = max(spacing_x, min_spacing)
+
+            x = left_x
+            for idx, (text, color) in enumerate(actions):
+                surf = font.render(text, True, color)
+                hl_rect = pygame.Rect(x - 5, y - 2, surf.get_width() + 10, surf.get_height() + 6)
+                game_state.ui_battle_action_rects.append((idx, hl_rect))
+                if idx == game_state.selected_action:
+                    pygame.draw.rect(self.screen, (42, 48, 78), hl_rect, border_radius=3)
+                    pygame.draw.rect(self.screen, COLORS['HIGHLIGHT_BORDER'], hl_rect, 2, border_radius=3)
+                self.screen.blit(surf, (x, y + 2))
+                x += spacing_x
+
+            game_state.ui_battle_tip_rect = None
+            if tip_surf:
+                tip_x = self.width - right_pad - tip_surf.get_width()
+                tip_y = y + 2 + max(0, (font.get_height() - small_font.get_height()) // 2)
+                game_state.ui_battle_tip_rect = tip_surf.get_rect(topleft=(tip_x, tip_y))
+                self.screen.blit(tip_surf, (tip_x, tip_y))
 
         elif game_state.battle_active and game_state.active_menu == 'skills':
             scale = get_ui_scale()
@@ -672,14 +869,18 @@ class BattleUIMixin:
                 cost = game_state.player.get_skill_cost(idx) if hasattr(game_state.player, 'get_skill_cost') else skill.get('cost', 0)
                 unlocked = game_state.player.is_skill_unlocked(idx) if hasattr(game_state.player, 'is_skill_unlocked') else True
                 unlock_level = game_state.player.get_skill_unlock_level(idx) if hasattr(game_state.player, 'get_skill_unlock_level') else 1
-                can_use = (game_state.player.mp >= cost if cost > 0 else True) and unlocked
+                mp_ok = game_state.player.mp >= cost if cost > 0 else True
+                cd_max = game_state.player.get_skill_cooldown(idx) if hasattr(game_state.player, 'get_skill_cooldown') else 0
+                cd_rem = game_state.player.get_skill_cooldown_remaining(idx) if hasattr(game_state.player, 'get_skill_cooldown_remaining') else 0
+                on_cd = cd_rem > 0
+                can_use = mp_ok and unlocked and not on_cd
                 skill_lvl = game_state.player.skill_levels[idx] if hasattr(game_state.player, 'skill_levels') else 1
                 selected = (idx == selected_idx)
 
                 skill_rect = pygame.Rect(x, y, card_w, card_h)
                 card_rects.append((idx, skill_rect))
                 is_hovered = skill_rect.collidepoint(mouse_pos)
-                if is_hovered and not selected:
+                if is_hovered:
                     hovered_skill = idx
 
                 if selected:
@@ -704,7 +905,7 @@ class BattleUIMixin:
                     if not can_use:
                         icon_img = icon.copy()
                         icon_img.set_alpha(110)
-                    self.screen.blit(icon_img, (icon_x, icon_y))
+                    self.blit_contained(icon_img, pygame.Rect(icon_x, icon_y, icon_size, icon_size), smooth=True)
                     pygame.draw.rect(self.screen, type_color if can_use else COLORS['GRAY'],
                                      (icon_x, icon_y, icon_size, icon_size), 1)
                     text_x = icon_x + icon_size + int(6 * scale)
@@ -734,12 +935,16 @@ class BattleUIMixin:
                 # 第2行: 左侧类型小字 + 右侧星级(MP不足时星级同步变灰; 未解锁显示未解锁标记)
                 line2_y = line1_y + small_font.get_height() + int(1 * scale)
                 type_name = self.SKILL_TYPE_NAMES.get(skill_type, skill_type)
-                type_surf = small_font.render(type_name, True, type_color if can_use else COLORS['GRAY'])
+                type_label = type_name if cd_max <= 0 else f"{type_name}·CD{cd_max}"
+                type_surf = small_font.render(type_label, True, type_color if can_use else COLORS['GRAY'])
                 self.screen.blit(type_surf, (text_x, line2_y))
 
                 if not unlocked:
                     star_text = "未解锁"
                     star_color = (200, 110, 110)
+                elif on_cd:
+                    star_text = f"冷却中 {cd_rem}"
+                    star_color = (255, 140, 70)
                 else:
                     star_text = "★" * skill_lvl + "☆" * (5 - skill_lvl)
                     star_color = (COLORS['GOLD'] if skill_lvl > 1 else COLORS['DARK_GRAY']) if can_use else COLORS['DARK_GRAY']
@@ -754,10 +959,11 @@ class BattleUIMixin:
             sp_color = COLORS['GOLD'] if sp > 0 else COLORS['GRAY']
             sp_surf = small_font.render(f"技能点: {sp}", True, sp_color)
             self.screen.blit(sp_surf, sp_surf.get_rect(midleft=(margin_x, footer_mid_y)))
-            foot_hint = small_font.render("[数字键] 使用  [U] 升级  [←→↑↓] 切换  [点击] 选中/使用", True, COLORS['GRAY'])
-            self.screen.blit(foot_hint, foot_hint.get_rect(midright=(self.width - margin_x, footer_mid_y)))
+            if game_state.settings.get('show_tips', True):
+                foot_hint = small_font.render("[数字键/回车/点击] 使用  [U] 升级  [←→↑↓] 切换  [右键/ESC] 返回", True, COLORS['GRAY'])
+                self.screen.blit(foot_hint, foot_hint.get_rect(midright=(self.width - margin_x, footer_mid_y)))
 
-            if hovered_skill >= 0:
+            if hovered_skill >= 0 and game_state.settings.get('show_tips', True):
                 h_skill = game_state.player.skills[hovered_skill]
                 h_cost = game_state.player.get_skill_cost(hovered_skill) if hasattr(game_state.player, 'get_skill_cost') else h_skill.get('cost', 0)
                 h_lvl = game_state.player.skill_levels[hovered_skill] if hasattr(game_state.player, 'skill_levels') else 1
@@ -767,7 +973,12 @@ class BattleUIMixin:
                 h_unlock_level = game_state.player.get_skill_unlock_level(hovered_skill) if hasattr(game_state.player, 'get_skill_unlock_level') else 1
 
                 if h_unlocked:
-                    tip_lines = [f"{h_skill['name']} Lv.{h_lvl}", f"类型: {h_type}  MP: {h_cost}"]
+                    h_cd_max = game_state.player.get_skill_cooldown(hovered_skill) if hasattr(game_state.player, 'get_skill_cooldown') else 0
+                    h_cd_rem = game_state.player.get_skill_cooldown_remaining(hovered_skill) if hasattr(game_state.player, 'get_skill_cooldown_remaining') else 0
+                    cd_part = f"  冷却: {h_cd_max}" if h_cd_max > 0 else ""
+                    if h_cd_rem > 0:
+                        cd_part += f"(剩余{h_cd_rem})"
+                    tip_lines = [f"{h_skill['name']} Lv.{h_lvl}", f"类型: {h_type}  MP: {h_cost}{cd_part}"]
                 else:
                     tip_lines = [f"{h_skill['name']} 未解锁", f"需要等级 {h_unlock_level} 自动解锁"]
                 tip_lines.extend(h_desc_lines)
@@ -794,15 +1005,36 @@ class BattleUIMixin:
                 self.screen.blit(tip_surf, (tip_x, tip_y))
 
         elif game_state.battle_active and game_state.active_menu == 'escape_confirm':
-            font = get_font('LARGE')
-            confirm_text = "确认要逃跑吗？"
-            surf = font.render(confirm_text, True, COLORS['GOLD'])
-            self.screen.blit(surf, (self.width // 2 - int(self.width * 0.12), action_top + int(self.height * 0.01)))
+            mouse_pos = pygame.mouse.get_pos()
+            btn_w = max(int(self.width * 0.10), font.size("[Y] 是")[0] + int(24 * get_ui_scale()))
+            btn_h = max(int(self.height * 0.045), small_font.get_height() + int(10 * get_ui_scale()))
+            btn_y = action_top + max(0, (self.action_height - 5 - btn_h) // 2)
+            gap = int(self.width * 0.02)
+            yes_rect = pygame.Rect(self.width // 2 - gap // 2 - btn_w, btn_y, btn_w, btn_h)
+            no_rect = pygame.Rect(self.width // 2 + gap // 2, btn_y, btn_w, btn_h)
+            game_state.ui_escape_confirm_rects = {'yes': yes_rect, 'no': no_rect}
 
-            confirm_btn = small_font.render("[Y] 是", True, COLORS['RED'])
-            cancel_btn = small_font.render("[N] 否", True, COLORS['GREEN'])
-            self.screen.blit(confirm_btn, (self.width // 2 - int(self.width * 0.08), action_top + int(self.height * 0.05)))
-            self.screen.blit(cancel_btn, (self.width // 2 + int(self.width * 0.02), action_top + int(self.height * 0.05)))
+            confirm_surf = font.render("确认要逃跑吗？", True, COLORS['GOLD'])
+            self.screen.blit(confirm_surf, confirm_surf.get_rect(
+                midright=(yes_rect.left - int(self.width * 0.025), btn_y + btn_h // 2)))
+
+            for key, rect, label, base_color in (
+                    ('yes', yes_rect, "[Y] 是", COLORS['RED']),
+                    ('no', no_rect, "[N] 否", COLORS['GREEN'])):
+                hovered = rect.collidepoint(mouse_pos) or getattr(game_state, 'battle_escape_hover', None) == key
+                if hovered:
+                    pygame.draw.rect(self.screen, (50, 55, 85), rect, border_radius=4)
+                    pygame.draw.rect(self.screen, COLORS['HIGHLIGHT_BORDER'], rect, 2, border_radius=4)
+                else:
+                    pygame.draw.rect(self.screen, (25, 25, 40), rect, border_radius=4)
+                    pygame.draw.rect(self.screen, base_color, rect, 1, border_radius=4)
+                label_surf = font.render(label, True, base_color)
+                self.screen.blit(label_surf, label_surf.get_rect(center=rect.center))
+
+            hint_surf = small_font.render("点击或按 Y / N / ESC", True, COLORS['GRAY'])
+            hint_x = no_rect.right + int(self.width * 0.02)
+            if hint_x + hint_surf.get_width() < self.width - 8:
+                self.screen.blit(hint_surf, hint_surf.get_rect(midleft=(hint_x, btn_y + btn_h // 2)))
 
         elif game_state.battle_active and game_state.active_menu == 'enemy_info':
             enemy = game_state.current_enemy
@@ -828,6 +1060,13 @@ class BattleUIMixin:
                     (f"金币奖励: {enemy.gold_reward}", COLORS['GOLD']),
                 ]
                 if is_boss:
+                    phase_label = enemy.get_boss_phase_label() if hasattr(enemy, 'get_boss_phase_label') else '第一阶段'
+                    info_lines.append((f"当前阶段: {phase_label}", (255, 160, 100)))
+                if hasattr(enemy, 'get_intent_label'):
+                    intent = enemy.get_intent_label()
+                    if intent:
+                        info_lines.append((f"下回合意图: {intent}", (255, 220, 150)))
+                if is_boss:
                     info_lines.append(("", COLORS['WHITE']))
                     info_lines.append(("【BOSS技能】", COLORS['RED']))
                     boss_skills = [
@@ -835,11 +1074,16 @@ class BattleUIMixin:
                         "暗影诅咒: 降低玩家攻击力",
                         "生命汲取: 伤害并恢复自身HP",
                         "护盾壁垒: 获得护盾提升防御(血<50%)",
-                        "狂暴模式: 大幅提升攻击(血<30%)",
+                        "狂暴模式: 大幅提升攻击(血<40%)",
                         "中毒吐息: 使玩家中毒",
+                        "阶段转换: 血量66%/33%时强化技能与攻击",
                     ]
                     for sk in boss_skills:
                         info_lines.append((f"  • {sk}", COLORS['WHITE']))
+                info_lines.append(("", COLORS['WHITE']))
+                info_lines.append(("【元素反应】", COLORS['GOLD']))
+                info_lines.append(("  火+中毒=爆燃  火+冰冻=融化", COLORS['LIGHT_GRAY']))
+                info_lines.append(("  雷+冰冻=超导  暗+负面=暗蚀", COLORS['LIGHT_GRAY']))
             else:
                 info_lines.append(("暂无敌人信息", COLORS['GRAY']))
 
@@ -867,6 +1111,20 @@ class BattleUIMixin:
                     self.screen.blit(line_surf, (panel_x + int(self.width * 0.02), y))
                 y += line_height
 
-            close_surf = small_font.render("[ESC] 关闭", True, COLORS['GRAY'])
-            close_rect = close_surf.get_rect(center=(panel_x + panel_width // 2, panel_y + panel_height - int(self.height * 0.018)))
-            self.screen.blit(close_surf, close_rect)
+            # 可点击的关闭按钮(支持鼠标悬停高亮与点击, 点击面板外也可关闭)
+            close_w = max(int(self.width * 0.09), small_font.size("[ESC] 关闭")[0] + int(20 * get_ui_scale()))
+            close_h = max(int(self.height * 0.04), small_font.get_height() + int(10 * get_ui_scale()))
+            close_rect = pygame.Rect(0, 0, close_w, close_h)
+            close_rect.midbottom = (panel_x + panel_width // 2, panel_y + panel_height - int(self.height * 0.006))
+            game_state.ui_enemy_info_close_rect = close_rect
+            game_state.ui_enemy_info_panel_rect = pygame.Rect(panel_x, panel_y, panel_width, panel_height)
+            close_hovered = close_rect.collidepoint(pygame.mouse.get_pos()) or getattr(
+                game_state, 'battle_enemy_close_hover', False)
+            if close_hovered:
+                pygame.draw.rect(self.screen, (55, 50, 80), close_rect, border_radius=4)
+                pygame.draw.rect(self.screen, COLORS['HIGHLIGHT_BORDER'], close_rect, 2, border_radius=4)
+            else:
+                pygame.draw.rect(self.screen, (30, 30, 50), close_rect, border_radius=4)
+                pygame.draw.rect(self.screen, COLORS['GOLD'], close_rect, 1, border_radius=4)
+            close_surf = small_font.render("[ESC] 关闭", True, COLORS['WHITE'] if close_hovered else COLORS['GRAY'])
+            self.screen.blit(close_surf, close_surf.get_rect(center=close_rect.center))

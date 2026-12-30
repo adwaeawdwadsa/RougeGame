@@ -37,6 +37,16 @@ TALENT_TREES = {
                 'effect_per_level': 6, 'stat': 'armor_pierce',
                 'desc': '攻击无视敌人6%防御(每级)',
             },
+            {
+                'id': 'cooldown_mastery', 'name': '战技精通', 'max_level': 5,
+                'effect_per_level': 4, 'stat': 'cooldown_reduction',
+                'desc': '每级减少4%技能冷却时间',
+            },
+            {
+                'id': 'hunter_instinct', 'name': '猎杀本能', 'max_level': 5,
+                'effect_per_level': 6, 'stat': 'boss_damage',
+                'desc': '每级对精英与BOSS造成的伤害+6%',
+            },
         ],
         'ultimate': {
             'id': 'ult_war_god', 'name': '战神之怒', 'max_level': 1,
@@ -68,8 +78,8 @@ TALENT_TREES = {
             },
             {
                 'id': 'regen', 'name': '生命回复', 'max_level': 5,
-                'effect_per_level': 2, 'stat': 'hp_regen',
-                'desc': '每回合回复2点HP(每级)',
+                'effect_per_level': 1, 'stat': 'hp_regen_pct',
+                'desc': '每回合回复1%最大生命值(每级)',
             },
             {
                 'id': 'thorns', 'name': '荆棘反伤', 'max_level': 5,
@@ -80,6 +90,16 @@ TALENT_TREES = {
                 'id': 'tenacity', 'name': '韧性', 'max_level': 5,
                 'effect_per_level': 10, 'stat': 'status_resist',
                 'desc': '每级10%概率抵抗负面状态(毒/眩晕/诅咒)',
+            },
+            {
+                'id': 'guard_mastery', 'name': '守护专精', 'max_level': 5,
+                'effect_per_level': 4, 'stat': 'guard_bonus',
+                'desc': '防御姿态的守护减伤与反击伤害各+4%(每级)',
+            },
+            {
+                'id': 'last_stand', 'name': '背水一战', 'max_level': 5,
+                'effect_per_level': 3, 'stat': 'low_hp_dr',
+                'desc': '生命低于50%时额外减伤3%(每级)',
             },
         ],
         'ultimate': {
@@ -129,6 +149,11 @@ TALENT_TREES = {
                 'id': 'shadow_mastery', 'name': '暗影精通', 'max_level': 5,
                 'effect_per_level': 5, 'stat': 'shadow_dmg',
                 'desc': '每级增加5点暗影伤害',
+            },
+            {
+                'id': 'elem_penetration', 'name': '元素穿透', 'max_level': 5,
+                'effect_per_level': 6, 'stat': 'elem_penetration',
+                'desc': '每级无视敌人6%元素抗性',
             },
         ],
         'ultimate': {
@@ -181,20 +206,22 @@ TALENT_TREES = {
             {
                 'id': 'swift', 'name': '迅捷之风', 'max_level': 5,
                 'effect_per_level': 2, 'stat': 'speed',
-                'desc': '每级增加2点速度(提升闪避与逃跑率)',
+                'bonus_stats': {'speed': 2, 'dodge_rate': 1},
+                'desc': '每级增加2点速度与1%闪避率(提升身法减伤与逃跑率)',
             },
             {
                 'id': 'mp_regen', 'name': '魔力回复', 'max_level': 5,
-                'effect_per_level': 2, 'stat': 'mp_regen',
-                'desc': '每回合回复2点MP(每级)',
+                'effect_per_level': 1, 'stat': 'mp_regen_pct',
+                'desc': '每回合回复1%最大魔力值(每级)',
             },
         ],
         'ultimate': {
             'id': 'ult_omniscient', 'name': '全能大师', 'max_level': 1,
             'branch': 'utility', 'is_ultimate': True, 'required_branch_points': 8,
             'stat': 'skill_power_mult', 'effect_per_level': 15,
-            'bonus_stats': {'skill_power_mult': 15, 'lifesteal': 8, 'gold_bonus': 20, 'exp_bonus': 20},
-            'desc': '技能效果+15%，吸血+8%，金币与经验获取+20%',
+            'bonus_stats': {'skill_power_mult': 15, 'cooldown_reduction': 10,
+                            'lifesteal': 8, 'gold_bonus': 20, 'exp_bonus': 20},
+            'desc': '技能效果+15%，冷却缩减+10%，吸血+8%，金币与经验获取+20%',
         },
     },
 }

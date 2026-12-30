@@ -19,6 +19,26 @@ def _render_outline_text(font, text, color, outline_color=(0, 0, 0)):
     return outline_surf
 
 
+def _truncate_text(font, text, max_width):
+    """按像素宽度截断文字并追加省略号，避免长文本溢出容器"""
+    if not text or max_width <= 0:
+        return ''
+    if font.size(text)[0] <= max_width:
+        return text
+    ellipsis = '…'
+    out = ''
+    for ch in text:
+        if font.size(out + ch + ellipsis)[0] > max_width:
+            break
+        out += ch
+    return (out + ellipsis) if out else ellipsis
+
+
+def _blend_color(color, other, ratio):
+    """按比例混合两种颜色，用于悬停/底色等语义化派生色"""
+    return tuple(int(color[i] * (1 - ratio) + other[i] * ratio) for i in range(3))
+
+
 def format_consumable_effect_lines(effect):
     """把消耗品的 effect 字典转成 (文本, 颜色) 行, 供背包详情面板展示。
 
@@ -52,7 +72,7 @@ def format_consumable_effect_lines(effect):
 from items import (
     EQUIP_STAT_DISPLAY_NAMES, PCT_STAT_KEYS,
     format_class_requirement, get_required_classes, can_equip_by_class,
-    get_item_display_description,
+    get_item_display_description, resolve_equipment_slot,
 )
 
 
@@ -79,6 +99,10 @@ def iter_equip_stat_rows(item):
             key = a['stat']
             is_pct = (atype == 'stat_pct') or (key in PCT_STAT_KEYS)
             rows.append((key, val, is_pct, True))
+    # 神品装备被动提供的属性加成
+    for key, val in ((item.get('divine_passive') or {}).get('stats') or {}).items():
+        if isinstance(val, (int, float)):
+            rows.append((key, val, key in PCT_STAT_KEYS, True))
     return rows
 
 
@@ -223,7 +247,7 @@ class InventoryUIMixin:
                     pygame.draw.rect(self.screen, rarity_data['color'], slot_rect, 3)
                 icon_image = resource_manager.get_item_image(item.get('icon'), icon_size, icon_size) if item.get('icon_type') == 'image' else None
                 if icon_image:
-                    self.screen.blit(icon_image, (slot_x + (slot_size - icon_size) // 2, slot_y + (slot_size - icon_size) // 2))
+                    self.screen.blit(icon_image, icon_image.get_rect(center=slot_rect.center))
                 price_surf = small_font.render(str(item.get('buy_price', 0)), True, COLORS['GOLD'])
                 self.screen.blit(price_surf, (slot_x + 3, slot_y + slot_size - price_surf.get_height() - 4))
         detail_x = grid_left + cols * slot_size + int(self.width * 0.04)
@@ -252,7 +276,7 @@ class InventoryUIMixin:
                 f"价格: {item.get('buy_price', 0)}",
             ]
             if item.get('type') == 'equipment':
-                slot_name = item.get('slot', '')
+                slot_name = resolve_equipment_slot(item) or ''
                 if item.get('is_legendary_tome'):
                     slot_display = '传说法典'
                 elif item.get('is_tome'):
@@ -263,6 +287,10 @@ class InventoryUIMixin:
                 class_req_text = format_class_requirement(item)
                 if class_req_text:
                     lines.append(f"职业限制: {class_req_text}")
+                from items import get_dismantle_essence
+                dismantle_essence = get_dismantle_essence(item)
+                if dismantle_essence > 0:
+                    lines.append(f"分解可得: 神铸精粹 x{dismantle_essence}")
 
             weapon_sub = item.get('weapon_subtype_name')
             if weapon_sub:
@@ -382,10 +410,16 @@ class InventoryUIMixin:
                 trend = entry.get('price_trend', 'stable')
                 trend_s = small_font.render(get_price_trend_text(trend), True,
                     (100,255,100) if trend == 'down' else (255,100,100) if trend == 'up' else COLORS['GRAY'])
-                self.screen.blit(trend_s, (int(self.width * 0.55), y + int(4 * scale)))
+                self.screen.blit(trend_s, (int(self.width * 0.53), y + int(4 * scale)))
+
+                # 限时: 剩余战斗次数, 到期自动下架
+                remain = int(entry.get('time_limit', 0) or 0)
+                remain_color = COLORS['ERROR_RED'] if remain <= 1 else COLORS['LIGHT_GRAY']
+                remain_s = small_font.render(f"剩余{remain}战", True, remain_color)
+                self.screen.blit(remain_s, (int(self.width * 0.63), y + int(4 * scale)))
 
                 price_s = font.render(f"{entry['auction_price']} G", True, COLORS['GOLD'])
-                self.screen.blit(price_s, (int(self.width * 0.75), y + int(4 * scale)))
+                self.screen.blit(price_s, (int(self.width * 0.76), y + int(4 * scale)))
 
                 affixes = item.get('affixes', [])
                 if affixes:
@@ -401,6 +435,12 @@ class InventoryUIMixin:
             pygame.draw.rect(self.screen, (255, 180, 50), buy_rect, 2)
             buy_surf = font.render("竞拍", True, COLORS['WHITE'])
             self.screen.blit(buy_surf, buy_surf.get_rect(center=buy_rect.center))
+            sel_idx = game_state.selected_auction_index
+            if 0 <= sel_idx < len(items):
+                sellback = int(items[sel_idx].get('sellback_price', 0) or 0)
+                if sellback > 0:
+                    sb_surf = small_font.render(f"回收价: {sellback} G", True, COLORS['LIGHT_GRAY'])
+                    self.screen.blit(sb_surf, sb_surf.get_rect(midleft=(buy_rect.right + 12, buy_rect.centery)))
 
         hint = small_font.render("[上下/鼠标] 选择  [Enter/点击竞拍] 购买  [Tab] 切换  [ESC] 返回", True, COLORS['WHITE'])
         self.screen.blit(hint, hint.get_rect(center=(self.width // 2, self.height - int(self.height * 0.05))))
@@ -573,12 +613,16 @@ class InventoryUIMixin:
         if dialog_slot and not game_state.player.equipped_items.get(dialog_slot):
             game_state.equip_confirm_dialog = None
         dialog_open = bool(getattr(game_state, 'equip_confirm_dialog', None))
-        dialog_width = int(400 * k)
         dialog_gap = int(20 * k)
+        # 详情面板适当加宽，并保证与装备面板一起完整落在窗口内
+        dialog_width = int(460 * k)
+        max_dialog_w = max(int(280 * k), self.width - panel_width - dialog_gap - int(40 * k))
+        dialog_width = min(dialog_width, max_dialog_w)
         if dialog_open:
             group_w = panel_width + dialog_gap + dialog_width
-            panel_x = max(int(20 * k), (self.width - group_w) // 2)
+            panel_x = max(int(16 * k), (self.width - group_w) // 2)
         else:
+            group_w = panel_width
             panel_x = self.width // 2 - panel_width // 2
         panel_y = self.height // 2 - panel_height // 2
 
@@ -628,35 +672,41 @@ class InventoryUIMixin:
                 draw_height = min(border_height, right_border_y + left_border_height - y)
                 self.screen.blit(pygame.transform.scale(border_image, (border_tile_size, draw_height)), (right_border_x, y))
 
-        slot_size = int(60 * k)
+        slot_size = int(min(58 * k, panel_width * 0.22))
         icon_size = int(slot_size * 0.8)
 
-        player_image_size = int(240 * k)
-        player_x = panel_x + panel_width // 2 - player_image_size // 2 + int(20 * k)
-        player_y = panel_y + int(90 * k)
+        left_col_x = panel_x + int(18 * k)
+        slot_gap = int(18 * k)
+        slot_start_y = panel_y + int(16 * k)
+
+        # 角色立绘放在左侧槽位列与面板右边框之间, 避免遮挡槽位与标签
+        player_area_left = left_col_x + slot_size + int(10 * k)
+        player_area_right = panel_x + panel_width - int(10 * k)
+        player_area_w = max(int(80 * k), player_area_right - player_area_left)
+        player_image_size = int(min(210 * k, player_area_w))
+        player_x = player_area_left + (player_area_w - player_image_size) // 2
+        player_y = panel_y + int(96 * k)
 
         char_image = get_char_image(game_state.player)
         if char_image:
-            player_scaled = pygame.transform.scale(char_image, (player_image_size, player_image_size))
-            self.screen.blit(player_scaled, (player_x, player_y))
-
-        left_col_x = panel_x + int(15 * k)
-        slot_gap = int(25 * k)
-        slot_start_y = panel_y + int(15 * k)
+            char_box = pygame.Rect(player_area_left, panel_y + int(76 * k),
+                                   player_area_w, int(panel_height * 0.56))
+            self.blit_contained(char_image, char_box, smooth=True)
 
         equipment_slots = [
-            {'slot': 'helmet', 'name': '头盔', 'x': left_col_x - int(10 * k), 'y': slot_start_y},
-            {'slot': 'armor', 'name': '护甲', 'x': left_col_x - int(10 * k), 'y': slot_start_y + slot_size + slot_gap},
-            {'slot': 'legs', 'name': '护腿', 'x': left_col_x - int(10 * k), 'y': slot_start_y + (slot_size + slot_gap) * 2},
-            {'slot': 'boots', 'name': '鞋子', 'x': left_col_x - int(10 * k), 'y': slot_start_y + (slot_size + slot_gap) * 3},
+            {'slot': 'helmet', 'name': '头盔', 'x': left_col_x, 'y': slot_start_y},
+            {'slot': 'armor', 'name': '护甲', 'x': left_col_x, 'y': slot_start_y + slot_size + slot_gap},
+            {'slot': 'legs', 'name': '护腿', 'x': left_col_x, 'y': slot_start_y + (slot_size + slot_gap) * 2},
+            {'slot': 'boots', 'name': '鞋子', 'x': left_col_x, 'y': slot_start_y + (slot_size + slot_gap) * 3},
         ]
 
-        bottom_row_y = panel_y + panel_height - slot_size - int(25 * k)
+        bottom_row_y = panel_y + panel_height - slot_size - int(28 * k)
 
+        # 底部三个槽位左右对称分布
         equipment_slots.extend([
-            {'slot': 'weapon', 'name': '武器', 'x': panel_x + int(80 * k), 'y': bottom_row_y},
-            {'slot': 'necklace', 'name': '项链', 'x': panel_x + panel_width // 2 - slot_size // 2 + int(25 * k), 'y': bottom_row_y},
-            {'slot': 'ring', 'name': '戒指', 'x': panel_x + panel_width - slot_size - int(30 * k), 'y': bottom_row_y},
+            {'slot': 'weapon', 'name': '武器', 'x': panel_x + int(56 * k), 'y': bottom_row_y},
+            {'slot': 'necklace', 'name': '项链', 'x': panel_x + panel_width // 2 - slot_size // 2, 'y': bottom_row_y},
+            {'slot': 'ring', 'name': '戒指', 'x': panel_x + panel_width - int(56 * k) - slot_size, 'y': bottom_row_y},
         ])
 
         for equip in equipment_slots:
@@ -676,9 +726,7 @@ class InventoryUIMixin:
                 if item.get('icon_type') == 'image':
                     icon_image = resource_manager.get_item_image(item.get('icon'), icon_size, icon_size)
                     if icon_image:
-                        icon_x = slot_x + (slot_size - icon_size) // 2
-                        icon_y = slot_y + (slot_size - icon_size) // 2
-                        self.screen.blit(icon_image, (icon_x, icon_y))
+                        self.screen.blit(icon_image, icon_image.get_rect(center=slot_rect.center))
                 else:
                     icon_font = get_font('MEDIUM')
                     icon_surf = icon_font.render(item.get('icon', '?'), True, COLORS['WHITE'])
@@ -700,309 +748,359 @@ class InventoryUIMixin:
         # ===== 套装加成总览(面板右侧) =====
         self._draw_set_bonus_overview(game_state, panel_x, panel_y, panel_width, panel_height)
 
+        # ===== 顶部配装工具栏(预设保存/读取 + 一键最优) =====
+        tool_font = get_font('SMALL')
+        tool_btn_h = max(int(28 * k), tool_font.get_height() + int(10 * k))
+        tool_pad_x = int(10 * k)
+        tool_gap = int(6 * k)
+        tool_defs = [
+            ("存预设1", 'equip_preset_save_0', (38, 68, 52), (96, 178, 126)),
+            ("读预设1", 'equip_preset_load_0', (40, 56, 92), (112, 148, 224)),
+            ("存预设2", 'equip_preset_save_1', (38, 68, 52), (96, 178, 126)),
+            ("读预设2", 'equip_preset_load_1', (40, 56, 92), (112, 148, 224)),
+            ("一键最优装备", 'equip_auto_best', (86, 64, 28), (222, 174, 92)),
+        ]
+        tool_btn_ws = [tool_font.size(label)[0] + int(22 * k) for label, _, _, _ in tool_defs]
+        total_tool_w = sum(tool_btn_ws) + tool_gap * (len(tool_defs) - 1) + tool_pad_x * 2
+        max_tool_w = self.width - int(24 * k)
+        if total_tool_w > max_tool_w:
+            overflow = total_tool_w - max_tool_w
+            shrink = overflow // len(tool_btn_ws) + 1
+            tool_btn_ws = [max(int(44 * k), w - shrink) for w in tool_btn_ws]
+            total_tool_w = sum(tool_btn_ws) + tool_gap * (len(tool_defs) - 1) + tool_pad_x * 2
+        tool_h = tool_btn_h + int(12 * k)
+        content_center_x = panel_x + group_w // 2
+        tool_x = max(int(12 * k), min(self.width - total_tool_w - int(12 * k),
+                                     content_center_x - total_tool_w // 2))
+        tool_y = max(int(8 * k), panel_y - tool_h - int(10 * k))
+        tool_bg = pygame.Surface((total_tool_w, tool_h), pygame.SRCALPHA)
+        pygame.draw.rect(tool_bg, (18, 20, 32, 232), tool_bg.get_rect(), border_radius=10)
+        self.screen.blit(tool_bg, (tool_x, tool_y))
+        pygame.draw.rect(self.screen, (72, 78, 108),
+                         (tool_x, tool_y, total_tool_w, tool_h), 1, border_radius=10)
+        mouse_pos = pygame.mouse.get_pos()
+        tool_cx = tool_x + tool_pad_x
+        tool_btn_y = tool_y + (tool_h - tool_btn_h) // 2
+        for (label, action_name, bg_color, border_color), bw in zip(tool_defs, tool_btn_ws):
+            btn_rect = pygame.Rect(tool_cx, tool_btn_y, bw, tool_btn_h)
+            hovered = btn_rect.collidepoint(mouse_pos)
+            fill = _blend_color(bg_color, (255, 255, 255), 0.10) if hovered else bg_color
+            pygame.draw.rect(self.screen, fill, btn_rect, border_radius=6)
+            pygame.draw.rect(self.screen, border_color, btn_rect, 2 if hovered else 1, border_radius=6)
+            btn_label = _truncate_text(tool_font, label, bw - int(8 * k))
+            btn_surf = tool_font.render(btn_label, True, COLORS['WHITE'])
+            self.screen.blit(btn_surf, btn_surf.get_rect(center=btn_rect.center))
+            self.buttons.append({'action': action_name, 'rect': btn_rect})
+            tool_cx += bw + tool_gap
+
+        # ===== 操作提示(面板下方, 居中胶囊样式) =====
+        equip_notice = getattr(game_state, 'equip_notice_text', '')
+        if equip_notice:
+            notice_color = getattr(game_state, 'equip_notice_color', COLORS['LIGHT_GRAY'])
+            notice_font = get_font('SMALL')
+            notice_max_w = max(int(120 * k), panel_width - int(20 * k))
+            notice_lines = wrap_text(equip_notice, notice_font, notice_max_w)[-2:]
+            notice_line_h = notice_font.get_height() + int(2 * k)
+            notice_h = len(notice_lines) * notice_line_h + int(8 * k)
+            notice_y = panel_y + panel_height + int(10 * k)
+            if notice_y + notice_h > self.height - int(6 * k):
+                notice_y = max(int(6 * k), self.height - notice_h - int(6 * k))
+            rendered_notice = [notice_font.render(line, True, notice_color) for line in notice_lines]
+            box_w = max(s.get_width() for s in rendered_notice) + int(20 * k)
+            box_x = panel_x + panel_width // 2 - box_w // 2
+            box_x = max(int(8 * k), min(self.width - box_w - int(8 * k), box_x))
+            notice_bg = pygame.Surface((box_w, notice_h), pygame.SRCALPHA)
+            pygame.draw.rect(notice_bg, (18, 20, 32, 220), notice_bg.get_rect(), border_radius=8)
+            self.screen.blit(notice_bg, (box_x, notice_y))
+            pygame.draw.rect(self.screen, (72, 78, 108),
+                             (box_x, notice_y, box_w, notice_h), 1, border_radius=8)
+            for i, line_surf in enumerate(rendered_notice):
+                self.screen.blit(line_surf, (box_x + (box_w - line_surf.get_width()) // 2,
+                                             notice_y + int(4 * k) + i * notice_line_h))
+
         if game_state.equip_confirm_dialog:
-            dialog_bg = self.equip_dialog_bg
-            dialog_btn_img = self.equip_dialog_btn
-
-            dialog_height = panel_height
-
-            item = game_state.player.equipped_items.get(game_state.equip_confirm_dialog)
-
+            from items import ITEM_RARITY, ELEMENT_DISPLAY_NAMES
             from items import SLOT_DISPLAY_NAMES as slot_name_map
-            slot_display_name = slot_name_map.get(game_state.equip_confirm_dialog, game_state.equip_confirm_dialog)
+            from affixes import get_item_reforge_cost
+            from set_effects import EQUIPMENT_SETS, get_active_set_bonuses, describe_set_bonus
+
+            dialog_slot = game_state.equip_confirm_dialog
+            item = game_state.player.equipped_items.get(dialog_slot)
+            # 详情内容较多时允许卡片比装备面板略高(上限不超出窗口), 避免词条/套装被截断
+            dialog_height = min(
+                self.height - panel_y - int(10 * k),
+                max(panel_height, int(panel_height * 1.35)),
+            )
+            dialog_x = panel_x + panel_width + dialog_gap
+            dialog_y = panel_y
+            if dialog_x + dialog_width > self.width - int(10 * k):
+                dialog_x = max(int(10 * k), self.width - dialog_width - int(10 * k))
+            if dialog_y + dialog_height > self.height - int(10 * k):
+                dialog_y = max(int(10 * k), self.height - dialog_height - int(10 * k))
+
+            slot_display_name = slot_name_map.get(dialog_slot, dialog_slot)
             if item and item.get('is_legendary_tome'):
                 slot_display_name = '传说法典'
             elif item and item.get('is_tome'):
                 slot_display_name = '法典'
 
-            dialog_font = get_font('MEDIUM')
-            small_font = get_font('SMALL')
-
-            est_inner_pad = int(dialog_width * 0.18)
-            text_max_w = dialog_width - est_inner_pad * 2
-
-            equip_name = ''
-            equip_rarity_name = ''
-            equip_rarity_color = COLORS['WHITE']
-
-            content_lines = []
+            body_font = get_font('SMALL')
+            name_font = get_font('LARGE')
+            equip_name = '未知装备'
+            rarity_name = ''
+            accent_color = COLORS['GOLD']
+            reforge_cost = 0
             if item:
-                from items import ITEM_RARITY
                 rarity_key = item.get('rarity', 'common')
                 rarity_info = ITEM_RARITY.get(rarity_key, ITEM_RARITY['common'])
-                equip_rarity_color = rarity_info['color']
+                accent_color = rarity_info['color']
                 equip_name = item.get('name', '未知装备')
-                equip_rarity_name = rarity_info['name']
+                rarity_name = rarity_info['name']
+                reforge_cost = get_item_reforge_cost(item, getattr(game_state, 'dungeon_floor', 1))
 
-                stats = item.get('stats', {})
-                for stat_key in stats:
+            # 卡片: 深色半透明面板 + 稀有度描边
+            card = pygame.Surface((dialog_width, dialog_height), pygame.SRCALPHA)
+            pygame.draw.rect(card, (22, 24, 36, 248), card.get_rect(), border_radius=12)
+            self.screen.blit(card, (dialog_x, dialog_y))
+            pygame.draw.rect(self.screen, accent_color,
+                             (dialog_x, dialog_y, dialog_width, dialog_height), 2, border_radius=12)
+
+            pad_x = int(18 * k)
+            text_left = dialog_x + pad_x
+            inner_w = dialog_width - pad_x * 2
+            center_x = dialog_x + dialog_width // 2
+
+            # ===== 头部: 槽位标签 / 稀有度徽章 / 装备名称 =====
+            badge_font = get_font('SMALL')
+            badge_h = badge_font.get_height() + int(6 * k)
+            header_top = dialog_y + int(14 * k)
+
+            slot_text = badge_font.render(slot_display_name, True, COLORS['LIGHT_GRAY'])
+            slot_badge_w = slot_text.get_width() + int(16 * k)
+            slot_badge_rect = pygame.Rect(text_left, header_top, slot_badge_w, badge_h)
+            pygame.draw.rect(self.screen, (40, 44, 64), slot_badge_rect, border_radius=6)
+            pygame.draw.rect(self.screen, (84, 90, 122), slot_badge_rect, 1, border_radius=6)
+            self.screen.blit(slot_text, slot_text.get_rect(center=slot_badge_rect.center))
+
+            if rarity_name:
+                rarity_text = badge_font.render(rarity_name, True, accent_color)
+                rarity_badge_w = rarity_text.get_width() + int(16 * k)
+                rarity_rect = pygame.Rect(text_left + inner_w - rarity_badge_w, header_top,
+                                          rarity_badge_w, badge_h)
+                rarity_fill = _blend_color(accent_color, (16, 18, 28), 0.78)
+                pygame.draw.rect(self.screen, rarity_fill, rarity_rect, border_radius=6)
+                pygame.draw.rect(self.screen, accent_color, rarity_rect, 1, border_radius=6)
+                self.screen.blit(rarity_text, rarity_text.get_rect(center=rarity_rect.center))
+
+            # 名称过长时逐级缩小/截断, 避免溢出卡片
+            for candidate_font in (get_font('LARGE'), get_font('MEDIUM'), body_font):
+                if candidate_font.size(equip_name)[0] <= inner_w:
+                    name_font = candidate_font
+                    break
+            else:
+                name_font = body_font
+            name_text = _truncate_text(name_font, equip_name, inner_w)
+            name_y = header_top + badge_h + int(6 * k)
+            self.screen.blit(name_font.render(name_text, True, accent_color), (text_left, name_y))
+            header_bottom = name_y + name_font.get_height() + int(10 * k)
+            pygame.draw.line(self.screen, (66, 70, 96),
+                             (text_left, header_bottom), (text_left + inner_w, header_bottom), 1)
+
+            # ===== 内容区: 分区 + 双列自适应排版 =====
+            sections = []
+            if item:
+                stat_lines = []
+                for stat_key, stat_val in (item.get('stats') or {}).items():
                     stat_name = EQUIP_STAT_DISPLAY_NAMES.get(stat_key, stat_key)
                     suffix = '%' if stat_key in PCT_STAT_KEYS else ''
-                    content_lines.append((f"{stat_name}: +{stats[stat_key]}{suffix}", COLORS['BLUE'], False, False))
+                    stat_lines.append(('row', stat_name, f"+{stat_val}{suffix}", COLORS['BLUE']))
+                if stat_lines:
+                    sections.append({'title': '基础属性', 'color': COLORS['GOLD'], 'lines': stat_lines})
 
-                # 职业限制提示
+                elem_lines = []
+                for elem_key, elem_val in (item.get('element_dmg') or {}).items():
+                    elem_name = ELEMENT_DISPLAY_NAMES.get(elem_key, elem_key)
+                    elem_lines.append(('row', f"{elem_name}伤害", f"+{elem_val}", (255, 180, 60)))
+                if elem_lines:
+                    sections.append({'title': '元素伤害', 'color': (255, 180, 60), 'lines': elem_lines})
+
                 class_req_text = format_class_requirement(item)
                 if class_req_text:
-                    content_lines.append((f"职业限制: {class_req_text}", COLORS['GOLD'], False, False))
+                    sections.append({'title': '职业限制', 'color': COLORS['GOLD'],
+                                     'lines': [('text', class_req_text, COLORS['GOLD'], 0)]})
 
-                # 装备自带元素伤害(商店附魔等实例数据)
-                from items import ELEMENT_DISPLAY_NAMES as elem_names_dlg
-                for elem_key, elem_val in (item.get('element_dmg') or {}).items():
-                    content_lines.append((f"{elem_names_dlg.get(elem_key, elem_key)}伤害: +{elem_val}", (255, 180, 50), False, False))
-
-                # 添加装备对比预览
-                current_slot = game_state.equip_confirm_dialog
-                equipped_item = game_state.player.equipped_items.get(current_slot)
-                if equipped_item and equipped_item != item:
-                    comparison = get_stat_comparison(item, equipped_item)
-                    if comparison:
-                        content_lines.append(("", COLORS['WHITE'], False, False))  # 空行分隔
-                        content_lines.append(("━━ 装备对比 ━━", COLORS['GOLD'], True, False))
-                        for comp in comparison:
-                            diff_prefix = "+" if comp['diff'] > 0 else ""
-                            diff_text = f"{comp['name']}: {diff_prefix}{comp['diff']}"
-                            if comp['diff'] > 0:
-                                diff_color = COLORS['GREEN']
-                            elif comp['diff'] < 0:
-                                diff_color = COLORS['RED']
-                            else:
-                                diff_color = COLORS['GRAY']
-                            content_lines.append((diff_text, diff_color, False, False))
-                elif not equipped_item:
-                    # 当前槽位为空
-                    content_lines.append(("", COLORS['WHITE'], False, False))
-                    content_lines.append(("(空槽位，将装备此物品)", COLORS['GRAY'], False, False))
-
-                affixes = item.get('affixes', [])
+                affixes = item.get('affixes') or []
                 if affixes:
-                    content_lines.append(("◆ 词条:", COLORS['GOLD'], False, False))
+                    affix_lines = []
+                    elem_map = {'fire': '火', 'ice': '冰', 'lightning': '雷', 'poison': '毒', 'shadow': '影'}
                     for affix in affixes:
                         affix_name = affix.get('name', '')
                         affix_val = affix.get('value', 0)
                         affix_type = affix.get('type', 'stat')
                         if affix_type == 'stat_pct':
-                            affix_text = f"  {affix_name} +{affix_val}%"
+                            affix_text = f"{affix_name} +{affix_val}%"
                         elif affix_type == 'element':
-                            elem_map = {'fire': '火', 'ice': '冰', 'lightning': '雷', 'poison': '毒', 'shadow': '影'}
-                            affix_text = f"  {affix_name} {elem_map.get(affix.get('element',''),'')}+{affix_val}"
+                            affix_text = f"{affix_name} {elem_map.get(affix.get('element', ''), '')}+{affix_val}"
                         else:
-                            affix_text = f"  {affix_name} +{affix_val}"
-                        content_lines.append((affix_text, COLORS['YELLOW'], False, True))
+                            affix_text = f"{affix_name} +{affix_val}"
+                        affix_lines.append(('text', affix_text, COLORS['YELLOW'], 1))
+                    sections.append({'title': '词条', 'color': COLORS['GOLD'], 'lines': affix_lines})
 
                 set_id = item.get('set_id')
                 if set_id:
-                    from set_effects import EQUIPMENT_SETS, get_active_set_bonuses, describe_set_bonus
                     set_def = EQUIPMENT_SETS.get(set_id)
                     if set_def:
                         set_color = set_def.get('color', COLORS['GOLD'])
-                        content_lines.append((f"【{set_def['name']}套装】", set_color, False, False))
-
                         active_sets = get_active_set_bonuses(game_state.player)
                         active_info = active_sets.get(set_id)
                         current_count = active_info['count'] if active_info else 0
                         total_slots = len(set_def['slots'])
-                        count_text = f"已装备: {current_count}/{total_slots}件"
-                        count_color = COLORS['GREEN'] if current_count >= 2 else COLORS['GRAY']
-                        content_lines.append((count_text, count_color, False, False))
-
+                        set_lines = [('text', f"已装备 {current_count}/{total_slots} 件",
+                                      COLORS['GREEN'] if current_count >= 2 else COLORS['GRAY'], 0)]
                         for threshold, bonus in sorted(set_def['bonuses'].items()):
                             is_active = current_count >= threshold
-                            # 描述由数值自动生成,避免调数值后遗漏文案
                             desc = describe_set_bonus(bonus)
-                            prefix = "✓ " if is_active else "  "
-                            b_color = COLORS['GREEN'] if is_active else COLORS['GRAY']
-                            raw = f"{prefix}{threshold}件: {desc}"
-                            content_lines.append((raw, b_color, False, True))
+                            prefix = "✓ " if is_active else "· "
+                            set_lines.append(('text', f"{prefix}{threshold}件: {desc}",
+                                              COLORS['GREEN'] if is_active else COLORS['GRAY'], 1))
+                        sections.append({'title': f"{set_def['name']}套装",
+                                         'color': set_color, 'lines': set_lines})
 
-            line_height_title = int(26 * k)
-            line_height_normal = int(20 * k)
-            line_height_wrapped = int(18 * k)
-            gap_title = int(4 * k)
-            gap_section = int(6 * k)
+                if reforge_cost > 0:
+                    sections.append({'title': '词条重铸', 'color': (255, 200, 120),
+                                     'lines': [('text', f"消耗 {reforge_cost} 金币，随机重置全部词条",
+                                                 (255, 200, 120), 0)]})
+            if not sections:
+                sections.append({'title': '装备信息', 'color': COLORS['GRAY'],
+                                 'lines': [('text', '暂无属性信息', COLORS['GRAY'], 0)]})
 
-            name_part_h = int(68 * k)
+            # 底部按钮区高度固定, 内容区在其上方, 互不重叠
+            btn_h = int(34 * k)
+            footer_pad = int(14 * k)
+            btn_y = dialog_y + dialog_height - footer_pad - btn_h
+            footer_line_y = btn_y - int(10 * k)
+            body_top = header_bottom + int(10 * k)
+            body_bottom = footer_line_y - int(8 * k)
 
-            measured_lines = []
-            total_content_h = 0
+            sec_title_h = body_font.get_height() + int(4 * k)
+            sec_gap = int(8 * k)
+            row_h = body_font.get_height() + int(3 * k)
+            line_h = body_font.get_height() + int(2 * k)
+            col_gap = int(16 * k)
+            col_w = max(int(60 * k), (inner_w - col_gap) // 2)
 
-            for text, color, is_title, can_wrap in content_lines:
-                font_d = dialog_font if is_title else small_font
-                if can_wrap:
-                    wrapped = wrap_text(text, font_d, text_max_w)
-                    for i, wline in enumerate(wrapped):
-                        h = line_height_wrapped if i > 0 else line_height_normal
-                        measured_lines.append((wline, color, is_title, h))
-                    total_content_h += len(wrapped) * line_height_wrapped
-                else:
-                    h = line_height_title if is_title else line_height_normal
-                    measured_lines.append((text, color, is_title, h))
-                    total_content_h += h
-                if is_title:
-                    total_content_h += gap_title
-
-            header_h = int(120 * k)
-            btn_h = int(80 * k)
-            bottom_pad = int(20 * k)
-
-            has_bg_image = dialog_bg is not None
-
-            dialog_x = panel_x + panel_width + dialog_gap
-            dialog_y = panel_y
-
-            if dialog_x + dialog_width > self.width - 20:
-                dialog_x = max(10, self.width - dialog_width - 20)
-            if dialog_y + dialog_height > self.height - 20:
-                dialog_y = max(10, self.height - dialog_height - 20)
-
-            available_content_h = dialog_height - header_h - btn_h - bottom_pad
-            if total_content_h > available_content_h:
-                pass
-
-            if dialog_bg:
-                dialog_bg_scaled = pygame.transform.scale(dialog_bg, (dialog_width, dialog_height))
-                self.screen.blit(dialog_bg_scaled, (dialog_x, dialog_y))
-            else:
-                pygame.draw.rect(self.screen, COLORS['PANEL_LIGHT'], (dialog_x, dialog_y, dialog_width, dialog_height))
-                pygame.draw.rect(self.screen, COLORS['DARK_GRAY'], (dialog_x, dialog_y, dialog_width, dialog_height), 2)
-
-            if has_bg_image:
-                inner_pad = int(dialog_width * 0.18)
-                header_h = int(dialog_height * 0.15)
-                btn_area_h = int(dialog_height * 0.20)
-                name_part_top = dialog_y + header_h + int(4 * k)
-                name_part_bottom = name_part_top + name_part_h
-                content_area_top = name_part_bottom + int(4 * k)
-                content_area_bottom = dialog_y + dialog_height - btn_area_h - int(10 * k)
-                btn_area_top = content_area_bottom + int(10 * k)
-            else:
-                inner_pad = int(30 * k)
-                header_h = int(90 * k)
-                btn_area_h = int(60 * k)
-                name_part_top = dialog_y + header_h
-                name_part_bottom = name_part_top + name_part_h
-                content_area_top = name_part_bottom
-                content_area_bottom = dialog_y + dialog_height - btn_area_h - int(10 * k)
-                btn_area_top = dialog_y + dialog_height - btn_area_h
-
-            text_max_w = dialog_width - inner_pad * 2
-            text_left = dialog_x + inner_pad
-            center_x = dialog_x + dialog_width // 2
-
-            if not has_bg_image:
-                title_surf = _render_outline_text(dialog_font, "装备详情", COLORS['GOLD'])
-                title_rect = title_surf.get_rect(center=(center_x, dialog_y + int(40 * k)))
-                self.screen.blit(title_surf, title_rect)
-
-            slot_title_surf = _render_outline_text(small_font, f"[{slot_display_name}]", COLORS['GOLD'] if has_bg_image else COLORS['WHITE'])
-            slot_title_rect = slot_title_surf.get_rect(center=(center_x, dialog_y + header_h + int(8 * k)))
-            self.screen.blit(slot_title_surf, slot_title_rect)
-
-            if equip_name:
-                name_font_l = get_font('LARGE')
-                name_surf = _render_outline_text(name_font_l, equip_name, equip_rarity_color)
-                name_rect = name_surf.get_rect(center=(center_x, name_part_top + int(24 * k)))
-                self.screen.blit(name_surf, name_rect)
-
-                rarity_surf = _render_outline_text(small_font, f"[{equip_rarity_name}]", equip_rarity_color)
-                rarity_rect = rarity_surf.get_rect(center=(center_x, name_part_top + int(52 * k)))
-                self.screen.blit(rarity_surf, rarity_rect)
-
-            col_gap = int(dialog_width * 0.035)
-            col_width = (text_max_w - col_gap) // 2
-            right_col_x = text_left + col_width + col_gap
-
-            col1_entries = []
-            col2_entries = []
-            c1_y = content_area_top
-            c2_y = content_area_top
-            overflow_to_right = False
-
-            for text, color, is_title, line_h in measured_lines:
-                if is_title:
-                    col1_entries.append((text, color, is_title, line_h))
-                    col2_entries.append((None, None, False, 0))
-                    c1_y += line_h + gap_title
-                    c2_y = c1_y
-                elif not overflow_to_right and c1_y + line_h <= content_area_bottom:
-                    col1_entries.append((text, color, is_title, line_h))
-                    col2_entries.append((None, None, False, 0))
-                    c1_y += line_h
-                else:
-                    overflow_to_right = True
-                    if c2_y + line_h <= content_area_bottom:
-                        col1_entries.append((None, None, False, 0))
-                        col2_entries.append((text, color, is_title, line_h))
-                        c2_y += line_h
+            def measure_section(sec):
+                height = sec_title_h
+                for line in sec['lines']:
+                    if line[0] == 'row':
+                        height += row_h
                     else:
+                        _, text, _, indent = line
+                        avail_w = max(int(30 * k), col_w - indent * int(10 * k))
+                        height += len(wrap_text(text, body_font, avail_w)) * line_h
+                return height + sec_gap
+
+            sec_heights = [measure_section(s) for s in sections]
+            if len(sections) <= 1:
+                left_secs, right_secs = sections, []
+            else:
+                best_split, best_max = 1, None
+                for split in range(1, len(sections)):
+                    max_h = max(sum(sec_heights[:split]), sum(sec_heights[split:]))
+                    if best_max is None or max_h < best_max:
+                        best_max, best_split = max_h, split
+                left_secs, right_secs = sections[:best_split], sections[best_split:]
+
+            def draw_sections(secs, x, width):
+                y = body_top
+                clipped = False
+                for sec in secs:
+                    if y + sec_title_h > body_bottom:
+                        clipped = True
                         break
+                    bar_w = max(2, int(3 * k))
+                    bar_h = max(8, body_font.get_height() - int(4 * k))
+                    pygame.draw.rect(self.screen, sec['color'],
+                                     (x, y + int(2 * k), bar_w, bar_h), border_radius=2)
+                    self.screen.blit(body_font.render(sec['title'], True, sec['color']),
+                                     (x + int(8 * k), y))
+                    y += sec_title_h
+                    for line in sec['lines']:
+                        if line[0] == 'row':
+                            if y + row_h > body_bottom:
+                                clipped = True
+                                break
+                            _, label, value, value_color = line
+                            val_surf = body_font.render(value, True, value_color)
+                            max_label_w = width - val_surf.get_width() - int(8 * k)
+                            label_surf = body_font.render(
+                                _truncate_text(body_font, label, max_label_w), True, COLORS['LIGHT_GRAY'])
+                            self.screen.blit(label_surf, (x, y))
+                            self.screen.blit(val_surf, (x + width - val_surf.get_width(), y))
+                            y += row_h
+                        else:
+                            _, text, color, indent = line
+                            indent_w = indent * int(10 * k)
+                            avail_w = max(int(30 * k), width - indent_w)
+                            wrapped_lines = wrap_text(text, body_font, avail_w)
+                            for wi, wline in enumerate(wrapped_lines):
+                                if y + line_h > body_bottom:
+                                    clipped = True
+                                    break
+                                if indent and wi == 0:
+                                    dot_y = y + body_font.get_height() // 2
+                                    pygame.draw.circle(self.screen, color,
+                                                       (x + int(4 * k), dot_y), max(1, int(2 * k)))
+                                self.screen.blit(body_font.render(wline, True, color),
+                                                 (x + indent_w, y))
+                                y += line_h
+                            if clipped:
+                                break
+                    if clipped:
+                        break
+                    y += sec_gap
+                if clipped:
+                    self.screen.blit(body_font.render("…", True, COLORS['GRAY']),
+                                     (x, body_bottom - line_h))
+                return clipped
 
-            y_offset = content_area_top
-            for i in range(len(col1_entries)):
-                text, color, is_title, line_h = col1_entries[i]
-                if text is None:
-                    continue
-                if y_offset + line_h > content_area_bottom:
-                    break
-                font_d = dialog_font if is_title else small_font
-                text_surf = _render_outline_text(font_d, text, color)
-                if is_title:
-                    text_rect = text_surf.get_rect(center=(center_x, y_offset + line_h // 2))
-                    self.screen.blit(text_surf, text_rect)
-                else:
-                    self.screen.blit(text_surf, (text_left - 1, y_offset - 1))
-                y_offset += line_h
-                if is_title:
-                    y_offset += gap_title
+            if right_secs:
+                divider_x = text_left + col_w + col_gap // 2
+                pygame.draw.line(self.screen, (58, 62, 88),
+                                 (divider_x, body_top), (divider_x, body_bottom), 1)
+            draw_sections(left_secs, text_left, col_w)
+            if right_secs:
+                draw_sections(right_secs, text_left + col_w + col_gap, col_w)
 
-            if any(t is not None for t, _, _, _ in col2_entries):
-                y_offset = content_area_top
-                for i in range(len(col2_entries)):
-                    text, color, is_title, line_h = col2_entries[i]
-                    if text is None:
-                        continue
-                    wrapped_lines = wrap_text(text, small_font, col_width)
-                    for wi, wline in enumerate(wrapped_lines):
-                        wline_h = line_h if wi == 0 else line_height_wrapped
-                        if y_offset + wline_h > content_area_bottom:
-                            break
-                        text_surf = _render_outline_text(small_font, wline, color)
-                        self.screen.blit(text_surf, (right_col_x - 1, y_offset - 1))
-                        y_offset += wline_h
+            # ===== 底部操作按钮 =====
+            pygame.draw.line(self.screen, (66, 70, 96),
+                             (text_left, footer_line_y), (text_left + inner_w, footer_line_y), 1)
+            btn_entries = [('confirm_unequip', "卸下装备", (92, 42, 46), (225, 115, 120))]
+            if reforge_cost > 0:
+                btn_entries.append(('equip_reforge', "重铸词条", (92, 68, 30), (235, 185, 100)))
+            btn_entries.append(('cancel_unequip', "取消", (42, 46, 66), (105, 112, 148)))
 
-            btn_width, btn_height = int(100 * k), int(30 * k)
-            if dialog_btn_img:
-                dialog_btn_img = pygame.transform.scale(dialog_btn_img, (btn_width, btn_height))
-
-            unequip_btn_x = center_x - btn_width - int(15 * k)
-            unequip_btn_y = btn_area_top + (btn_area_h - btn_height) // 2
-            cancel_btn_x = center_x + int(15 * k)
-            cancel_btn_y = btn_area_top + (btn_area_h - btn_height) // 2
-
-            self.buttons.append({
-                'action': 'confirm_unequip',
-                'rect': pygame.Rect(unequip_btn_x, unequip_btn_y, btn_width, btn_height),
-            })
-            self.buttons.append({
-                'action': 'cancel_unequip',
-                'rect': pygame.Rect(cancel_btn_x, cancel_btn_y, btn_width, btn_height),
-            })
-
-            if dialog_btn_img:
-                self.screen.blit(dialog_btn_img, (unequip_btn_x, unequip_btn_y))
-                self.screen.blit(dialog_btn_img, (cancel_btn_x, cancel_btn_y))
-
-            btn_font = get_font('SMALL')
-            unequip_surf = _render_outline_text(btn_font, "卸下装备", COLORS['WHITE'])
-            unequip_rect = unequip_surf.get_rect(center=(unequip_btn_x + btn_width // 2, unequip_btn_y + btn_height // 2))
-            self.screen.blit(unequip_surf, unequip_rect)
-
-            cancel_surf = _render_outline_text(btn_font, "取消", COLORS['WHITE'])
-            cancel_rect = cancel_surf.get_rect(center=(cancel_btn_x + btn_width // 2, cancel_btn_y + btn_height // 2))
-            self.screen.blit(cancel_surf, cancel_rect)
+            btn_gap_dlg = int(10 * k)
+            btn_count = len(btn_entries)
+            btn_w = min(int(150 * k), (inner_w - btn_gap_dlg * (btn_count - 1)) // btn_count)
+            total_btn_w = btn_count * btn_w + (btn_count - 1) * btn_gap_dlg
+            start_btn_x = center_x - total_btn_w // 2
+            mouse_pos = pygame.mouse.get_pos()
+            for i, (action_name, label, bg_color, border_color) in enumerate(btn_entries):
+                bx = start_btn_x + i * (btn_w + btn_gap_dlg)
+                btn_rect = pygame.Rect(bx, btn_y, btn_w, btn_h)
+                hovered = btn_rect.collidepoint(mouse_pos)
+                fill = _blend_color(bg_color, (255, 255, 255), 0.10) if hovered else bg_color
+                pygame.draw.rect(self.screen, fill, btn_rect, border_radius=8)
+                pygame.draw.rect(self.screen, border_color, btn_rect,
+                                 2 if hovered else 1, border_radius=8)
+                btn_surf = body_font.render(label, True, COLORS['WHITE'])
+                self.screen.blit(btn_surf, btn_surf.get_rect(center=btn_rect.center))
+                self.buttons.append({'action': action_name, 'rect': btn_rect})
 
             # 卸下确认框为模态，禁止底层装备槽和关闭按钮响应
-            self.buttons = [b for b in self.buttons
-                            if b['action'] in ('confirm_unequip', 'cancel_unequip')]
+            allowed_modal = {'confirm_unequip', 'cancel_unequip', 'equip_reforge'}
+            self.buttons = [b for b in self.buttons if b['action'] in allowed_modal]
 
     def draw_inventory_screen(self, game_state):
         """绘制全屏背包界面"""
@@ -1037,13 +1135,14 @@ class InventoryUIMixin:
             ('全部', 'all'),
             ('消耗品', 'consumable'),
             ('装备', 'equipment'),
+            ('材料', 'material'),
         ]
 
         filter_x = int(self.width * 0.02)
         filter_y = int(self.height * 0.12)
-        filter_width = int(self.width * 0.18)
+        filter_width = int(self.width * 0.135)
         filter_height = int(self.height * 0.05)
-        filter_spacing = int(self.width * 0.02)
+        filter_spacing = int(self.width * 0.012)
 
         filter_bg = self.inv_filter_bg
 
@@ -1168,9 +1267,8 @@ class InventoryUIMixin:
                 if item.get('icon_type') == 'image':
                     icon_image = resource_manager.get_item_image(item.get('icon'), icon_size, icon_size)
                     if icon_image:
-                        icon_x = slot_x + (item_width - icon_size) // 2
-                        icon_y = slot_y + (item_height - icon_size) // 2
-                        self.screen.blit(icon_image, (icon_x, icon_y))
+                        slot_rect = pygame.Rect(slot_x, slot_y, item_width, item_height)
+                        self.screen.blit(icon_image, icon_image.get_rect(center=slot_rect.center))
                     else:
                         icon_font_l = get_font('LARGE')
                         icon_surf = icon_font_l.render(item.get('icon', '◆'), True, COLORS['WHITE'])
@@ -1213,6 +1311,34 @@ class InventoryUIMixin:
             self.buttons.append({'action': 'inventory_page_prev', 'rect': prev_btn})
             self.buttons.append({'action': 'inventory_page_next', 'rect': next_btn})
 
+        # ===== 批量出售/分解普通、精良装备（与当前筛选列表一致） =====
+        scale = get_ui_scale()
+        bulk_w = max(int(84 * scale), small_font.size("批量出售")[0] + int(14 * scale))
+        bulk_h = max(int(24 * scale), small_font.get_height() + int(6 * scale))
+        bulk_gap = max(4, int(8 * scale))
+        bulk_y = min(grid_top + grid_height + int(self.height * 0.012),
+                     self.height - bulk_h - int(self.height * 0.075))
+        bulk_targets = game_state.get_bulk_equipment_targets()
+        bulk_enabled = bool(bulk_targets)
+        bulk_defs = [
+            ("批量出售", 'inventory_bulk_sell', (95, 72, 40), (230, 190, 110)),
+            ("批量分解", 'inventory_bulk_dismantle', (72, 52, 95), (190, 140, 255)),
+        ]
+        for i, (label, action_name, bg_color, border_color) in enumerate(bulk_defs):
+            bulk_x = grid_left + i * (bulk_w + bulk_gap)
+            bulk_rect = pygame.Rect(bulk_x, bulk_y, bulk_w, bulk_h)
+            if bulk_enabled:
+                pygame.draw.rect(self.screen, bg_color, bulk_rect)
+                pygame.draw.rect(self.screen, border_color, bulk_rect, 2)
+                bulk_text_color = COLORS['WHITE']
+            else:
+                pygame.draw.rect(self.screen, (40, 40, 52), bulk_rect)
+                pygame.draw.rect(self.screen, (85, 85, 100), bulk_rect, 2)
+                bulk_text_color = (120, 120, 135)
+            bulk_surf = small_font.render(label, True, bulk_text_color)
+            self.screen.blit(bulk_surf, bulk_surf.get_rect(center=bulk_rect.center))
+            self.buttons.append({'action': action_name, 'rect': bulk_rect})
+
         detail_width = int(self.width * 0.30)
         detail_height = int(self.height * 0.65)
         detail_x = grid_left + grid_width + int(self.width * 0.02)
@@ -1239,7 +1365,8 @@ class InventoryUIMixin:
             if item.get('icon_type') == 'image':
                 icon_image = resource_manager.get_item_image(item.get('icon'), icon_width, icon_height)
                 if icon_image:
-                    self.screen.blit(icon_image, (detail_x + padding, detail_y + padding))
+                    icon_box = pygame.Rect(detail_x + padding, detail_y + padding, icon_width, icon_height)
+                    self.screen.blit(icon_image, icon_image.get_rect(center=icon_box.center))
                 else:
                     icon_font_title = get_font('TITLE')
                     icon_surf = icon_font_title.render(item.get('icon', '◆'), True, COLORS['WHITE'])
@@ -1273,7 +1400,7 @@ class InventoryUIMixin:
                 elif item.get('is_tome'):
                     slot_name = '法典'
                 else:
-                    slot_name = EQUIPMENT_SLOTS.get(item.get('slot', ''), '未知槽位')
+                    slot_name = EQUIPMENT_SLOTS.get(resolve_equipment_slot(item) or '', '未知槽位')
                 slot_surf = small_font.render(f"槽位: {slot_name}", True, COLORS['LIGHT_GRAY'])
                 self.screen.blit(slot_surf, (detail_x + padding, current_info_y))
                 current_info_y += int(self.height * 0.025)
@@ -1286,6 +1413,13 @@ class InventoryUIMixin:
                     req_line = f"职业限制: {class_req_text}" + ("" if class_ok else " (不可用)")
                     req_surf = small_font.render(req_line, True, req_color)
                     self.screen.blit(req_surf, (detail_x + padding, current_info_y))
+                    current_info_y += int(self.height * 0.025)
+
+                from items import get_dismantle_essence
+                dismantle_essence = get_dismantle_essence(item)
+                if dismantle_essence > 0:
+                    dis_surf = small_font.render(f"分解可得: 神铸精粹 x{dismantle_essence}", True, (200, 150, 255))
+                    self.screen.blit(dis_surf, (detail_x + padding, current_info_y))
                     current_info_y += int(self.height * 0.025)
 
             desc_y = current_info_y + int(self.height * 0.01)
@@ -1390,11 +1524,18 @@ class InventoryUIMixin:
                     self.screen.blit(sell_surf, (sell_x, stats_y + int(self.height * 0.025)))
 
             btn_y = detail_y + detail_height - int(self.height * 0.11)
-            btn_width = int(detail_width * 0.28)
+            from items import get_dismantle_essence
+            can_dismantle = (item.get('type') == 'equipment' and get_dismantle_essence(item) > 0)
+            btn_count = 4 if can_dismantle else 3
+            if can_dismantle:
+                btn_width = int(detail_width * 0.21)
+                btn_spacing = int(detail_width * 0.03)
+            else:
+                btn_width = int(detail_width * 0.28)
+                btn_spacing = int(detail_width * 0.05)
             btn_height = int(self.height * 0.05)
-            btn_spacing = int(detail_width * 0.05)
 
-            total_btn_width = btn_width * 3 + btn_spacing * 2
+            total_btn_width = btn_width * btn_count + btn_spacing * (btn_count - 1)
             btn_start_x = detail_x + (detail_width - total_btn_width) // 2
 
             btn_left_bg = self.inv_btn_left
@@ -1441,6 +1582,22 @@ class InventoryUIMixin:
                 equip_surf = font.render(equip_text, True, equip_color)
                 self.screen.blit(equip_surf, equip_surf.get_rect(center=equip_rect.center))
 
+            if can_dismantle:
+                dismantle_rect = pygame.Rect(btn_start_x + btn_idx * (btn_width + btn_spacing), btn_y, btn_width, btn_height)
+                btn_idx += 1
+                self.buttons.append({
+                    'action': 'inventory_dismantle',
+                    'rect': dismantle_rect,
+                })
+                if btn_left_bg:
+                    btn_left_scaled = pygame.transform.scale(btn_left_bg, (btn_width, btn_height))
+                    self.screen.blit(btn_left_scaled, (dismantle_rect.x, btn_y))
+                else:
+                    pygame.draw.rect(self.screen, COLORS['GOLD'], dismantle_rect)
+                pygame.draw.rect(self.screen, COLORS['WHITE'], dismantle_rect, 1)
+                dismantle_surf = font.render("分解", True, COLORS['WHITE'])
+                self.screen.blit(dismantle_surf, dismantle_surf.get_rect(center=dismantle_rect.center))
+
             sell_rect = pygame.Rect(btn_start_x + btn_idx * (btn_width + btn_spacing), btn_y, btn_width, btn_height)
             btn_idx += 1
             self.buttons.append({
@@ -1479,6 +1636,65 @@ class InventoryUIMixin:
             empty_rect = empty_surf.get_rect(center=(grid_left + grid_width // 2, grid_top + grid_height // 2))
             self.screen.blit(empty_surf, empty_rect)
 
-        hint_surf = small_font.render("[↑↓←→] 选择  [1] 使用/装备  [D] 丢弃  [F] 筛选  [ESC] 返回", True, COLORS['WHITE'])
+        hint_surf = small_font.render("[↑↓←→] 选择  [1] 使用/装备  [G] 分解  [D] 丢弃  [F] 筛选  [ESC] 返回", True, COLORS['WHITE'])
         hint_rect = hint_surf.get_rect(center=(self.width // 2, self.height - int(self.height * 0.05)))
         self.screen.blit(hint_surf, hint_rect)
+
+        # ===== 批量出售/分解二次确认框(模态) =====
+        bulk_confirm = getattr(game_state, 'inventory_bulk_confirm', None)
+        if bulk_confirm in ('sell', 'dismantle'):
+            targets = game_state.get_bulk_equipment_targets()
+            if not targets:
+                game_state.inventory_bulk_confirm = None
+                return
+            if bulk_confirm == 'sell':
+                total_gain = sum(
+                    it.get('sell_price', it.get('buy_price', 0) // 2) for it in targets)
+                title_text = "确认批量出售"
+                desc_text = f"将出售 {len(targets)} 件普通/精良装备，获得 {total_gain} 金币"
+                gain_text = f"预计获得：{total_gain} 金币"
+                title_color = (255, 210, 120)
+            else:
+                from items import get_dismantle_essence
+                total_gain = sum(get_dismantle_essence(it) for it in targets)
+                title_text = "确认批量分解"
+                desc_text = f"将分解 {len(targets)} 件普通/精良装备"
+                gain_text = f"预计获得：神铸精粹 x{total_gain}"
+                title_color = (200, 150, 255)
+
+            dlg_w = int(self.width * 0.46)
+            dlg_h = int(self.height * 0.30)
+            dlg_x = (self.width - dlg_w) // 2
+            dlg_y = (self.height - dlg_h) // 2
+            pygame.draw.rect(self.screen, (24, 22, 38), (dlg_x, dlg_y, dlg_w, dlg_h))
+            pygame.draw.rect(self.screen, title_color, (dlg_x, dlg_y, dlg_w, dlg_h), 2)
+
+            dlg_title_surf = font.render(title_text, True, title_color)
+            self.screen.blit(dlg_title_surf, dlg_title_surf.get_rect(
+                center=(self.width // 2, dlg_y + int(dlg_h * 0.22))))
+            desc_surf = small_font.render(desc_text, True, COLORS['WHITE'])
+            self.screen.blit(desc_surf, desc_surf.get_rect(
+                center=(self.width // 2, dlg_y + int(dlg_h * 0.45))))
+            gain_surf = small_font.render(gain_text, True, COLORS['GOLD'])
+            self.screen.blit(gain_surf, gain_surf.get_rect(
+                center=(self.width // 2, dlg_y + int(dlg_h * 0.62))))
+
+            cbtn_w = int(self.width * 0.13)
+            cbtn_h = max(int(30 * scale), small_font.get_height() + int(10 * scale))
+            cbtn_y = dlg_y + dlg_h - cbtn_h - int(dlg_h * 0.12)
+            yes_rect = pygame.Rect(self.width // 2 - cbtn_w - int(self.width * 0.015), cbtn_y, cbtn_w, cbtn_h)
+            no_rect = pygame.Rect(self.width // 2 + int(self.width * 0.015), cbtn_y, cbtn_w, cbtn_h)
+            for rect, label, action_name, bg_color, border_color in (
+                (yes_rect, "确认", 'inventory_bulk_confirm_yes', (60, 95, 65), (130, 220, 150)),
+                (no_rect, "取消", 'inventory_bulk_confirm_cancel', (70, 60, 85), (180, 170, 210)),
+            ):
+                pygame.draw.rect(self.screen, bg_color, rect)
+                pygame.draw.rect(self.screen, border_color, rect, 2)
+                label_surf = small_font.render(label, True, COLORS['WHITE'])
+                self.screen.blit(label_surf, label_surf.get_rect(center=rect.center))
+                self.buttons.append({'action': action_name, 'rect': rect})
+
+            # 确认框为模态，禁止底层按钮响应
+            self.buttons = [b for b in self.buttons
+                            if b['action'] in ('inventory_bulk_confirm_yes',
+                                               'inventory_bulk_confirm_cancel')]

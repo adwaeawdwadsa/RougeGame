@@ -163,6 +163,14 @@ def execute_rebirth(game_state):
     msg = f"转生成功！获得 {points_gained} 转生点（总计 {game_state.rebirth_points} 点）"
     if newly_unlocked:
         msg += "；解锁：" + "、".join(u['name'] for u in newly_unlocked)
+    try:
+        from events import EventType
+        game_state.trigger_event(EventType.REBIRTH_DONE, {
+            'rebirth_count': game_state.rebirth_count,
+            'points_gained': points_gained,
+        })
+    except Exception:
+        pass
     return True, msg
 
 

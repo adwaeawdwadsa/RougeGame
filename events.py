@@ -1,3 +1,7 @@
+import time
+import traceback
+
+
 class EventType:
     PLAYER_ATTACK = 'player_attack'
     PLAYER_SKILL = 'player_skill'
@@ -26,6 +30,7 @@ class EventType:
     ITEM_SOLD = 'item_sold'
     TALENT_LEARNED = 'talent_learned'
     SKILL_UPGRADED = 'skill_upgraded'
+    CLASS_ADVANCED = 'class_advanced'
     BOSS_DEFEATED = 'boss_defeated'
     GAME_STARTED = 'game_started'
     GAME_OVER = 'game_over'
@@ -34,13 +39,31 @@ class EventType:
     RANDOM_EVENT = 'random_event'
     ENDING_REACHED = 'ending_reached'
     ACHIEVEMENT_UNLOCKED = 'achievement_unlocked'
+    # 符文系统
+    RUNE_OBTAINED = 'rune_obtained'
+    RUNE_EQUIPPED = 'rune_equipped'
+    RUNE_UPGRADED = 'rune_upgraded'
+    RUNE_SALVAGED = 'rune_salvaged'
+    RUNE_SYNTHESIZED = 'rune_synthesized'
+    # 世界地图 / 地区刷怪
+    REGION_TRAVEL = 'region_travel'
+    REGION_KILL = 'region_kill'
+    REGION_MILESTONE = 'region_milestone'
+    # 装备/符文重铸、预设与批量操作
+    EQUIPMENT_REFORGED = 'equipment_reforged'
+    EQUIPMENT_PRESET = 'equipment_preset'
+    RUNE_REFORGED = 'rune_reforged'
+    RUNE_PRESET = 'rune_preset'
+    INVENTORY_BULK = 'inventory_bulk'
+    REBIRTH_DONE = 'rebirth_done'
+    RUN_RECORDED = 'run_recorded'
 
 
 class GameEvent:
     def __init__(self, event_type, data=None, timestamp=None, context=None):
         self.event_type = event_type
         self.data = data or {}
-        self.timestamp = timestamp or 0
+        self.timestamp = timestamp if timestamp is not None else time.time()
         self.context = context  # 通常是 Player 对象或 None
 
 
@@ -79,8 +102,8 @@ class EventSystem:
                 try:
                     callback(event)
                 except Exception:
-                    # 单个 listener 失败不影响其他
-                    pass
+                    # 单个 listener 失败不影响其他，但保留堆栈便于排查
+                    traceback.print_exc()
     
     def get_events_by_type(self, event_type):
         return [e for e in self.event_history if e.event_type == event_type]
@@ -111,6 +134,7 @@ class LogFormatter:
             EventType.EXP_GAIN: lambda d: f"◆ 获得 {d.get('amount', 0)} 经验",
             EventType.ITEM_PICKUP: lambda d: f"◆ 获得了 {d.get('item_name', '物品')}",
             EventType.ITEM_USE: lambda d: f"◆ 使用了 {d.get('item_name', '物品')}",
+            EventType.RANDOM_EVENT: lambda d: f"【随机事件】{d.get('title', '事件')}：{d.get('result', '')}",
         }
         
         formatter = msg_map.get(event.event_type)
@@ -139,8 +163,9 @@ class LogFormatter:
             EventType.EXP_GAIN: (100, 200, 255),
             EventType.ITEM_PICKUP: (255, 200, 100),
             EventType.ITEM_USE: (100, 255, 100),
+            EventType.RANDOM_EVENT: (255, 200, 100),
         }
         return color_map.get(event_type, (255, 255, 255))
 
 
-event_system = EventSystem()
+event_system = EventSystem.get()

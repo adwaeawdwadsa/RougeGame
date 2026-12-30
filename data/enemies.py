@@ -54,6 +54,9 @@ ENEMY_NAME_MAP = {
     'sybaritic': '奢侈魔', 'tarantula': '狼蛛', 'toteavis': '托特鸟',
     'traveler': '旅者', 'trent': '树人', 'waterscorp': '水蝎',
     'yburn': '燃烧',
+    'orc': '兽人', 'shaman': '萨满', 'ogre': '食人魔', 'pumpkin': '南瓜怪',
+    'swampy': '沼泽怪', 'wogol': '巫术师', 'muddy': '泥浆怪', 'slug': '蛞蝓怪',
+    'mimic': '宝箱怪', 'doc': '瘟疫医生', 'basilisk': '蛇怪', 'chort': '小恶魔',
 }
 
 # 敌人类型关键词与属性修正
@@ -96,4 +99,5 @@ PREFIX_MAP = {
     'night': '夜', 'blind': '盲', 'double': '双', 'dual': '双',
     'neog': '新', 'mega': '巨型', 'giant': '巨型', 'king': '王',
     'lord': '领主', 'emperor': '皇帝', 'queen': '女皇', 'god': '神',
+    'orc': '兽人', 'masked': '蒙面', 'tiny': '小', 'holy': '神圣',
 }

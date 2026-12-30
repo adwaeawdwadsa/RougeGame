@@ -7,6 +7,12 @@ from settings import COLORS, FONT_SIZES, GAME_SETTINGS, SETTINGS_FILE, PATHS
 
 _font_cache = {}
 _font_path_cache = None
+_pixel_font_cache = {}
+_pixel_font_path_cache = None
+
+# 标题与战斗数字使用的内置中文像素字体（fusion-pixel-font, MIT/OFL）
+PIXEL_FONT_FILENAME = 'fusion-pixel-12px-proportional-zh_hans.ttf'
+PIXEL_FONT_BASE_PX = 12
 
 
 def get_ui_scale():
@@ -64,8 +70,55 @@ def wrap_text(text, font, max_width):
         lines.append(current)
     return lines
 
+def _resolve_pixel_font_path():
+    """优先使用内置 fusion-pixel-font 中文像素字体，缺失时回退到正文字体。"""
+    global _pixel_font_path_cache
+    if _pixel_font_path_cache is not None:
+        return _pixel_font_path_cache
+    bundled = PATHS.get('FONTS', '')
+    pixel_path = os.path.join(bundled, PIXEL_FONT_FILENAME)
+    if os.path.exists(pixel_path):
+        _pixel_font_path_cache = pixel_path
+    else:
+        _pixel_font_path_cache = _resolve_font_path()
+    return _pixel_font_path_cache
+
+
+def get_pixel_font(size_key='MEDIUM', base_size=None):
+    """获取像素字体（标题/战斗数字），字号按窗口高度缩放并对齐到 12px 整数倍。"""
+    if base_size is None:
+        base_size = FONT_SIZES.get(size_key, 22)
+    scale = get_ui_scale()
+    raw_size = max(PIXEL_FONT_BASE_PX, float(base_size) * scale)
+    size = max(PIXEL_FONT_BASE_PX,
+               int(round(raw_size / PIXEL_FONT_BASE_PX)) * PIXEL_FONT_BASE_PX)
+
+    cache_key = (size_key, base_size, size)
+    cached = _pixel_font_cache.get(cache_key)
+    if cached is not None:
+        return cached
+
+    font_path = _resolve_pixel_font_path()
+    font = None
+    if font_path:
+        try:
+            font = pygame.font.Font(font_path, size)
+        except Exception:
+            font = None
+    if font is None:
+        font = pygame.font.Font(None, size)
+    _pixel_font_cache[cache_key] = font
+    return font
+
+
 def get_font(size_key='MEDIUM'):
-    """获取指定大小的字体（支持中文，按窗口高度自动缩放）"""
+    """获取指定大小的字体（支持中文，按窗口高度自动缩放）。
+
+    标题(TITLE)使用内置中文像素字体，其余正文继续使用思源黑体。
+    """
+    if size_key == 'TITLE':
+        return get_pixel_font('TITLE')
+
     base_size = FONT_SIZES.get(size_key, 22)
     scale = get_ui_scale()
     size = max(10, int(round(base_size * scale)))
@@ -184,14 +237,39 @@ def clamp(value, min_val, max_val):
     """限制数值范围"""
     return max(min_val, min(value, max_val))
 
+def atomic_write_json(path, data, backup=True, indent=2):
+    """原子写入 JSON：先写临时文件再替换，覆盖前可选保留 .bak 备份。
+
+    写入中途崩溃或磁盘异常时，原文件不会被截断；临时文件写完后
+    使用 os.replace 原子替换，避免读档读到半截 JSON。
+    """
+    directory = os.path.dirname(path)
+    if directory:
+        os.makedirs(directory, exist_ok=True)
+    tmp_path = path + '.tmp'
+    with open(tmp_path, 'w', encoding='utf-8') as f:
+        json.dump(data, f, ensure_ascii=False, indent=indent)
+        f.flush()
+        try:
+            os.fsync(f.fileno())
+        except Exception:
+            pass
+    if backup and os.path.exists(path):
+        try:
+            import shutil
+            shutil.copy2(path, path + '.bak')
+        except Exception:
+            pass
+    os.replace(tmp_path, path)
+
+
 def save_settings(settings):
     """保存设置到文件"""
     config_dir = os.path.dirname(SETTINGS_FILE)
     os.makedirs(config_dir, exist_ok=True)
     
     try:
-        with open(SETTINGS_FILE, 'w', encoding='utf-8') as f:
-            json.dump(settings, f, ensure_ascii=False, indent=2)
+        atomic_write_json(SETTINGS_FILE, settings)
         return True
     except Exception as e:
         print(f"保存设置失败: {e}")
@@ -217,7 +295,6 @@ def load_settings():
 def _sanitize_settings(settings):
     """确保设置值的类型和范围正确"""
     sanitize_map = {
-        'music_volume': (0, 100),
         'sound_volume': (0, 100),
     }
     for key, (lo, hi) in sanitize_map.items():

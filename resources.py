@@ -2,6 +2,29 @@ import pygame
 import os
 from settings import PATHS
 
+
+def scale_contain(image, max_width, max_height, smooth=None):
+    """保持原始宽高比, 将图片完整缩放到 max_width x max_height 盒子内。"""
+    if image is None:
+        return None
+    max_width = max(1, int(max_width))
+    max_height = max(1, int(max_height))
+    width, height = image.get_size()
+    if width <= 0 or height <= 0:
+        return image
+    factor = min(max_width / width, max_height / height)
+    new_w = max(1, int(round(width * factor)))
+    new_h = max(1, int(round(height * factor)))
+    if (new_w, new_h) == (width, height):
+        return image
+    if smooth is None:
+        # 大幅缩小使用平滑缩放, 像素风小图/放大使用最近邻以保持锐利
+        smooth = max(width, height) > 2 * max(max_width, max_height)
+    if smooth and hasattr(pygame.transform, 'smoothscale'):
+        return pygame.transform.smoothscale(image, (new_w, new_h))
+    return pygame.transform.scale(image, (new_w, new_h))
+
+
 class ResourceManager:
     def __init__(self):
         self.images = {}
@@ -151,7 +174,7 @@ class ResourceManager:
         
         return (min_x, min_y, min(max_x + 1, width), min(max_y + 1, height))
     
-    def load_class_image(self, char_class, frame_width=80, frame_height=80):
+    def load_class_image(self, char_class, frame_width=256, frame_height=256):
         class_image_map = {
             'warrior': '111_card_1.png',
             'mage': '198_card_1.png',
@@ -172,7 +195,7 @@ class ResourceManager:
             if os.path.exists(class_image_path):
                 try:
                     image = pygame.image.load(class_image_path).convert_alpha()
-                    image = pygame.transform.scale(image, (frame_width, frame_height))
+                    image = scale_contain(image, frame_width, frame_height, smooth=True)
                     self.player_frames[char_class] = [image]
                     self.current_frame[char_class] = 0
                     self.animation_timer[char_class] = 0
@@ -197,7 +220,7 @@ class ResourceManager:
                     for frame_file in frame_files:
                         frame_path = os.path.join(frames_dir, frame_file)
                         frame = pygame.image.load(frame_path).convert_alpha()
-                        frame = pygame.transform.scale(frame, (frame_width, frame_height))
+                        frame = scale_contain(frame, frame_width, frame_height, smooth=True)
                         self.player_frames[char_class].append(frame)
                     self.current_frame[char_class] = 0
                     self.animation_timer[char_class] = 0
@@ -257,7 +280,7 @@ class ResourceManager:
         if found_path:
             try:
                 image = pygame.image.load(found_path)
-                image = pygame.transform.scale(image, (frame_width, frame_height))
+                image = scale_contain(image, frame_width, frame_height)
                 self.enemy_frames[image_name] = [image]
                 print(f"成功加载敌人图片: {image_name}")
                 return True
@@ -296,7 +319,7 @@ class ResourceManager:
         if found_path:
             try:
                 image = pygame.image.load(found_path)
-                image = pygame.transform.scale(image, (frame_width, frame_height))
+                image = scale_contain(image, frame_width, frame_height)
                 self.item_frames[image_name] = image
                 return True
             except Exception as e:
@@ -323,7 +346,7 @@ class ResourceManager:
             if found_path:
                 try:
                     image = pygame.image.load(found_path)
-                    image = pygame.transform.scale(image, (frame_width, frame_height))
+                    image = scale_contain(image, frame_width, frame_height)
                     self.item_frames[cache_key] = image
                 except Exception as e:
                     print(f"加载物品图片失败: {e}")

@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
 import unittest
+from unittest.mock import patch
 
 from tests.helpers import make_game
 
@@ -69,7 +70,9 @@ class RebirthUnlockTests(unittest.TestCase):
         gs.dungeon_floor = REBIRTH_MIN_FLOOR
         gs.total_kills = 25
 
-        ok, msg = execute_rebirth(gs)
+        # 避免测试写入真实 game_records.json
+        with patch.object(gs, 'record_mode_result', return_value=None):
+            ok, msg = execute_rebirth(gs)
         self.assertTrue(ok, msg)
         self.assertEqual(gs.rebirth_count, 3)
         self.assertIsNotNone(gs.player)

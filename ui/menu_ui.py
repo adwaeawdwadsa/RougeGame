@@ -4,7 +4,7 @@ import os
 import math
 from settings import *
 from utils import get_font, draw_health_bar, wrap_text, get_ui_scale
-from resources import resource_manager
+from resources import resource_manager, scale_contain
 from character import CLASSES
 from . import get_class_image
 
@@ -201,11 +201,10 @@ class MenuUIMixin:
             selected_key = class_keys[selected_index]
             char_image = get_class_image(selected_key)
             if char_image:
-                char_size = int(middle_width * 0.7)
-                char_scaled = pygame.transform.scale(char_image, (char_size, char_size))
-                char_x = middle_x + (middle_width - char_size) // 2
-                char_y = panel_y + (total_height - char_size) // 2
-                self.screen.blit(char_scaled, (char_x, char_y))
+                char_box = pygame.Rect(
+                    middle_x + int(middle_width * 0.12), panel_y + int(total_height * 0.10),
+                    int(middle_width * 0.76), int(total_height * 0.80))
+                self.blit_contained(char_image, char_box, smooth=True)
 
         if attr_bg:
             attr_scaled = pygame.transform.scale(attr_bg, (right_width, total_height))
@@ -330,7 +329,8 @@ class MenuUIMixin:
         # 通关信息
         player = game_state.player
         class_key = getattr(player, 'char_class', 'warrior') if player else 'warrior'
-        class_name = CLASSES.get(class_key, {}).get('name', class_key)
+        class_name = (player.get_class_display_name() if player is not None and hasattr(player, 'get_class_display_name')
+                      else CLASSES.get(class_key, {}).get('name', class_key))
         info = f"通关层数: 第{game_state.dungeon_floor}层   职业: {class_name}   转生次数: {getattr(game_state, 'rebirth_count', 0)}"
         info_surf = small_font.render(info, True, COLORS['LIGHT_GRAY'])
         info_rect = info_surf.get_rect(center=(self.width // 2, int(self.height * 0.73)))
@@ -454,6 +454,82 @@ class MenuUIMixin:
         hint_surf = small_font.render(hint_text, True, COLORS['WHITE'])
         self.screen.blit(hint_surf, hint_surf.get_rect(center=(self.width // 2, hint_center_y)))
 
+    def _draw_main_menu_records(self, game_state, font, small_font):
+        """主菜单右侧: 展示无尽/混沌/每日挑战最佳与近期记录。"""
+        try:
+            from game_modes import (GameRecordManager, MODE_DISPLAY_NAMES,
+                                    RESULT_DISPLAY_NAMES)
+            rm = GameRecordManager.get()
+            endless = rm.get_endless_records()
+            chaos = rm.get_chaos_records()
+            daily_all = rm.records.get('daily', {})
+            lifetime = rm.get_lifetime_records()
+            history = rm.get_run_history(3)
+        except Exception:
+            return
+        today = rm.get_today_str()
+        today_data = daily_all.get(today, {}) if daily_all else {}
+        recent = sorted(daily_all.items(), key=lambda kv: kv[0], reverse=True)[:3]
+
+        panel_w = int(self.width * 0.28)
+        panel_x = self.width - panel_w - int(self.width * 0.04)
+        panel_y = int(self.height * 0.30)
+        line_h = small_font.get_height() + int(6 * get_ui_scale())
+
+        lines = []
+        # 生涯累计统计
+        lines.append((
+            f"生涯: 击杀{lifetime.get('kills', 0)} BOSS{lifetime.get('bosses', 0)} "
+            f"最深层{lifetime.get('max_floor', 0)}", (255, 230, 160)))
+        lines.append((
+            f"  连击{lifetime.get('max_combo', 0)} 无伤{lifetime.get('best_no_hit_streak', 0)} "
+            f"对局{lifetime.get('runs', 0)}", (230, 210, 170)))
+        # 各模式最佳
+        if endless.get('runs', 0) > 0 or endless.get('max_floor', 0) > 0:
+            lines.append((f"无尽: {endless.get('max_floor', 0)}层 / 击杀{endless.get('max_kills', 0)}", (255, 180, 80)))
+        else:
+            lines.append(("无尽: 暂无记录", COLORS['GRAY']))
+        if chaos.get('runs', 0) > 0 or chaos.get('max_floor', 0) > 0:
+            lines.append((f"混沌: 最高{chaos.get('max_floor', 0)}层", (200, 140, 255)))
+        else:
+            lines.append(("混沌: 暂无记录", COLORS['GRAY']))
+        if today_data:
+            lines.append((f"今日每日: {today_data.get('score', 0)}分 / {today_data.get('floor', 0)}层", (100, 200, 255)))
+        else:
+            lines.append(("今日每日: 未挑战", COLORS['GRAY']))
+        lines.append(("近期每日挑战:", COLORS['LIGHT_GRAY']))
+        if recent:
+            for day, rec in recent:
+                lines.append((f"  {day[5:]}: {rec.get('score', 0)}分 ({rec.get('floor', 0)}层)", COLORS['LIGHT_GRAY']))
+        else:
+            lines.append(("  暂无记录", COLORS['GRAY']))
+        lines.append(("近期对局:", COLORS['LIGHT_GRAY']))
+        if history:
+            for entry in history:
+                mode_name = MODE_DISPLAY_NAMES.get(entry.get('mode'), entry.get('mode', ''))
+                result_name = RESULT_DISPLAY_NAMES.get(entry.get('result'), entry.get('result', ''))
+                lines.append((
+                    f"  {mode_name} {entry.get('floor', 0)}层 {entry.get('kills', 0)}杀 {result_name}",
+                    (190, 200, 220)))
+        else:
+            lines.append(("  暂无记录", COLORS['GRAY']))
+
+        panel_h = int(self.height * 0.06) + line_h * len(lines) + int(self.height * 0.02)
+        panel = pygame.Surface((panel_w, panel_h), pygame.SRCALPHA)
+        panel.fill((20, 20, 38, 185))
+        self.screen.blit(panel, (panel_x, panel_y))
+        pygame.draw.rect(self.screen, (110, 100, 150), (panel_x, panel_y, panel_w, panel_h), 1)
+
+        title = font.render("最佳记录", True, COLORS['GOLD'])
+        self.screen.blit(title, title.get_rect(midtop=(panel_x + panel_w // 2, panel_y + int(8 * get_ui_scale()))))
+
+        y = panel_y + int(self.height * 0.055)
+        pad = int(14 * get_ui_scale())
+        for text, color in lines:
+            surf = small_font.render(text, True, color)
+            self.screen.blit(surf, (panel_x + pad, y))
+            y += line_h
+
     def draw_main_menu(self, selected_index, game_state=None):
         """绘制游戏主菜单(混沌模式按转生解锁状态动态显示)"""
         if self.main_menu_bg and hasattr(self, 'main_menu_bg_scaled'):
@@ -530,6 +606,9 @@ class MenuUIMixin:
             text_surf = font.render(option_text, True, text_color)
             text_rect = text_surf.get_rect(center=(self.width // 2, y + menu_height // 2))
             self.screen.blit(text_surf, text_rect)
+
+        if game_state is not None:
+            self._draw_main_menu_records(game_state, get_font('MEDIUM'), get_font('SMALL'))
 
         version_font = get_font('SMALL')
         version_surf = version_font.render("v1.0.0", True, COLORS['LIGHT_GRAY'])
@@ -759,6 +838,10 @@ class MenuUIMixin:
 
         viewport_y = game_state.settings_scroll
 
+        # 记录音量滑块的可点击区域, 供鼠标直接定位音量
+        self.settings_slider_rect = None
+        self.settings_slider_track = None
+
         # 裁剪到可视区域, 滚动时条目不会越过上下边界压住标题/按钮
         old_clip = self.screen.get_clip()
         self.screen.set_clip(pygame.Rect(0, visible_area_top, self.width, visible_height))
@@ -805,6 +888,10 @@ class MenuUIMixin:
 
                 value_surf = small_font.render(f"{numeric_value}%", True, COLORS['WHITE'])
                 self.screen.blit(value_surf, (slider_x + slider_width + int(self.width * 0.01), y + int(self.height * 0.015)))
+
+                if item['key'] == 'sound_volume':
+                    self.settings_slider_rect = pygame.Rect(slider_x, y, slider_width, item_height)
+                    self.settings_slider_track = (slider_x, slider_width)
 
             elif item['type'] == 'choice':
                 options = item['options']

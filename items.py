@@ -5,6 +5,7 @@ import copy
 ITEM_TYPES = {
     'consumable': '消耗品',
     'equipment': '装备',
+    'material': '材料',
 }
 
 ITEM_RARITY = {
@@ -13,6 +14,7 @@ ITEM_RARITY = {
     'rare': {'name': '稀有', 'color': (100, 150, 255), 'drop_rate': 0.1},
     'epic': {'name': '史诗', 'color': (160, 100, 255), 'drop_rate': 0.04},
     'legendary': {'name': '传说', 'color': (255, 200, 100), 'drop_rate': 0.01},
+    'divine': {'name': '神品', 'color': (255, 60, 60), 'drop_rate': 0.0},
 }
 
 EQUIPMENT_SLOTS = {
@@ -51,6 +53,29 @@ def find_item_by(item_type=None, slot=None, effect_key=None):
         return item
     return None
 
+def _finalize_item_instance(inst, preferred_element=None):
+    """物品实例统一收尾：词条Roll、套装分配、图标适配、神品被动补齐。
+
+    create_item_instance / instantiate_item_dict 共用，避免两套生成路径
+    逻辑漂移（旧版任一路径漏改都会导致词条/套装/图标表现不一致）。
+    """
+    if inst.get('type') == 'equipment' and not inst.get('affixes'):
+        try:
+            from affixes import apply_affixes_to_item
+            apply_affixes_to_item(inst, preferred_element=preferred_element)
+        except Exception:
+            pass
+    if inst.get('type') == 'equipment' and not inst.get('set_id'):
+        try:
+            from set_effects import assign_set_to_item
+            assign_set_to_item(inst)
+        except Exception:
+            pass
+    adapt_equipment_icon(inst)
+    ensure_divine_passive(inst)
+    return inst
+
+
 def create_item_instance(item_id, quantity=1, preferred_element=None):
     """创建物品实例
 
@@ -64,21 +89,61 @@ def create_item_instance(item_id, quantity=1, preferred_element=None):
         return None
     inst = copy.deepcopy(item_data)
     inst['quantity'] = quantity
-    # 装备附带词条
-    if inst.get('type') == 'equipment' and not inst.get('affixes'):
-        try:
-            from affixes import apply_affixes_to_item
-            apply_affixes_to_item(inst, preferred_element=preferred_element)
-        except Exception:
-            pass
-    # 装备分配套装
-    if inst.get('type') == 'equipment' and not inst.get('set_id'):
-        try:
-            from set_effects import assign_set_to_item
-            assign_set_to_item(inst)
-        except Exception:
-            pass
+    return _finalize_item_instance(inst, preferred_element=preferred_element)
+
+# 非神品装备分解为神铸精粹的基础数量(随稀有度提升, 另加楼层加成)
+DISMANTLE_ESSENCE_BY_RARITY = {
+    'common': 1,
+    'uncommon': 2,
+    'rare': 4,
+    'epic': 8,
+    'legendary': 16,
+}
+
+
+def get_dismantle_essence(item):
+    """返回装备分解可得的神铸精粹数量; 神品/非装备返回 0。"""
+    if not isinstance(item, dict) or item.get('type') != 'equipment':
+        return 0
+    rarity = item.get('rarity', 'common')
+    if rarity == 'divine':
+        return 0
+    base = DISMANTLE_ESSENCE_BY_RARITY.get(rarity, 1)
+    floor = int(item.get('floor', 0) or item.get('drop_floor', 0) or 0)
+    if floor <= 0:
+        price = int(item.get('buy_price', 0) or 0)
+        floor = min(30, max(1, price // 250))
+    bonus = min(4, max(0, floor // 8))
+    return base + bonus
+
+
+def add_item_to_inventory(player, item_id, quantity=1):
+    """向背包添加物品; 可堆叠物品自动合并到已有条目。"""
+    if quantity <= 0:
+        return None
+    for existing in getattr(player, 'inventory', []):
+        if existing.get('id') == item_id and existing.get('type') != 'equipment':
+            existing['quantity'] = int(existing.get('quantity', 1)) + int(quantity)
+            return existing
+    inst = create_item_instance(item_id, quantity=quantity)
+    if inst:
+        player.inventory.append(inst)
     return inst
+
+
+def dismantle_item(player, item):
+    """分解背包中的非神品装备为神铸精粹, 返回 (success, essence, message)。"""
+    if not isinstance(item, dict) or item.get('type') != 'equipment':
+        return False, 0, "只能分解装备"
+    essence = get_dismantle_essence(item)
+    if essence <= 0:
+        return False, 0, "神品装备无法分解"
+    if item not in getattr(player, 'inventory', []):
+        return False, 0, "只能分解背包中的装备"
+    player.inventory.remove(item)
+    add_item_to_inventory(player, 'forge_essence', essence)
+    return True, essence, f"分解了 {item.get('name', '装备')}，获得 神铸精粹 x{essence}"
+
 
 def instantiate_item_dict(item_dict, preferred_element=None):
     """把动态生成的完整物品字典转为独立实例(不注册进全局 ITEMS)。
@@ -90,19 +155,7 @@ def instantiate_item_dict(item_dict, preferred_element=None):
     """
     inst = copy.deepcopy(item_dict)
     inst.setdefault('quantity', 1)
-    if inst.get('type') == 'equipment' and not inst.get('affixes'):
-        try:
-            from affixes import apply_affixes_to_item
-            apply_affixes_to_item(inst, preferred_element=preferred_element)
-        except Exception:
-            pass
-    if inst.get('type') == 'equipment' and not inst.get('set_id'):
-        try:
-            from set_effects import assign_set_to_item
-            assign_set_to_item(inst)
-        except Exception:
-            pass
-    return inst
+    return _finalize_item_instance(inst, preferred_element=preferred_element)
 
 def item_text_label(item, fallback='物品'):
     """文本场景(日志/提示)下的物品标签。
@@ -121,9 +174,9 @@ def item_text_label(item, fallback='物品'):
     return name
 
 
-def roll_rarity():
-    """根据掉落率随机选择稀有度"""
-    roll = random.random()
+def roll_rarity(bonus=0.0):
+    """根据掉落率随机选择稀有度；bonus 为正向稀有度偏移(地区/特殊加成)。"""
+    roll = min(0.999999, random.random() + max(0.0, bonus))
     cumulative = 0
     for rarity, data in ITEM_RARITY.items():
         cumulative += data['drop_rate']
@@ -139,7 +192,8 @@ def get_random_item_by_rarity(rarity, player_class=None, class_bias=0.0):
     若该稀有度没有可用装备则回退到当前职业可用装备池(可放宽稀有度),
     避免怪物/房间掉落无法使用的装备。
     """
-    items_by_rarity = [item_id for item_id, item_data in ITEMS.items() if item_data['rarity'] == rarity]
+    items_by_rarity = [item_id for item_id, item_data in ITEMS.items()
+                       if item_data['rarity'] == rarity and item_data.get('type') != 'material']
     if not items_by_rarity:
         # 静态物品池缺少该稀有度(如传说装备)时, 按职业回退到可用装备池而不是直接空掉落
         if player_class:
@@ -171,6 +225,9 @@ def get_random_item_id(item_type=None, categories=None, rarities=None, player_cl
     candidates = []
     for item_id, item_data in ITEMS.items():
         if item_type and item_data.get('type') != item_type:
+            continue
+        # 锻造材料不进入商店/随机物品池, 仅通过分解装备获得
+        if not item_type and item_data.get('type') == 'material':
             continue
         if categories and item_data.get('category') not in categories:
             continue
@@ -244,7 +301,7 @@ def generate_shop_inventory(floor=1, count=24, category_filter='all', player_cla
         # 只有极低概率出现金币/金币袋
         if random.random() < 0.08:  # 8% 概率出现金币
             return ['gold', 'coins']
-        return ['potion', 'food', 'book', 'crystal', 'chest']
+        return ['potion', 'food', 'book', 'crystal', 'scroll', 'relic', 'chest']
 
     # 根据筛选类别决定商品比例
     if filter_cats:
@@ -386,6 +443,7 @@ def _ensure_shop_element(item, floor, player_class=None):
         item['description'] = old_desc + f" 附带{'、'.join(elem_desc_parts)}伤害。"
         item['buy_price'] = max(1, int(item.get('buy_price', 10) * 1.3))
         item['sell_price'] = max(1, item['buy_price'] // 2)
+        adapt_equipment_icon(item)
 
 def generate_tome_item(floor=1, rarity=None):
     """生成法典装备（小怪或BOSS掉落均可调用）"""
@@ -432,7 +490,7 @@ def generate_tome_item(floor=1, rarity=None):
         'rarity': rarity, 'slot': slot,
         'description': f"法典装备。附带{'、'.join(elem_desc_parts)}元素伤害。",
         'stats': stats, 'element_dmg': elem_dmg, 'element_desc': "、".join(elem_desc_parts),
-        'icon': icon, 'icon_type': icon_type,
+        'icon': icon, 'icon_type': icon_type, 'icon_locked': True,
     }
     _apply_buy_sell_price(item, buy_price)
     item['is_tome'] = True
@@ -462,7 +520,8 @@ def _get_class_usable_equipment_id(rarity, player_class):
     return random.choices(candidates, weights=weights, k=1)[0]
 
 
-def drop_random_item(floor=1, player_class=None, is_elite=False):
+def drop_random_item(floor=1, player_class=None, is_elite=False,
+                     drop_mult=1.0, element_bias=None, rarity_bonus=0.0):
     """战斗后随机掉落物品（小怪/精英掉落）
 
     player_class 传入时:
@@ -472,17 +531,19 @@ def drop_random_item(floor=1, player_class=None, is_elite=False):
     - 最终结果保证为当前职业可用物品(兜底替换不可用装备)。
 
     is_elite=True 时(精英怪掉落): 提高掉率与职业专属装备概率。
+    drop_mult/element_bias/rarity_bonus: 地区效果(掉率倍率/元素偏好/稀有度偏移)。
     """
     # 放缓掉率成长：延长资源紧张期，避免中期掉落饱和
     drop_chance = 0.25 + floor * 0.03
     if is_elite:
         drop_chance += 0.35
-        drop_chance = min(1.0, drop_chance)
-    else:
-        drop_chance = min(0.7, drop_chance)
-    
+    drop_chance *= max(0.1, float(drop_mult or 1.0))
+    drop_chance = min(1.0 if is_elite else 0.85, drop_chance)
+
     if random.random() > drop_chance:
         return None
+
+    preferred = element_bias or CLASS_ELEMENT_PREFERENCE.get(player_class)
 
     # 职业专属装备掉落(随层数小幅提升, 普通上限 32%; 精英额外 +12%, 上限 45%)
     if player_class:
@@ -490,7 +551,7 @@ def drop_random_item(floor=1, player_class=None, is_elite=False):
         if is_elite:
             class_chance = min(0.45, class_chance + 0.12)
         if random.random() < class_chance:
-            class_item = generate_class_equipment(player_class, floor)
+            class_item = generate_class_equipment(player_class, floor, preferred_element=preferred)
             if class_item:
                 return class_item
 
@@ -501,8 +562,8 @@ def drop_random_item(floor=1, player_class=None, is_elite=False):
             tome_item = generate_tome_item(floor)
             if tome_item:
                 return tome_item
-    
-    rarity = roll_rarity()
+
+    rarity = roll_rarity(rarity_bonus)
     item_id = None
     if player_class:
         # 约 75% 概率直接从本职业可用装备池中抽取(精英 85%), 更容易出当前职业装备
@@ -514,11 +575,10 @@ def drop_random_item(floor=1, player_class=None, is_elite=False):
             rarity, player_class=player_class,
             class_bias=3.0 if player_class else 0.0,
         )
-    
+
     if not item_id:
         return None
-    
-    preferred = CLASS_ELEMENT_PREFERENCE.get(player_class)
+
     item = create_item_instance(item_id, preferred_element=preferred)
     # 最终保险: 若仍生成了当前职业不可穿戴的装备, 替换为本职业可用装备
     if item and player_class and not is_item_usable_by_class(item, player_class):
@@ -651,7 +711,7 @@ ELEMENT_ACCESSORY_ICONS = {
         'ice': '寒冰戒指.png',
         'lightning': '雷霆戒指.png',
         'poison': '毒戒指.png',
-        'shadow': 'itembig_1010300003.png',
+        'shadow': 'itembig_1001305013.png',
     },
     'necklace': {
         'fire': 'itembig_1010300002.png',
@@ -661,6 +721,76 @@ ELEMENT_ACCESSORY_ICONS = {
         'shadow': 'itembig_1010300002.png',
     },
 }
+
+# ============== 饰品素材类型权威分类：确保戒指/项链图标与装备槽位一致 ==============
+RING_ICON_ASSETS = frozenset(
+    [f'itembig_1001301{i:03d}.png' for i in range(1, 14)] +
+    [f'itembig_1001303{i:03d}.png' for i in range(1, 14)] +
+    [f'itembig_1001305{i:03d}.png' for i in range(1, 14)] +
+    [f'itembig_101213{i:04d}.png' for i in range(1, 5)] +
+    [f'itembig_101221{i:04d}.png' for i in range(1, 5)] +
+    ['itembig_1010021004.png', '10576-1.png',
+     '寒冰戒指.png', '毒戒指.png', '火焰戒指.png', '雷霆戒指.png']
+)
+NECKLACE_ICON_ASSETS = frozenset(
+    [f'itembig_1001101{i:03d}.png' for i in range(1, 14)] +
+    [f'itembig_1001103{i:03d}.png' for i in range(1, 14)] +
+    [f'itembig_1001105{i:03d}.png' for i in range(1, 14)] +
+    ['itembig_1010300001.png', 'itembig_1010300002.png', 'itembig_1010300003.png',
+     '10666-1.png', '冰属性项链.png', '毒属性项链.png', '雷属性项链.png']
+)
+
+
+def get_accessory_icon_kind(icon):
+    """返回饰品素材图标对应的真实类型：'ring' / 'necklace' / None。"""
+    if not icon:
+        return None
+    if icon in RING_ICON_ASSETS:
+        return 'ring'
+    if icon in NECKLACE_ICON_ASSETS:
+        return 'necklace'
+    return None
+
+
+def resolve_equipment_slot(item):
+    """解析装备实际槽位；兼容旧数据中笼统的 slot='accessory'。
+
+    对 slot='accessory' 的旧装备，按 accessory_subtype -> 名称语义 -> 图标素材类型推断，
+    避免项链素材被错误装备到戒指槽。
+    """
+    if not isinstance(item, dict):
+        return None
+    slot = item.get('slot')
+    if slot and slot != 'accessory':
+        return slot
+    sub = item.get('accessory_subtype')
+    if sub in ('ring', 'necklace'):
+        return sub
+    name = str(item.get('name', ''))
+    if any(k in name for k in ('项链', '吊坠', '之链', '圣符')):
+        return 'necklace'
+    if any(k in name for k in ('戒指', '指环', '之心')):
+        return 'ring'
+    kind = get_accessory_icon_kind(item.get('icon'))
+    if kind:
+        return kind
+    return 'ring'
+
+
+def normalize_equipment_slot(item):
+    """规范化装备槽位与饰品子类型字段（修正旧数据/历史生成中的 accessory 笼统槽位）。"""
+    if not isinstance(item, dict) or item.get('type') != 'equipment':
+        return item
+    slot = item.get('slot')
+    if slot == 'accessory' or (not slot and item.get('category') == 'accessory'):
+        actual = resolve_equipment_slot(item)
+        item['slot'] = actual
+        item['category'] = actual
+        slot = actual
+    if slot in ('ring', 'necklace'):
+        item['accessory_subtype'] = slot
+        item['accessory_subtype_name'] = '戒指' if slot == 'ring' else '项链'
+    return item
 
 ELEMENT_ACCESSORY_SETS = {
     'fire': '火焰套装',
@@ -712,11 +842,12 @@ def _generate_element_accessory(floor, rarity, preferred_element=None):
     elem_set_id = {'fire': 'flame', 'ice': 'frost', 'lightning': 'thunder', 'poison': 'venom', 'shadow': 'shadow'}[elem_type]
 
     item = {
-        'id': item_id, 'name': name, 'type': 'equipment', 'category': 'accessory',
+        'id': item_id, 'name': name, 'type': 'equipment', 'category': slot,
         'rarity': rarity, 'slot': slot,
+        'accessory_subtype': slot, 'accessory_subtype_name': '戒指' if slot == 'ring' else '项链',
         'description': f"{ELEMENT_ACCESSORY_SETS[elem_type]}饰品。主元素伤害极高，可与套装其他部件共鸣。",
         'stats': base_stats, 'element_dmg': elem_dmg, 'element_desc': "、".join(elem_desc_parts),
-        'icon': icon, 'icon_type': icon_type,
+        'icon': icon, 'icon_type': icon_type, 'icon_locked': True,
         'set_id': elem_set_id,
     }
     _apply_buy_sell_price(item, buy_price)
@@ -762,7 +893,7 @@ def _generate_legendary_boss_tome(floor):
         'rarity': 'legendary', 'slot': slot,
         'description': f"【传说】BOSS专属法典。附带{'、'.join(elem_desc_parts)}元素伤害。暴击率和元素伤害倍率大幅提升。",
         'stats': stats, 'element_dmg': elem_dmg, 'element_desc': "、".join(elem_desc_parts),
-        'icon': icon, 'icon_type': icon_type,
+        'icon': icon, 'icon_type': icon_type, 'icon_locked': True,
         'is_tome': True,
         'is_legendary_tome': True,
         'weapon_subtype': '__legendary_tome__',
@@ -1022,13 +1153,17 @@ def generate_boss_drop(floor=1, player_class=None):
             'rarity': rarity, 'slot': slot,
             'description': f"BOSS专属装备。附带{'、'.join(elem_desc_parts)}元素伤害。",
             'stats': stats, 'element_dmg': elem_dmg, 'element_desc': "、".join(elem_desc_parts),
-            'icon': icon, 'icon_type': icon_type,
+            'icon': icon, 'icon_type': icon_type, 'icon_locked': True,
         }
         _apply_buy_sell_price(item, buy_price)
 
         if slot == 'weapon' and subtype:
             item['weapon_subtype'] = subtype
             item['weapon_subtype_name'] = _SUBTYPE_NAME_MAP.get(subtype, subtype)
+        if slot in ('ring', 'necklace'):
+            item['category'] = slot
+            item['accessory_subtype'] = slot
+            item['accessory_subtype_name'] = '戒指' if slot == 'ring' else '项链'
 
         if equip_type == 'tome':
             item['is_tome'] = True
@@ -1065,12 +1200,35 @@ def generate_boss_drop(floor=1, player_class=None):
     _apply_buy_sell_price(cons_item, 50 + floor * 10)
     drops.append(instantiate_item_dict(cons_item))
 
+    # 神品锻造图纸：仅中高层BOSS低概率掉落(6层起), 适当提高神品获取难度
+    blueprint_chance = get_divine_blueprint_drop_chance(floor)
+    if blueprint_chance > 0 and random.random() < blueprint_chance:
+        drops.append(generate_divine_blueprint())
+
     return drops
+
+
+def get_divine_blueprint_drop_chance(floor=1):
+    """神品锻造图纸的BOSS掉落概率: 6层前不掉落, 之后缓慢提升, 上限35%。"""
+    try:
+        floor = int(floor or 1)
+    except (TypeError, ValueError):
+        floor = 1
+    if floor < 6:
+        return 0.0
+    return min(0.35, 0.08 + (floor - 6) * 0.008)
+
+
+def generate_divine_blueprint():
+    """生成一张神品锻造图纸（BOSS掉落材料）。"""
+    return create_item_instance('blueprint_divine_weapon')
 
 def use_item(player, item):
     """使用物品。以物品实例自身数据为准(实例可能带有合成/BUFF等动态效果)"""
     if item.get('type') != 'consumable':
         return False, "该物品不可使用"
+    if item.get('category') == 'blueprint':
+        return False, "锻造图纸需在锻造系统中使用"
 
     effect = item.get('effect', {})
     name = item.get('name', '物品')
@@ -1114,6 +1272,11 @@ def use_item(player, item):
 
     if not parts:
         return False, "物品效果未知"
+    try:
+        import sounds
+        sounds.play('potion')
+    except Exception:
+        pass
     return True, f"使用了 {name}，{'，'.join(parts)}"
 
 def _apply_set_bonus_delta(player, old_bonuses, new_bonuses, adding=True):
@@ -1208,11 +1371,11 @@ DEFAULT_EQUIPPED_SLOTS = {
 
 # 装备稀有度价格倍率（唯一权威来源）
 EQUIP_RARITY_PRICE_MULT = {
-    'common': 1.0, 'uncommon': 1.5, 'rare': 2.5, 'epic': 4.0, 'legendary': 7.0,
+    'common': 1.0, 'uncommon': 1.5, 'rare': 2.5, 'epic': 4.0, 'legendary': 7.0, 'divine': 15.0,
 }
 # 消耗品稀有度效果倍率（唯一权威来源）
 CONSUMABLE_RARITY_EFFECT_MULT = {
-    'common': 1, 'uncommon': 2, 'rare': 5, 'epic': 10, 'legendary': 20,
+    'common': 1, 'uncommon': 2, 'rare': 5, 'epic': 10, 'legendary': 20, 'divine': 30,
 }
 
 
@@ -1255,6 +1418,7 @@ EQUIP_STAT_DISPLAY_NAMES = {
     'armor_pierce': '破甲',
     'status_resist': '状态抗性',
     'elem_resist': '元素抗性',
+    'elem_penetration': '元素穿透',
     'skill_power_mult': '技能倍率',
     'fire_dmg': '火焰伤害',
     'ice_dmg': '冰霜伤害',
@@ -1299,13 +1463,98 @@ def _apply_modifier(player, prefix, key, delta):
     setattr(player, attr, max(0, getattr(player, attr, 0) + delta))
 
 
+# ===== 神品装备专属被动 =====
+# 每个槽位一个独特被动：stats 走装备修饰符通道随穿脱对称生效；
+# effects 由 Player 在战斗关键节点读取触发（见 character.py）。
+DIVINE_PASSIVE_BY_SLOT = {
+    'weapon': {
+        'id': 'divine_wrath', 'name': '神罚',
+        'desc': '暴击时降下神罚，额外造成 35% 伤害并恢复 4% 最大生命。',
+        'effects': {'crit_bonus_pct': 35, 'crit_heal_pct': 4},
+    },
+    'armor': {
+        'id': 'divine_bulwark', 'name': '神圣壁垒',
+        'desc': '战斗开始时展开神圣壁垒，获得相当于 20% 最大生命的护盾。',
+        'effects': {'start_shield_pct': 20},
+    },
+    'helmet': {
+        'id': 'divine_insight', 'name': '神启',
+        'desc': '技能伤害 +20%，每回合恢复 4% 最大魔力。',
+        'stats': {'skill_power_mult': 20},
+        'effects': {'mp_regen_pct': 4},
+    },
+    'legs': {
+        'id': 'divine_undying', 'name': '不朽意志',
+        'desc': '每场战斗首次受到致命伤害时免于死亡，并恢复 25% 最大生命。',
+        'effects': {'cheat_death_pct': 25},
+    },
+    'boots': {
+        'id': 'divine_stride', 'name': '神行',
+        'desc': '闪避率 +10%，闪避成功时恢复 6% 最大生命并回复 8 点魔力。',
+        'stats': {'dodge_rate': 10},
+        'effects': {'dodge_heal_pct': 6, 'dodge_mp': 8},
+    },
+    'ring': {
+        'id': 'divine_resonance', 'name': '元素共鸣',
+        'desc': '元素伤害 +25%，暴击时追加最高元素伤害 40% 的共鸣伤害。',
+        'stats': {'elem_damage_mult': 25},
+        'effects': {'crit_elem_burst_pct': 40},
+    },
+    'necklace': {
+        'id': 'divine_grace', 'name': '神恩',
+        'desc': '金币与经验获取 +20%，生命低于 50% 时每回合恢复 5% 最大生命。',
+        'stats': {'gold_bonus': 20, 'exp_bonus': 20},
+        'effects': {'low_hp_regen_pct': 5},
+    },
+}
+
+
+def _divine_passive_slot(item):
+    slot = resolve_equipment_slot(item)
+    if slot in ('tome', 'legendary_tome'):
+        return 'weapon'
+    return slot if slot in DIVINE_PASSIVE_BY_SLOT else None
+
+
+def ensure_divine_passive(item):
+    """为神品装备补齐专属被动（幂等，兼容旧存档）。"""
+    if not isinstance(item, dict) or item.get('type') != 'equipment':
+        return item
+    if item.get('rarity') != 'divine':
+        return item
+    slot = _divine_passive_slot(item)
+    if not slot:
+        return item
+    if not item.get('divine_passive'):
+        item['divine_passive'] = copy.deepcopy(DIVINE_PASSIVE_BY_SLOT[slot])
+    passive = item['divine_passive']
+    prefix = f"【神品被动·{passive.get('name', '')}】"
+    desc = item.get('description', '')
+    if prefix not in desc:
+        item['description'] = f"{prefix}{passive.get('desc', '')} {desc}".strip()
+    return item
+
+
 def _apply_item_contribution(player, item, sign):
     """把一件装备实例的全部属性以 sign(+1穿戴/-1卸下) 对称结算。
 
-    覆盖: stats 五维、stats 百分比修饰符、element_dmg、
+    覆盖: 神品被动、stats 五维、stats 百分比修饰符、element_dmg、
     affixes(stat/stat_pct/element, 含 hp_regen、shield_per_battle)。
     装备与卸下必须共用本函数，避免任一路径漏回滚导致属性永久残留。
     """
+    # 0) 神品装备专属被动
+    ensure_divine_passive(item)
+    for stat, value in ((item.get('divine_passive') or {}).get('stats') or {}).items():
+        if not isinstance(value, (int, float)):
+            continue
+        delta = value * sign
+        if stat in _EQUIP_MODIFIER_STATS:
+            _apply_modifier(player, '_equip', stat, delta)
+        elif stat in _FLAT_STATS:
+            _apply_flat_stat(player, stat, delta)
+        elif hasattr(player, stat):
+            setattr(player, stat, getattr(player, stat) + delta)
+
     # 1) 基础 stats
     for stat, value in item.get('stats', {}).items():
         if not isinstance(value, (int, float)):
@@ -1364,8 +1613,8 @@ CLASS_WEAPON_SUBTYPES = {
     'warrior': ('sword', 'axe', 'hammer', 'dao', 'stellar_sword'),
     'mage': ('staff', 'elemental_staff'),
     'archer': ('bow',),
-    'priest': ('mace', 'staff', 'holy_sword'),
-    'necromancer': ('dagger', 'staff'),
+    'priest': ('mace', 'staff', 'elemental_staff', 'holy_sword'),
+    'necromancer': ('dagger', 'staff', 'elemental_staff'),
     'assassin': ('dagger', 'sword'),
 }
 # 法典占用武器槽, 仅限施法职业使用
@@ -1452,6 +1701,106 @@ def can_equip_by_class(player, item):
     return False, f"该装备仅限{format_class_requirement(item)}使用"
 
 
+def _refresh_set_bonuses(player):
+    """装备槽变化后重算套装加成差值并应用（equip/unequip 共用）。"""
+    try:
+        from set_effects import get_active_set_bonuses
+        old_bonuses = getattr(player, '_active_set_bonuses', {})
+        new_bonuses = get_active_set_bonuses(player)
+        player._active_set_bonuses = new_bonuses
+        _apply_set_bonus_delta(player, old_bonuses, new_bonuses)
+    except Exception:
+        pass
+
+
+# 装备综合评分权重（用于一键最优装备/对比，按属性收益折算）
+EQUIP_SCORE_WEIGHTS = {
+    'attack': 2.2, 'defense': 1.6, 'max_hp': 0.25, 'max_mp': 0.15, 'speed': 1.2,
+    'crit_rate': 3.0, 'crit_damage': 1.0, 'lifesteal': 2.0, 'dodge_rate': 2.5,
+    'dmg_reduction': 2.5, 'thorns': 0.8, 'hp_regen': 1.2, 'mp_regen': 1.0,
+    'double_strike_chance': 2.0, 'execute_threshold': 1.5, 'shield_per_battle': 0.8,
+    'cooldown_reduction': 1.5, 'elem_damage_mult': 1.5, 'damage_reflect': 0.8,
+    'armor_pierce': 1.0, 'status_resist': 0.5, 'elem_resist': 0.5,
+    'skill_power_mult': 1.5, 'gold_bonus': 0.5, 'exp_bonus': 0.5,
+}
+_ELEMENT_SCORE_WEIGHT = 1.5
+_RARITY_SCORE_BONUS = {
+    'common': 0.0, 'uncommon': 1.0, 'rare': 2.5,
+    'epic': 5.0, 'legendary': 10.0, 'divine': 18.0,
+}
+
+
+def get_equipment_score(item, player_class=None):
+    """估算一件装备的综合战力评分；不可穿戴时返回 -1。"""
+    if not isinstance(item, dict) or item.get('type') != 'equipment':
+        return -1
+    if player_class:
+        allowed = get_equip_allowed_classes(item)
+        if allowed and player_class not in allowed:
+            return -1
+    score = _RARITY_SCORE_BONUS.get(item.get('rarity', 'common'), 0.0)
+    stats = dict(item.get('stats') or {})
+    for stat, value in ((item.get('divine_passive') or {}).get('stats') or {}).items():
+        stats[stat] = stats.get(stat, 0) + (value if isinstance(value, (int, float)) else 0)
+    for stat, value in stats.items():
+        if isinstance(value, (int, float)):
+            score += value * EQUIP_SCORE_WEIGHTS.get(stat, 1.0)
+    for elem, value in (item.get('element_dmg') or {}).items():
+        if isinstance(value, (int, float)):
+            score += value * _ELEMENT_SCORE_WEIGHT
+    for affix in (item.get('affixes') or []):
+        stat = affix.get('stat')
+        value = affix.get('value', 0)
+        if not isinstance(value, (int, float)):
+            continue
+        atype = affix.get('type')
+        if atype == 'element':
+            score += value * _ELEMENT_SCORE_WEIGHT
+        elif stat:
+            score += value * EQUIP_SCORE_WEIGHTS.get(stat, 1.0)
+    return score
+
+
+def auto_equip_best(player):
+    """一键为当前玩家穿戴背包中评分更高的可用装备。
+
+    返回换装记录列表 [(slot, item_name, message), ...]；旧装备自动回到背包。
+    """
+    if not hasattr(player, 'inventory'):
+        return []
+    changes = []
+    for _ in range(12):
+        equipped = getattr(player, 'equipped_items', None) or {}
+        best = None  # (slot, item, gain)
+        for item in list(player.inventory):
+            if not isinstance(item, dict) or item.get('type') != 'equipment':
+                continue
+            ok, _ = can_equip_by_class(player, item)
+            if not ok:
+                continue
+            slot = resolve_equipment_slot(item)
+            target_slot = _EQUIP_SLOT_MAP.get(slot, slot)
+            if target_slot not in equipped:
+                continue
+            score = get_equipment_score(item)
+            if score < 0:
+                continue
+            current = equipped.get(target_slot)
+            current_score = get_equipment_score(current) if current else -1
+            if score > current_score and (best is None or score - current_score > best[2]):
+                best = (target_slot, item, score - current_score)
+        if not best:
+            break
+        target_slot, item, _gain = best
+        ok, msg = equip_item(player, item)
+        if not ok:
+            break
+        if item in player.inventory:
+            player.inventory.remove(item)
+        changes.append((target_slot, item.get('name', '装备'), msg))
+    return changes
+
+
 def equip_item(player, item):
     """装备物品(以物品实例为唯一事实源)"""
     if item.get('type') != 'equipment':
@@ -1462,7 +1811,13 @@ def equip_item(player, item):
     if not class_ok:
         return False, class_msg
 
-    slot = item.get('slot')
+    normalize_equipment_slot(item)
+    ensure_divine_passive(item)
+    if item.get('slot') in ('ring', 'necklace') and item.get('icon'):
+        kind = get_accessory_icon_kind(item['icon'])
+        if kind and kind != item.get('slot'):
+            adapt_equipment_icon(item)
+    slot = resolve_equipment_slot(item)
     if not slot:
         return False, "装备槽位未知"
 
@@ -1500,14 +1855,7 @@ def equip_item(player, item):
         player.inventory.append(old_item)
 
     # 套装效果：在装备槽更新后一次性重算差值
-    try:
-        from set_effects import get_active_set_bonuses
-        old_bonuses = getattr(player, '_active_set_bonuses', {})
-        new_bonuses = get_active_set_bonuses(player)
-        player._active_set_bonuses = new_bonuses
-        _apply_set_bonus_delta(player, old_bonuses, new_bonuses)
-    except Exception:
-        pass
+    _refresh_set_bonuses(player)
 
     # 发送装备事件（成就系统）
     try:
@@ -1522,9 +1870,129 @@ def equip_item(player, item):
     except Exception:
         pass
 
+    try:
+        import sounds
+        sounds.play('equip')
+    except Exception:
+        pass
     if old_name:
         return True, f"装备了 {item.get('name', '装备')}，卸下了 {old_name}"
     return True, f"装备了 {item.get('name', '装备')}"
+
+
+EQUIPMENT_PRESET_COUNT = 2
+
+
+def _ensure_equipment_presets(player):
+    presets = getattr(player, 'equipment_presets', None)
+    if not isinstance(presets, list) or len(presets) < EQUIPMENT_PRESET_COUNT:
+        presets = list(presets or [])
+        while len(presets) < EQUIPMENT_PRESET_COUNT:
+            presets.append(None)
+        player.equipment_presets = presets[:EQUIPMENT_PRESET_COUNT]
+    return player.equipment_presets
+
+
+def save_equipment_preset(player, preset_index):
+    """把当前已穿戴装备快照保存到指定预设。"""
+    import copy
+    presets = _ensure_equipment_presets(player)
+    if not (0 <= preset_index < len(presets)):
+        return False, "预设编号无效"
+    equipped = getattr(player, 'equipped_items', None) or {}
+    if not any(equipped.values()):
+        return False, "当前没有穿戴任何装备"
+    presets[preset_index] = {
+        slot: (copy.deepcopy(it) if it else None) for slot, it in equipped.items()
+    }
+    return True, f"已保存装备预设 {preset_index + 1}"
+
+
+def _freeze_value(value):
+    """把物品字典转为可哈希签名，用于预设切换时识别同一件装备。"""
+    if isinstance(value, dict):
+        return tuple(sorted((k, _freeze_value(v)) for k, v in value.items()))
+    if isinstance(value, (list, tuple)):
+        return tuple(_freeze_value(v) for v in value)
+    return value
+
+
+def load_equipment_preset(player, preset_index):
+    """切换装备预设：穿戴预设快照并保持预设不变。
+
+    为防复制物品：若预设中的装备原件仍在背包/仓库，会先消耗对应原件；
+    切换前的旧装备放回背包（与新装备完全相同的直接替换，不重复入包）。
+    """
+    import copy
+    presets = _ensure_equipment_presets(player)
+    if not (0 <= preset_index < len(presets)):
+        return False, "预设编号无效"
+    preset = presets[preset_index]
+    if not isinstance(preset, dict) or not any(preset.values()):
+        return False, f"装备预设 {preset_index + 1} 为空，请先保存"
+    current = getattr(player, 'equipped_items', None) or {}
+    inventory = getattr(player, 'inventory', None)
+    if inventory is None:
+        inventory = []
+        player.inventory = inventory
+    storage = getattr(player, 'storage', None) or []
+
+    new_items = {}
+    for slot, it in preset.items():
+        if it:
+            new_items[slot] = copy.deepcopy(it)
+    new_sigs = [_freeze_value(it) for it in new_items.values()]
+
+    # 当前已穿戴的装备可原位替换: 相同签名的新装备无需再消耗背包原件
+    old_equipped = [it for it in current.values() if it]
+    matched_old = []
+    consume_sigs = []
+    for sig in new_sigs:
+        matched = None
+        for idx, old_it in enumerate(old_equipped):
+            if idx not in matched_old and _freeze_value(old_it) == sig:
+                matched = idx
+                break
+        if matched is not None:
+            matched_old.append(matched)
+        else:
+            consume_sigs.append(sig)
+
+    # 消耗背包/仓库中与新装备对应的原件，避免读预设复制物品
+    for sig in consume_sigs:
+        consumed = False
+        for container in (inventory, storage):
+            for idx, owned in enumerate(container):
+                if _freeze_value(owned) == sig:
+                    container.pop(idx)
+                    consumed = True
+                    break
+            if consumed:
+                break
+
+    all_slots = set(current.keys()) | set(DEFAULT_EQUIPPED_SLOTS.keys()) | set(new_items.keys())
+    for slot in all_slots:
+        old_item = current.get(slot)
+        if old_item:
+            _apply_item_contribution(player, old_item, -1)
+
+    # 旧装备放回背包；与新装备相同的旧件已被替换, 不再重复入包
+    for old_it in old_equipped:
+        if _freeze_value(old_it) not in new_sigs:
+            inventory.append(old_it)
+
+    new_equipped = {}
+    for slot in all_slots:
+        new_item = new_items.get(slot)
+        if new_item:
+            ensure_divine_passive(new_item)
+            _apply_item_contribution(player, new_item, +1)
+            new_equipped[slot] = new_item
+        else:
+            new_equipped[slot] = None
+    player.equipped_items = new_equipped
+    _refresh_set_bonuses(player)
+    return True, f"已切换装备预设 {preset_index + 1}"
 
 
 def unequip_item(player, slot_name):
@@ -1536,18 +2004,19 @@ def unequip_item(player, slot_name):
     if not item:
         return False, "该槽位没有装备"
 
-    _apply_item_contribution(player, item, -1)
+    # 卸下同样保持事务性: 撤销属性中途异常则回滚, 避免装备已空但属性残留
+    try:
+        _apply_item_contribution(player, item, -1)
+    except Exception:
+        try:
+            _apply_item_contribution(player, item, +1)
+        except Exception:
+            pass
+        raise
     player.equipped_items[slot_name] = None
 
     # 套装效果：卸下后重算
-    try:
-        from set_effects import get_active_set_bonuses
-        old_bonuses = getattr(player, '_active_set_bonuses', {})
-        new_bonuses = get_active_set_bonuses(player)
-        player._active_set_bonuses = new_bonuses
-        _apply_set_bonus_delta(player, old_bonuses, new_bonuses)
-    except Exception:
-        pass
+    _refresh_set_bonuses(player)
 
     if hasattr(player, 'inventory'):
         player.inventory.append(item)
@@ -1602,6 +2071,15 @@ WEAPON_ADJECTIVES = {
         'bow': ['弑神的', '幽冥的', '永恒的'],
         'default': ['永恒的', '灭世的', '弑神的', '天启的'],
     },
+    'divine': {
+        'sword': ['神罚的', '创世的', '不朽的', '神域的'],
+        'dagger': ['神罚的', '不朽的', '创世的'],
+        'axe': ['神罚的', '不朽的', '创世的'],
+        'hammer': ['神罚的', '不朽的', '创世的'],
+        'staff': ['神谕的', '创世的', '不朽的'],
+        'bow': ['神罚的', '不朽的', '创世的'],
+        'default': ['神罚的', '不朽的', '创世的', '神域的'],
+    },
 }
 ARMOR_ADJECTIVES = {
     'common': ['朴素的', '简陋的', '厚重的', '坚固的'],
@@ -1609,13 +2087,15 @@ ARMOR_ADJECTIVES = {
     'rare': ['铁壁的', '神圣的', '古老的', '光辉的'],
     'epic': ['龙魂的', '深渊的', '圣光的', '泰坦的'],
     'legendary': ['永恒的', '灭世的', '神罚的', '不朽的'],
+    'divine': ['神域的', '不朽的', '创世的', '神罚的'],
 }
 ACCESSORY_ADJECTIVES = {
     'common': ['朴素的', '简陋的', '暗淡的'],
     'uncommon': ['神秘的', '古老的', '闪耀的', '翠影的', '灵风的'],
     'rare': ['神圣的', '符文的', '星耀的', '炽焰的', '星月的'],
-    'epic': ['幽魂的', '圣光的', '龙魂的', '圣辉的', '珠光的', '翠玉的'],
-    'legendary': ['永恒的', '天启的', '神明的'],
+    'epic': ['幽魂的', '圣光的', '龙魂的', '圣辉的', '珠光的', '翠玉的', '流光的'],
+    'legendary': ['永恒的', '天启的', '神明的', '龙炎的'],
+    'divine': ['神域的', '不朽的', '创世的', '神明的'],
 }
 HELMET_ADJECTIVES = {
     'common': ['简陋的', '朴素的', '沉重的'],
@@ -1623,6 +2103,7 @@ HELMET_ADJECTIVES = {
     'rare': ['神秘的', '神圣的', '铁壁的', '赤炎的', '霜蓝的', '幽影的'],
     'epic': ['龙魂的', '深渊的', '圣光的', '赤金的', '苍羽的', '紫金的'],
     'legendary': ['永恒的', '神罚的', '天命的', '烈阳的'],
+    'divine': ['神域的', '不朽的', '创世的', '神罚的'],
 }
 BOOTS_ADJECTIVES = {
     'common': ['轻便的', '简陋的', '普通的'],
@@ -1630,6 +2111,7 @@ BOOTS_ADJECTIVES = {
     'rare': ['疾风的', '神秘的', '迅捷的'],
     'epic': ['风行的', '虚空的', '疾风的'],
     'legendary': ['飞天的', '虚空的', '瞬息的'],
+    'divine': ['神域的', '不朽的', '创世的', '飞升的'],
 }
 
 # 类别中文名映射
@@ -1650,6 +2132,10 @@ CATEGORY_NAMES = {
     'book': '书籍',
     'chest': '宝箱',
     'crystal': '结晶',
+    'scroll': '卷轴',
+    'relic': '遗物',
+    'blueprint': '锻造图纸',
+    'material': '锻造材料',
 }
 
 # 商店分类筛选组
@@ -1659,7 +2145,7 @@ SHOP_CATEGORY_GROUPS = {
     'armor': {'label': '防具', 'categories': ['armor', 'helmet', 'boots', 'legs']},
     'accessory': {'label': '饰品', 'categories': ['ring', 'necklace']},
     'tome': {'label': '法典', 'categories': ['tome']},
-    'consumable': {'label': '消耗品', 'categories': ['potion', 'food', 'book', 'crystal', 'chest', 'gold', 'coins']},
+    'consumable': {'label': '消耗品', 'categories': ['potion', 'food', 'book', 'crystal', 'scroll', 'relic', 'chest', 'gold', 'coins']},
 }
 
 
@@ -1706,6 +2192,12 @@ WEAPON_SUBTYPE_INFO = {
         'names': ['法杖', '魔杖', '权杖', '灵杖', '秘法杖'],
         'atk_mult': 0.6,
         'mp_mult': 0.5,
+        'spd_mult': 0.05,
+    },
+    'elemental_staff': {
+        'names': ['元素法杖', '奥术法杖', '星界法杖', '灵能法杖', '秘源法杖'],
+        'atk_mult': 0.65,
+        'mp_mult': 0.6,
         'spd_mult': 0.05,
     },
     'bow': {
@@ -1839,12 +2331,224 @@ ELEMENT_RING_ICONS = {
     'ice': '寒冰戒指.png',
     'lightning': '雷霆戒指.png',
     'poison': '毒戒指.png',
-    'shadow': 'itembig_1010300003.png',
+    'shadow': 'itembig_1001305013.png',
 }
 
 
 # 每个武器图标对应的子类型
 WEAPON_ICON_SUBTYPES = {v: k for k, v in FIXED_EQUIPMENT_ICONS['weapon'].items()}
+
+# ============== 装备素材适配：按稀有度/元素从素材库多档位图标中选择 ==============
+# 13 档位家族素材（001~013 由朴素到华丽），按稀有度区间映射到对应档位
+_RARITY_ICON_BANDS = {
+    'common': (0.0, 0.22),
+    'uncommon': (0.18, 0.40),
+    'rare': (0.35, 0.62),
+    'epic': (0.55, 0.85),
+    'legendary': (0.78, 1.0),
+    'divine': (0.9, 1.0),
+}
+
+# 元素 -> 配色家族：红金=火，蓝银=冰/雷，紫银=毒/暗影
+_ELEMENT_ICON_FAMILY = {
+    'fire': 'red',
+    'lightning': 'blue',
+    'ice': 'blue',
+    'poison': 'purple',
+    'shadow': 'purple',
+}
+
+_ICON_FAMILIES = {
+    'necklace': {
+        'red': [f'itembig_1001101{i:03d}.png' for i in range(1, 14)],
+        'blue': [f'itembig_1001103{i:03d}.png' for i in range(1, 14)],
+        'purple': [f'itembig_1001105{i:03d}.png' for i in range(1, 14)],
+    },
+    'ring': {
+        'red': [f'itembig_1001301{i:03d}.png' for i in range(1, 14)] + [f'itembig_101221{i:04d}.png' for i in range(1, 5)],
+        'blue': [f'itembig_1001303{i:03d}.png' for i in range(1, 14)] + [f'itembig_101213{i:04d}.png' for i in range(1, 5)],
+        'purple': [f'itembig_1001305{i:03d}.png' for i in range(1, 14)],
+    },
+    'helmet': {
+        'red': [f'itembig_1001501{i:03d}.png' for i in range(1, 14)],
+        'blue': [f'itembig_1001503{i:03d}.png' for i in range(1, 14)],
+        'purple': [f'itembig_1001505{i:03d}.png' for i in range(1, 14)],
+    },
+}
+_BOOTS_ICON_POOL = [f'itembig_1001601{i:03d}.png' for i in range(1, 14)]
+_ARMOR_ICON_FAMILIES = {
+    'heavy': ['itembig_280201.png', '7826-1.png'],
+    'arcane': ['itembig_1001200001.png', 'itembig_1001200002.png', 'itembig_1001200003.png'],
+}
+_STAFF_ICON_POOL = [f'itembig_10001030{i:02d}.png' for i in range(1, 14)]
+_STAFF_ELEMENT_ICON = {
+    'fire': 'itembig_1000103012.png',
+    'ice': 'itembig_1000103004.png',
+    'lightning': 'itembig_1000103010.png',
+    'poison': 'itembig_1000103007.png',
+    'shadow': 'itembig_1000103013.png',
+}
+_SWORD_ICON_POOL = ['itembig_1000105003.png', 'itembig_1000101001.png']
+
+
+def _stable_icon_index(seed, length):
+    """用稳定哈希在候选图标中选一个，避免不同进程结果漂移。"""
+    import zlib
+    if length <= 1:
+        return 0
+    return zlib.crc32(str(seed).encode('utf-8')) % length
+
+
+def _rarity_band_pool(pool, rarity, seed):
+    """按稀有度区间从家族素材池中选一张图标。"""
+    if not pool:
+        return None
+    start_ratio, end_ratio = _RARITY_ICON_BANDS.get(rarity, (0.0, 1.0))
+    n = len(pool)
+    start = int(start_ratio * n)
+    end = max(start + 1, int(end_ratio * n))
+    if end > n:
+        end = n
+    if start >= n:
+        start = n - 1
+    band = pool[start:end] or [pool[-1]]
+    return band[_stable_icon_index(seed, len(band))]
+
+
+def _primary_item_element(item):
+    elem_dmg = item.get('element_dmg') or {}
+    if not elem_dmg:
+        return None
+    return max(elem_dmg.items(), key=lambda kv: kv[1])[0]
+
+
+def _pick_family_icon(slot, rarity, element, seed):
+    families = _ICON_FAMILIES.get(slot)
+    if not families:
+        return None
+    family = _ELEMENT_ICON_FAMILY.get(element)
+    if family not in families:
+        keys = list(families.keys())
+        family = keys[_stable_icon_index(seed, len(keys))]
+    return _rarity_band_pool(families[family], rarity, seed)
+
+
+def _pick_weapon_icon(subtype, rarity, element, seed):
+    high_rarity = ('epic', 'legendary', 'divine')
+    if subtype == 'staff':
+        if element in _STAFF_ELEMENT_ICON and rarity in ('rare', 'epic', 'legendary', 'divine'):
+            return _STAFF_ELEMENT_ICON[element]
+        return _rarity_band_pool(_STAFF_ICON_POOL, rarity, seed)
+    if subtype == 'sword':
+        if rarity in high_rarity:
+            if element == 'ice':
+                return '12322-1.png'
+            if element in ('fire', 'lightning'):
+                return '12671-1.png'
+            return '12671-1.png' if _stable_icon_index(seed, 2) == 0 else '12322-1.png'
+        if rarity == 'rare':
+            if element in ('ice', 'lightning'):
+                return '12322-1.png'
+            return _SWORD_ICON_POOL[_stable_icon_index(seed, len(_SWORD_ICON_POOL))]
+        return _SWORD_ICON_POOL[_stable_icon_index(seed, len(_SWORD_ICON_POOL))]
+    if subtype == 'bow':
+        if rarity in high_rarity or element == 'poison':
+            return '12348-1.png'
+        return 'WeaponBow05 (2).png'
+    if subtype == 'mace':
+        if rarity in high_rarity or element == 'fire':
+            return '12316-1.png'
+        return 'WeaponWand04 (2).png'
+    return FIXED_EQUIPMENT_ICONS['weapon'].get(subtype)
+
+
+def _pick_armor_icon(rarity, element, seed):
+    if rarity in ('common', 'uncommon'):
+        family = 'heavy'
+    elif element in ('ice', 'lightning', 'shadow', 'poison'):
+        family = 'arcane'
+    else:
+        family = 'arcane' if _stable_icon_index(seed, 2) == 0 else 'heavy'
+    return _rarity_band_pool(_ARMOR_ICON_FAMILIES[family], rarity, seed)
+
+
+def _safe_accessory_icon(slot, item):
+    """为指定饰品槽位返回类型必然正确的素材图标。"""
+    rarity = item.get('rarity', 'common')
+    element = _primary_item_element(item)
+    seed = f"{item.get('id', '')}|{rarity}"
+    if slot == 'ring':
+        if element and element in ELEMENT_RING_ICONS:
+            return ELEMENT_RING_ICONS[element]
+    elif slot == 'necklace':
+        necklace_icons = ELEMENT_ACCESSORY_ICONS.get('necklace', {})
+        if element and element in necklace_icons:
+            return necklace_icons[element]
+    icon = _pick_family_icon(slot, rarity, element, seed)
+    if icon and get_accessory_icon_kind(icon) == slot:
+        return icon
+    return FIXED_EQUIPMENT_ICONS['slot'].get(slot)
+
+
+def adapt_equipment_icon(item, force=False):
+    """根据素材库为通用装备选择图标（按稀有度/元素/子类型适配）。
+
+    带有 icon_locked 标记的特殊装备（BOSS专属、元素饰品、法典、新增独特物品）
+    保持其固定图标不变；但若饰品图标素材类型与槽位不符，会强制修正为正确类型。
+    旧存档中的装备不会被重新适配。
+    """
+    if not isinstance(item, dict) or item.get('type') != 'equipment':
+        return item
+    normalize_equipment_slot(item)
+    slot = item.get('slot')
+
+    # 类型一致性修正：戒指槽绝不使用项链素材，项链槽绝不使用戒指素材
+    if slot in ('ring', 'necklace') and item.get('icon'):
+        kind = get_accessory_icon_kind(item['icon'])
+        if kind and kind != slot:
+            safe_icon = _safe_accessory_icon(slot, item)
+            if safe_icon:
+                item['icon'] = safe_icon
+                item['icon_type'] = 'image'
+
+    if item.get('icon_locked') and not force:
+        return item
+    if item.get('is_tome') or item.get('category') in ('tome', 'legendary_tome'):
+        return item
+    rarity = item.get('rarity', 'common')
+    seed = f"{item.get('id', '')}|{rarity}"
+    element = _primary_item_element(item)
+    subtype = item.get('weapon_subtype') or item.get('subtype')
+    icon = None
+    if slot == 'weapon':
+        if subtype in ('elemental_staff', 'stellar_sword', 'holy_sword', '__tome__', '__legendary_tome__'):
+            return item
+        icon = _pick_weapon_icon(subtype, rarity, element, seed)
+    elif slot == 'ring':
+        if element and element in ELEMENT_RING_ICONS:
+            icon = ELEMENT_RING_ICONS[element]
+        else:
+            icon = _pick_family_icon('ring', rarity, element, seed)
+    elif slot == 'necklace':
+        necklace_icons = ELEMENT_ACCESSORY_ICONS.get('necklace', {})
+        if element and element in necklace_icons:
+            icon = necklace_icons[element]
+        else:
+            icon = _pick_family_icon('necklace', rarity, element, seed)
+    elif slot == 'helmet':
+        icon = _pick_family_icon('helmet', rarity, element, seed)
+    elif slot == 'boots':
+        icon = _rarity_band_pool(_BOOTS_ICON_POOL, rarity, seed)
+    elif slot == 'armor':
+        icon = _pick_armor_icon(rarity, element, seed)
+    if icon:
+        if slot in ('ring', 'necklace'):
+            kind = get_accessory_icon_kind(icon)
+            if kind and kind != slot:
+                icon = _safe_accessory_icon(slot, item)
+        item['icon'] = icon
+        item['icon_type'] = 'image'
+    return item
 
 # 非装备类物品蓝图：(item_id后缀, item_type, category, icon, subtype)
 CONSUMABLE_BLUEPRINTS = [
@@ -2019,6 +2723,160 @@ NEW_ITEM_TEMPLATES = [
         'icon': 'itembig_1012300303.png',
         'effect': {'buff_def': 20, 'buff_duration': 3},
         'description': '铭刻符文的冰蓝结晶，使用后防御力提升 20%（3 回合）。',
+    },
+    # ===== 特殊武器素材（独立独特物品） =====
+    {
+        'id': 'weapon_crystal_sword', 'name': '霜晶长剑', 'type': 'equipment',
+        'category': 'weapon', 'slot': 'weapon', 'subtype': 'sword', 'rarity': 'rare',
+        'icon': '12322-1.png', 'base_price': 320,
+        'stats': {'attack': 36, 'speed': 4, 'crit_rate': 4},
+        'element_dmg': {'ice': 14},
+        'description': '以寒冰水晶铸成的长剑，剑身流转着凛冽寒气。',
+    },
+    {
+        'id': 'weapon_flame_sword', 'name': '炎魔长剑', 'type': 'equipment',
+        'category': 'weapon', 'slot': 'weapon', 'subtype': 'sword', 'rarity': 'epic',
+        'icon': '12671-1.png', 'base_price': 680,
+        'stats': {'attack': 64, 'crit_rate': 5, 'crit_damage': 12},
+        'element_dmg': {'fire': 20, 'lightning': 8},
+        'description': '缠绕炎魔之力的魔剑，挥砍时带起灼热雷火。',
+    },
+    {
+        'id': 'weapon_gold_staff', 'name': '炽金法杖', 'type': 'equipment',
+        'category': 'weapon', 'slot': 'weapon', 'subtype': 'staff', 'rarity': 'epic',
+        'icon': '12316-1.png', 'base_price': 680,
+        'stats': {'attack': 40, 'max_mp': 65, 'skill_power_mult': 6},
+        'element_dmg': {'fire': 18},
+        'description': '黄金与赤焰锻造的法杖，能放大火焰法术的威力。',
+    },
+    {
+        'id': 'weapon_thorn_bow', 'name': '荆棘长弓', 'type': 'equipment',
+        'category': 'weapon', 'slot': 'weapon', 'subtype': 'bow', 'rarity': 'rare',
+        'icon': '12348-1.png', 'base_price': 320,
+        'stats': {'attack': 32, 'speed': 7, 'crit_rate': 3},
+        'element_dmg': {'poison': 14},
+        'description': '由剧毒荆棘弯成的长弓，箭矢附带麻痹毒素。',
+    },
+    # ===== 特殊防具与饰品素材（独立独特物品） =====
+    {
+        'id': 'armor_dragon', 'name': '龙鳞重甲', 'type': 'equipment',
+        'category': 'armor', 'slot': 'armor', 'rarity': 'legendary',
+        'icon': '7826-1.png', 'base_price': 1400,
+        'stats': {'defense': 90, 'max_hp': 230, 'hp_regen': 3},
+        'description': '以龙鳞与黄金打造的重甲，坚不可摧并持续恢复生命。',
+    },
+    {
+        'id': 'helmet_phantom', 'name': '幽紫头盔', 'type': 'equipment',
+        'category': 'helmet', 'slot': 'helmet', 'rarity': 'epic',
+        'icon': '7144-1.png', 'base_price': 650,
+        'stats': {'defense': 50, 'max_hp': 110, 'max_mp': 45, 'elem_resist': 8},
+        'element_dmg': {'shadow': 12},
+        'description': '紫金与幽影凝成的头盔，提升暗影伤害与元素抗性。',
+    },
+    {
+        'id': 'boots_traveler', 'name': '旅者皮靴', 'type': 'equipment',
+        'category': 'boots', 'slot': 'boots', 'rarity': 'uncommon',
+        'icon': '10572-1.png', 'base_price': 120,
+        'stats': {'defense': 16, 'speed': 5, 'dodge_rate': 3},
+        'description': '结实耐用的旅行皮靴，提升速度与闪避能力。',
+    },
+    {
+        'id': 'ring_dragon', 'name': '龙炎的戒指', 'type': 'equipment',
+        'category': 'ring', 'slot': 'ring', 'rarity': 'legendary',
+        'icon': '10576-1.png', 'base_price': 1500,
+        'stats': {'attack': 35, 'defense': 20, 'crit_rate': 6, 'crit_damage': 15},
+        'element_dmg': {'fire': 25},
+        'description': '盘踞着赤龙之魂的传说戒指，蕴含狂暴的龙炎之力。',
+    },
+    {
+        'id': 'necklace_glow', 'name': '流光的项链', 'type': 'equipment',
+        'category': 'necklace', 'slot': 'necklace', 'rarity': 'epic',
+        'icon': '10666-1.png', 'base_price': 650,
+        'stats': {'max_hp': 100, 'max_mp': 55, 'speed': 6, 'skill_power_mult': 6},
+        'element_dmg': {'lightning': 12},
+        'description': '金色流光环绕的项链，提升技能效果与雷电伤害。',
+    },
+    # ===== 特殊消耗品与宝珠素材 =====
+    {
+        'id': 'potion_arcane', 'name': '秘法药水', 'type': 'consumable',
+        'category': 'potion', 'rarity': 'rare', 'base_price': 130,
+        'icon': 'itembig_1002300004.png',
+        'effect': {'restore_mp': 60, 'buff_atk': 15, 'buff_duration': 3},
+        'description': '恢复 60 点魔力，并在 3 回合内提升 15% 攻击力。',
+    },
+    {
+        'id': 'potion_blood', 'name': '生命灵药', 'type': 'consumable',
+        'category': 'potion', 'rarity': 'rare', 'base_price': 130,
+        'icon': 'itembig_1003100003.png',
+        'effect': {'heal': 140},
+        'description': '浓稠鲜红的生命灵药，使用后恢复 140 点生命值。',
+    },
+    {
+        'id': 'scroll_insight', 'name': '启示卷轴', 'type': 'consumable',
+        'category': 'scroll', 'rarity': 'rare', 'base_price': 140,
+        'icon': 'itembig_1012300401.png',
+        'effect': {'exp': 150},
+        'description': '铭刻古老启示的卷轴，研读后获得 150 点经验值。',
+    },
+    {
+        'id': 'totem_dragon', 'name': '青龙徽记', 'type': 'consumable',
+        'category': 'relic', 'rarity': 'epic', 'base_price': 200,
+        'icon': 'itembig_310001.png',
+        'effect': {'buff_atk': 15, 'buff_def': 15, 'buff_duration': 3},
+        'description': '激发龙魂之力，3 回合内攻击力与防御力提升 15%。',
+    },
+    {
+        'id': 'orb_mana', 'name': '碧海宝珠', 'type': 'consumable',
+        'category': 'crystal', 'rarity': 'rare', 'base_price': 160,
+        'icon': 'itembig_1012300413.png',
+        'effect': {'restore_mp': 80},
+        'description': '澄澈如海的宝珠，使用后恢复 80 点魔力值。',
+    },
+    {
+        'id': 'orb_guard', 'name': '翠灵宝珠', 'type': 'consumable',
+        'category': 'crystal', 'rarity': 'rare', 'base_price': 160,
+        'icon': 'itembig_1012300423.png',
+        'effect': {'buff_def': 25, 'buff_duration': 3},
+        'description': '翠绿灵光流转的宝珠，使用后防御力提升 25%（3 回合）。',
+    },
+    {
+        'id': 'orb_power', 'name': '赤焰宝珠', 'type': 'consumable',
+        'category': 'crystal', 'rarity': 'rare', 'base_price': 160,
+        'icon': 'itembig_1012300433.png',
+        'effect': {'buff_atk': 25, 'buff_duration': 3},
+        'description': '赤红焰光沸腾的宝珠，使用后攻击力提升 25%（3 回合）。',
+    },
+    {
+        'id': 'orb_shadow', 'name': '紫幽宝珠', 'type': 'consumable',
+        'category': 'crystal', 'rarity': 'epic', 'base_price': 220,
+        'icon': 'itembig_1012300503.png',
+        'effect': {'exp': 180},
+        'description': '蕴含幽暗魔力的宝珠，研读后获得 180 点经验值。',
+    },
+    {
+        'id': 'blood_essence', 'name': '龙血精华', 'type': 'consumable',
+        'category': 'crystal', 'rarity': 'epic', 'base_price': 240,
+        'icon': 'itembig_1012300601.png',
+        'effect': {'heal': 220, 'buff_atk': 20, 'buff_duration': 3},
+        'description': '凝聚龙血的精华，恢复 220 点生命并在 3 回合内提升 20% 攻击力。',
+    },
+    # ===== 神品锻造图纸（BOSS掉落，锻造神品武器材料） =====
+    {
+        'id': 'blueprint_divine_weapon', 'name': '神品锻造图纸', 'type': 'consumable',
+        'category': 'blueprint', 'rarity': 'divine', 'base_price': 500,
+        'buy_price': 500, 'sell_price': 100,
+        'icon': 'itembig_1003000031.png',
+        'effect': {},
+        'description': '蕴含神品锻造秘法的图纸，可在锻造工坊中配合神铸精粹打造神品装备。',
+    },
+    # ===== 神铸精粹（分解非神品装备获得，神品锻造材料） =====
+    {
+        'id': 'forge_essence', 'name': '神铸精粹', 'type': 'material',
+        'category': 'material', 'rarity': 'legendary', 'base_price': 120,
+        'buy_price': 120, 'sell_price': 30,
+        'icon': 'Dragonshard (2).png',
+        'effect': {},
+        'description': '由非神品装备分解而成的锻造精华，可在锻造工坊中作为打造神品装备的核心材料。',
     },
 ]
 
@@ -2196,7 +3054,7 @@ def _roll_class_rarity(floor):
     return 'legendary'
 
 
-def generate_class_equipment(class_key, floor=1, rarity=None, slot=None):
+def generate_class_equipment(class_key, floor=1, rarity=None, slot=None, preferred_element=None):
     """生成指定职业的专属装备(武器/护甲), 返回独立物品实例; 未知职业返回 None。"""
     config = CLASS_EQUIPMENT_CONFIG.get(class_key)
     if not config:
@@ -2245,6 +3103,125 @@ def generate_class_equipment(class_key, floor=1, rarity=None, slot=None):
         item['weapon_subtype_name'] = _SUBTYPE_NAME_MAP.get(subtype, '武器')
     buy_price = int((30 + floor * 12) * EQUIP_RARITY_PRICE_MULT.get(rarity, 1.0) * 1.4)
     _apply_buy_sell_price(item, buy_price)
+    return instantiate_item_dict(item, preferred_element=preferred_element or CLASS_ELEMENT_PREFERENCE.get(class_key))
+
+
+# 神品锻造武器子类型权重（仅列出需要随机化的职业，其余职业沿用职业专属武器）。
+# 施法职业(死灵法师/牧师/法师)上调法杖与法器产出概率：
+# 法器以法典(tome)与元素法杖(elemental_staff)实现，法杖为 staff。
+DIVINE_WEAPON_SUBTYPE_WEIGHTS = {
+    'necromancer': [('dagger', 30), ('staff', 45), ('tome', 15), ('elemental_staff', 10)],
+    'priest': [('mace', 30), ('staff', 45), ('tome', 15), ('elemental_staff', 10)],
+    'mage': [('staff', 40), ('elemental_staff', 25), ('tome', 35)],
+}
+
+
+def _pick_divine_weapon_subtype(class_key):
+    """按职业权重挑选神品锻造武器的子类型；未配置职业沿用其专属武器子类型。"""
+    weights = DIVINE_WEAPON_SUBTYPE_WEIGHTS.get(class_key)
+    if weights:
+        subtypes = [s for s, _ in weights]
+        values = [w for _, w in weights]
+        return random.choices(subtypes, weights=values, k=1)[0]
+    config = CLASS_EQUIPMENT_CONFIG.get(class_key) or CLASS_EQUIPMENT_CONFIG.get('warrior', {})
+    weapon_cfg = config.get('weapon') or {}
+    return weapon_cfg.get('subtype', 'sword')
+
+
+def generate_divine_weapon(class_key, floor=1):
+    """使用神品锻造图纸打造一件本职业可用的红色神品武器。"""
+    subtype = _pick_divine_weapon_subtype(class_key)
+    item_id = f"divine_{class_key or 'unknown'}_{floor}_{random.randint(1000, 9999)}"
+    if subtype == 'tome':
+        # 法器：法典占武器槽，仅施法职业可用
+        item = _generate_equipment(
+            item_id, 'tome', FIXED_EQUIPMENT_ICONS['slot']['tome'], rarity='divine')
+        item['weapon_subtype'] = '__tome__'
+        item['weapon_subtype_name'] = _SUBTYPE_NAME_MAP['__tome__']
+        item['icon_locked'] = True
+    else:
+        icon_file = FIXED_EQUIPMENT_ICONS['weapon'].get(
+            subtype, FIXED_EQUIPMENT_ICONS['weapon']['sword'])
+        item = _generate_equipment(item_id, 'weapon', icon_file, subtype=subtype, rarity='divine')
+
+    floor = max(1, int(floor or 1))
+    scale = 1.0 + min(floor, 30) * 0.02  # 每层 +2%，最高 +60%
+    for stat in ('attack', 'defense', 'max_hp', 'max_mp', 'speed'):
+        if stat in item.get('stats', {}):
+            item['stats'][stat] = max(1, int(item['stats'][stat] * scale))
+    elem_dmg = item.get('element_dmg') or {}
+    if elem_dmg:
+        for elem in list(elem_dmg):
+            elem_dmg[elem] = max(1, int(elem_dmg[elem] * scale))
+        item['element_desc'] = "、".join(
+            f"{_ELEMENT_NAMES_MAP.get(k, k)}+{v}" for k, v in elem_dmg.items())
+    desc = "【神品武器】以神品锻造图纸打造的神兵，蕴含无上威能。"
+    if elem_dmg:
+        desc += f" 附带{item['element_desc']}元素伤害。"
+    item['description'] = desc
+    _apply_buy_sell_price(item, int(item.get('buy_price', 1000) * scale))
+    return instantiate_item_dict(item)
+
+
+DIVINE_ARMOR_SLOTS = ('armor', 'helmet', 'legs', 'boots')
+DIVINE_ACCESSORY_SLOTS = ('ring', 'necklace')
+
+
+def _scale_divine_equipment(item, floor, desc):
+    """神品防具/饰品的楼层缩放与描述写入（每层 +2%，最高 +60%）。"""
+    floor = max(1, int(floor or 1))
+    scale = 1.0 + min(floor, 30) * 0.02
+    for stat in ('attack', 'defense', 'max_hp', 'max_mp', 'speed'):
+        if stat in item.get('stats', {}):
+            item['stats'][stat] = max(1, int(item['stats'][stat] * scale))
+    elem_dmg = item.get('element_dmg') or {}
+    if elem_dmg:
+        for elem in list(elem_dmg):
+            elem_dmg[elem] = max(1, int(elem_dmg[elem] * scale))
+        item['element_desc'] = "、".join(
+            f"{_ELEMENT_NAMES_MAP.get(k, k)}+{v}" for k, v in elem_dmg.items())
+    text = desc
+    if elem_dmg:
+        text += f" 附带{item['element_desc']}元素伤害。"
+    item['description'] = text
+    _apply_buy_sell_price(item, int(item.get('buy_price', 1000) * scale))
+    return item
+
+
+def _add_divine_armor_elements(item, class_key=None):
+    """神品护甲附带3种元素伤害，施法职业偏好元素优先。"""
+    elems = list(_ELEMENT_NAMES_MAP.keys())
+    preferred = CLASS_ELEMENT_PREFERENCE.get(class_key)
+    if preferred in elems and random.random() < 0.6:
+        chosen = [preferred] + random.sample([e for e in elems if e != preferred], 2)
+    else:
+        chosen = random.sample(elems, 3)
+    base = item.get('stats', {}).get('defense', 150)
+    item['element_dmg'] = {
+        et: max(3, int(base * random.uniform(0.25, 0.45))) for et in chosen
+    }
+
+
+def generate_divine_armor(floor=1, slot=None, class_key=None):
+    """使用神品锻造图纸打造一件红色神品防具（护甲/头盔/护腿/靴子随机）。"""
+    if slot not in DIVINE_ARMOR_SLOTS:
+        slot = random.choice(DIVINE_ARMOR_SLOTS)
+    icon_file = FIXED_EQUIPMENT_ICONS['slot'].get(slot, FIXED_EQUIPMENT_ICONS['slot']['armor'])
+    item_id = f"divine_armor_{slot}_{floor}_{random.randint(1000, 9999)}"
+    item = _generate_equipment(item_id, slot, icon_file, rarity='divine')
+    _add_divine_armor_elements(item, class_key)
+    _scale_divine_equipment(item, floor, "【神品护甲】以神品锻造图纸打造的神甲，坚不可摧。")
+    return instantiate_item_dict(item, preferred_element=CLASS_ELEMENT_PREFERENCE.get(class_key))
+
+
+def generate_divine_accessory(floor=1, slot=None, class_key=None):
+    """使用神品锻造图纸打造一件红色神品饰品（戒指/项链随机）。"""
+    if slot not in DIVINE_ACCESSORY_SLOTS:
+        slot = random.choice(DIVINE_ACCESSORY_SLOTS)
+    icon_file = FIXED_EQUIPMENT_ICONS['slot'].get(slot, FIXED_EQUIPMENT_ICONS['slot']['ring'])
+    item_id = f"divine_accessory_{slot}_{floor}_{random.randint(1000, 9999)}"
+    item = _generate_equipment(item_id, 'accessory', icon_file, subtype=slot, rarity='divine')
+    _scale_divine_equipment(item, floor, "【神品饰品】以神品锻造图纸打造的神饰，蕴含无上灵韵。")
     return instantiate_item_dict(item, preferred_element=CLASS_ELEMENT_PREFERENCE.get(class_key))
 
 
@@ -2355,11 +3332,12 @@ def generate_starter_consumables():
     return hp, mp
 
 
-def _generate_equipment(item_id, slot, icon_name, subtype=None):
+def _generate_equipment(item_id, slot, icon_name, subtype=None, rarity=None):
     """生成装备类物品。slot: weapon/armor/helmet/boots/ring/necklace。subtype: 武器或饰品子类型。"""
-    rarity = roll_rarity()
-    base_stat = {'common': 5, 'uncommon': 12, 'rare': 25, 'epic': 50, 'legendary': 100}[rarity]
-    stat_multiplier = {'common': 0.8, 'uncommon': 0.9, 'rare': 1.0, 'epic': 1.1, 'legendary': 1.2}.get(rarity, 1.0)
+    if rarity is None:
+        rarity = roll_rarity()
+    base_stat = {'common': 5, 'uncommon': 12, 'rare': 25, 'epic': 50, 'legendary': 100, 'divine': 150}[rarity]
+    stat_multiplier = {'common': 0.8, 'uncommon': 0.9, 'rare': 1.0, 'epic': 1.1, 'legendary': 1.2, 'divine': 1.3}.get(rarity, 1.0)
     stats = {}
 
     if slot == 'weapon':
@@ -2382,6 +3360,8 @@ def _generate_equipment(item_id, slot, icon_name, subtype=None):
         # 描述
         if subtype == 'staff' or subtype == 'mace':
             desc = f"一根{ITEM_RARITY[rarity]['name']}的法杖，蕴含着魔力。"
+        elif subtype == 'elemental_staff':
+            desc = f"一根{ITEM_RARITY[rarity]['name']}的元素法杖，流转着元素之力。"
         elif subtype == 'bow':
             desc = f"一把{ITEM_RARITY[rarity]['name']}的长弓，弦如满月。"
         elif subtype == 'dagger':
@@ -2467,7 +3447,7 @@ def _generate_equipment(item_id, slot, icon_name, subtype=None):
     }
     _apply_buy_sell_price(result, buy_price)
     # 武器和饰品有概率附带元素伤害；法典必定附带全元素伤害
-    rarity_elem_chance = {'common': 0.15, 'uncommon': 0.25, 'rare': 0.40, 'epic': 0.60, 'legendary': 0.85}
+    rarity_elem_chance = {'common': 0.15, 'uncommon': 0.25, 'rare': 0.40, 'epic': 0.60, 'legendary': 0.85, 'divine': 1.0}
     if category == 'tome':
         elem_types = list(_ELEMENT_NAMES_MAP.keys())
         elem_dmg = {}
@@ -2486,7 +3466,10 @@ def _generate_equipment(item_id, slot, icon_name, subtype=None):
         result['is_tome'] = True
     elif slot in ('weapon', 'ring', 'necklace') and random.random() < rarity_elem_chance.get(rarity, 0.15):
         elem_types = list(_ELEMENT_NAMES_MAP.keys())
-        elem_count = 1 if rarity in ('common', 'uncommon') else (2 if rarity == 'rare' else random.randint(2, 3))
+        if rarity == 'divine':
+            elem_count = 3
+        else:
+            elem_count = 1 if rarity in ('common', 'uncommon') else (2 if rarity == 'rare' else random.randint(2, 3))
         chosen = random.sample(elem_types, min(elem_count, len(elem_types)))
         elem_dmg = {}
         elem_names = _ELEMENT_NAMES_MAP
@@ -2512,6 +3495,7 @@ def _generate_equipment(item_id, slot, icon_name, subtype=None):
     elif slot in ('ring', 'necklace') and subtype:
         result['accessory_subtype'] = subtype
         result['accessory_subtype_name'] = {'ring': '戒指', 'necklace': '项链'}.get(subtype, '饰品')
+    adapt_equipment_icon(result)
     return result
 
 
@@ -2592,16 +3576,19 @@ def discover_items():
     new_count = 0
 
     # 1. 装备：遍历固定素材映射，为每个武器子类型生成变体
+    # 通用装备每个槽位/子类型按固定顺序覆盖全部 5 档稀有度，避免随机漏掉传说模板
+    _GENERIC_EQUIPMENT_RARITIES = ('common', 'uncommon', 'rare', 'epic', 'legendary')
     # 武器：每个子类型对应一个固定图标
     _BOSS_WEAPON_SUBTYPES = {'elemental_staff', 'stellar_sword', 'holy_sword'}
     for subtype, icon_file in FIXED_EQUIPMENT_ICONS['weapon'].items():
         if subtype in _BOSS_WEAPON_SUBTYPES:
             continue  # BOSS专属武器，不在通用物品池中生成
         if os.path.exists(os.path.join(items_dir, icon_file)):
-            item_id = f"weapon_{subtype}"
-            if item_id not in ITEMS:
-                ITEMS[item_id] = _generate_equipment(item_id, 'weapon', icon_file, subtype=subtype)
-                new_count += 1
+            for v, rarity in enumerate(_GENERIC_EQUIPMENT_RARITIES):
+                item_id = f"weapon_{subtype}" if v == 0 else f"weapon_{subtype}_{v}"
+                if item_id not in ITEMS:
+                    ITEMS[item_id] = _generate_equipment(item_id, 'weapon', icon_file, subtype=subtype, rarity=rarity)
+                    new_count += 1
 
     # 防具槽位：每个槽位对应一个固定图标，生成多个变体
     # 特殊子类型（BOSS专属或独立生成器生成）跳过，不在通用池中生成
@@ -2612,21 +3599,24 @@ def discover_items():
         if slot in _SPECIAL_SLOTS:
             continue  # BOSS专属/独立生成器生成，不在通用物品池中
         if os.path.exists(os.path.join(items_dir, icon_file)):
-            for v in range(3):  # 每个防具槽位生成3个变体
+            variant_count = 5 if slot == 'legs' else 6
+            for v in range(variant_count):  # 前5个变体固定覆盖普通→传说，额外变体补充史诗档
+                rarity = _GENERIC_EQUIPMENT_RARITIES[v] if v < len(_GENERIC_EQUIPMENT_RARITIES) else 'epic'
                 item_id = f"{slot}_{v}"
                 if item_id not in ITEMS:
-                    ITEMS[item_id] = _generate_equipment(item_id, slot, icon_file)
+                    ITEMS[item_id] = _generate_equipment(item_id, slot, icon_file, rarity=rarity)
                     new_count += 1
 
-    # 饰品：每个子类型一个变体
+    # 饰品：每个子类型生成5个变体，固定覆盖普通→传说全部稀有度
     for acc_subtype, acc_info in ACCESSORY_SUBTYPE_INFO.items():
         actual_slot = acc_info.get('slot', 'ring')
         icon_file = FIXED_EQUIPMENT_ICONS['slot'].get(actual_slot, '')
         if icon_file and os.path.exists(os.path.join(items_dir, icon_file)):
-            item_id = f"acc_{acc_subtype}"
-            if item_id not in ITEMS:
-                ITEMS[item_id] = _generate_equipment(item_id, 'accessory', icon_file, subtype=acc_subtype)
-                new_count += 1
+            for v, rarity in enumerate(_GENERIC_EQUIPMENT_RARITIES):
+                item_id = f"acc_{acc_subtype}" if v == 0 else f"acc_{acc_subtype}_{v}"
+                if item_id not in ITEMS:
+                    ITEMS[item_id] = _generate_equipment(item_id, 'accessory', icon_file, subtype=acc_subtype, rarity=rarity)
+                    new_count += 1
 
     # 2. 消耗品：根据蓝图生成
     for bp in CONSUMABLE_BLUEPRINTS:
@@ -2644,11 +3634,12 @@ def discover_items():
         if item_id in ITEMS:
             continue
         icon_file = tpl.get('icon')
-        if icon_file and not os.path.exists(os.path.join(items_dir, icon_file)):
+        is_image_icon = bool(icon_file) and '.' in str(icon_file)
+        if is_image_icon and not os.path.exists(os.path.join(items_dir, icon_file)):
             continue
         item = copy.deepcopy(tpl)
         base_price = item.pop('base_price', 100)
-        item['icon_type'] = 'image'
+        item['icon_type'] = 'image' if is_image_icon else 'text'
         if item.get('type') == 'equipment':
             elem_dmg = item.get('element_dmg') or {}
             if elem_dmg:
@@ -2658,6 +3649,12 @@ def discover_items():
             if slot in ('ring', 'necklace'):
                 item['accessory_subtype'] = slot
                 item['accessory_subtype_name'] = '戒指' if slot == 'ring' else '项链'
+            if slot == 'weapon':
+                wsub = item.get('subtype') or item.get('weapon_subtype')
+                if wsub:
+                    item['weapon_subtype'] = wsub
+                    item['weapon_subtype_name'] = _SUBTYPE_NAME_MAP.get(wsub, '武器')
+            item['icon_locked'] = True  # 新增素材专属装备保留其独特图标
         _apply_buy_sell_price(item, base_price)
         ITEMS[item_id] = item
         new_count += 1

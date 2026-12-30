@@ -82,7 +82,7 @@ class GameUIMixin:
                 arrow2 = med_font.render("▶", True, COLORS['GOLD'])
                 self.screen.blit(arrow2, (x + card_w + 10, card_y + card_h // 2 - 12))
 
-        self.draw_footer_hint("[←→] 选择  [Enter/鼠标] 确认", COLORS['WHITE'])
+        self.draw_footer_hint("[←→] 选择  [Enter/鼠标] 确认", COLORS['WHITE'], reserve_right=False)
 
     def draw_random_event(self, game_state):
         """绘制随机事件界面"""
@@ -173,9 +173,13 @@ class GameUIMixin:
         result_text = game_state.event_result_text or ''
         result_lines = wrap_text(result_text, med_font, panel_w - 60)
         result_line_h = med_font.get_height() + 6
-        total_h = len(result_lines) * result_line_h
         area_top = title_rect.bottom + int(10 * scale)
         area_bottom = btn_y - int(10 * scale)
+        max_lines = max(1, (area_bottom - area_top) // result_line_h)
+        if len(result_lines) > max_lines:
+            result_lines = result_lines[:max_lines]
+            result_lines[-1] = result_lines[-1][:max(1, len(result_lines[-1]) - 1)] + '…'
+        total_h = len(result_lines) * result_line_h
         start_y = area_top + max(0, (area_bottom - area_top - total_h) // 2) + result_line_h // 2
         for li, line in enumerate(result_lines):
             rs = med_font.render(line, True, COLORS['WHITE'])
@@ -251,7 +255,7 @@ class GameUIMixin:
 
             if slot_info:
                 info_text = (f"等级 {slot_info['level']}  |  "
-                             f"{slot_info['class_name']}  |  "
+                             f"{slot_info.get('class_display_name') or slot_info['class_name']}  |  "
                              f"第{slot_info['floor']}层  |  "
                              f"金币{slot_info['gold']}  |  "
                              f"击杀{slot_info['kills']}")

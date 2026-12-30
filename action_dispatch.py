@@ -55,7 +55,8 @@ def adjust_setting(game_state, item_idx):
             current = int(value) if value is not None else 50
         except (ValueError, TypeError):
             current = 50
-        game_state.settings[key] = min(100, max(0, current + 10))
+        # 鼠标点击循环调节: 0→10→...→100→0, 便于降回低音量
+        game_state.settings[key] = 0 if current >= 100 else min(100, max(0, current + 10))
     elif item['type'] == 'choice':
         if key == 'text_speed':
             options = ['slow', 'normal', 'fast']
@@ -153,6 +154,7 @@ def _h_main_menu_settings(game_state, ui, screen, sound):
 
 
 def _h_main_menu_quit(game_state, ui, screen, sound):
+    game_state.record_mode_result()
     game_state.running = False
     return True
 
@@ -212,6 +214,7 @@ def _h_explore_inventory(game_state, ui, screen, sound):
         game_state.state = 'inventory'
         game_state.selected_item_index = 0
         game_state.inventory_page = 0
+        game_state.inventory_bulk_confirm = None
     return True
 
 
@@ -228,6 +231,7 @@ def _h_explore_shop(game_state, ui, screen, sound):
 def _h_explore_equipment(game_state, ui, screen, sound):
     if not game_state.battle_active and game_state.state == 'game':
         game_state.active_menu = 'equipment'
+        game_state.equip_notice_text = ''
     return True
 
 
@@ -235,6 +239,7 @@ def _h_explore_talent(game_state, ui, screen, sound):
     if not game_state.battle_active and game_state.state == 'game':
         game_state.active_menu = 'talent'
         game_state.talent_branch_index = 0
+        game_state.talent_reset_confirm = False
     return True
 
 
@@ -282,6 +287,7 @@ def _h_explore_bestiary(game_state, ui, screen, sound):
         game_state.active_menu = 'bestiary'
         game_state.bestiary_tab = 'enemy'
         game_state.bestiary_scroll = 0
+        game_state.bestiary_filter = 'recorded'
     return True
 
 
@@ -295,6 +301,302 @@ def _h_explore_help(game_state, ui, screen, sound):
     if game_state.state == 'game':
         game_state.help_prev_state = game_state.state
         game_state.state = 'help'
+    return True
+
+
+def _h_explore_runes(game_state, ui, screen, sound):
+    if not game_state.battle_active and game_state.state == 'game':
+        game_state.active_menu = 'runes'
+        game_state.rune_page = 0
+        game_state.rune_notice_text = ''
+    return True
+
+
+def _h_close_runes(game_state, ui, screen, sound):
+    game_state.active_menu = None
+    return True
+
+
+def _h_explore_map(game_state, ui, screen, sound):
+    if not game_state.battle_active and game_state.state == 'game':
+        from world_map import is_map_unlocked, MAP_UNLOCK_FLOOR
+        if is_map_unlocked(game_state):
+            game_state.active_menu = 'world_map'
+            game_state.map_notice_text = ''
+        else:
+            game_state.add_log(f"到达第 {MAP_UNLOCK_FLOOR} 层后解锁世界地图", (255, 180, 80))
+    return True
+
+
+def _h_close_map(game_state, ui, screen, sound):
+    game_state.active_menu = None
+    return True
+
+
+def _h_map_travel(action, game_state, ui, screen, sound):
+    if game_state.active_menu != 'world_map':
+        return False
+    region_id = action[len('map_travel_'):]
+    from world_map import travel_to_region
+    ok, msg = travel_to_region(game_state, region_id)
+    game_state.map_notice_text = msg
+    game_state.map_notice_color = (150, 255, 150) if ok else (255, 120, 120)
+    if ok:
+        game_state.active_menu = None
+    return True
+
+
+def _h_rune_equip(action, game_state, ui, screen, sound):
+    if game_state.active_menu != 'runes':
+        return False
+    try:
+        idx = int(action.rsplit('_', 1)[-1])
+    except (ValueError, IndexError, AttributeError):
+        return False
+    from runes import equip_rune
+    ok, msg = equip_rune(game_state.player, idx)
+    color = (150, 255, 150) if ok else (255, 120, 120)
+    game_state.rune_notice_text = msg
+    game_state.rune_notice_color = color
+    game_state.add_log(f"[符文] {msg}", color)
+    if ok:
+        try:
+            from events import EventType
+            equipped = getattr(game_state.player, 'equipped_runes', None) or []
+            rune = equipped[-1] if equipped else {}
+            game_state.trigger_event(EventType.RUNE_EQUIPPED, {
+                'rune_type': rune.get('rune_type'), 'rarity': rune.get('rarity', 'common'),
+            })
+        except Exception:
+            pass
+    return True
+
+
+def _h_rune_unequip(action, game_state, ui, screen, sound):
+    if game_state.active_menu != 'runes':
+        return False
+    try:
+        idx = int(action.rsplit('_', 1)[-1])
+    except (ValueError, IndexError, AttributeError):
+        return False
+    from runes import unequip_rune
+    ok, msg = unequip_rune(game_state.player, idx)
+    color = (150, 255, 150) if ok else (255, 120, 120)
+    game_state.rune_notice_text = msg
+    game_state.rune_notice_color = color
+    game_state.add_log(f"[符文] {msg}", color)
+    return True
+
+
+def _h_rune_reroll(action, game_state, ui, screen, sound):
+    """重铸符文已解锁词条: rune_reroll_eq_{i} / rune_reroll_bag_{i}。"""
+    if game_state.active_menu != 'runes':
+        return False
+    body = action[len('rune_reroll_'):] if action.startswith('rune_reroll_') else ''
+    if body.startswith('eq_'):
+        list_name = 'equipped_runes'
+        idx_raw = body[len('eq_'):]
+    elif body.startswith('bag_'):
+        list_name = 'runes'
+        idx_raw = body[len('bag_'):]
+    else:
+        return False
+    try:
+        idx = int(idx_raw)
+    except ValueError:
+        return False
+    runes_list = getattr(game_state.player, list_name, None) or []
+    if not (0 <= idx < len(runes_list)):
+        return False
+    from runes import reroll_rune_affixes
+    ok, msg, cost = reroll_rune_affixes(game_state.player, runes_list[idx])
+    color = (150, 255, 150) if ok else (255, 120, 120)
+    game_state.rune_notice_text = msg
+    game_state.rune_notice_color = color
+    game_state.add_log(f"[符文] {msg}", color)
+    if ok:
+        try:
+            import sounds
+            sounds.play('reforge')
+        except Exception:
+            pass
+        try:
+            from events import EventType
+            game_state.trigger_event(EventType.RUNE_REFORGED, {
+                'rarity': runes_list[idx].get('rarity', 'epic'),
+                'cost': cost,
+            })
+        except Exception:
+            pass
+    return True
+
+
+def _h_rune_preset(action, game_state, ui, screen, sound):
+    """符文预设保存/读取: rune_preset_save_0 / rune_preset_load_0 等。"""
+    if game_state.active_menu != 'runes':
+        return False
+    parts = action.rsplit('_', 2)
+    if len(parts) != 3:
+        return False
+    mode, idx_raw = parts[1], parts[2]
+    try:
+        idx = int(idx_raw)
+    except ValueError:
+        return False
+    from runes import save_rune_preset, load_rune_preset
+    if mode == 'save':
+        ok, msg = save_rune_preset(game_state.player, idx)
+    elif mode == 'load':
+        ok, msg = load_rune_preset(game_state.player, idx)
+    else:
+        return False
+    color = (150, 255, 150) if ok else (255, 120, 120)
+    game_state.rune_notice_text = msg
+    game_state.rune_notice_color = color
+    game_state.add_log(f"[符文预设] {msg}", color)
+    if ok:
+        try:
+            import sounds
+            sounds.play('preset')
+        except Exception:
+            pass
+        try:
+            from events import EventType
+            game_state.trigger_event(EventType.RUNE_PRESET, {'mode': mode, 'index': idx})
+        except Exception:
+            pass
+    return True
+
+
+def _h_rune_page(action, game_state, ui, screen, sound):
+    direction = action.replace('rune_page_', '')
+    page = getattr(game_state, 'rune_page', 0)
+    if direction == 'prev':
+        game_state.rune_page = max(0, page - 1)
+    elif direction == 'next':
+        game_state.rune_page = page + 1
+    return True
+
+
+def _h_rune_upgrade_bag(action, game_state, ui, screen, sound):
+    if game_state.active_menu != 'runes':
+        return False
+    try:
+        idx = int(action.rsplit('_', 1)[-1])
+    except (ValueError, IndexError, AttributeError):
+        return False
+    from runes import upgrade_rune
+    ok, msg = upgrade_rune(game_state.player, idx, equipped=False)
+    color = (150, 255, 150) if ok else (255, 120, 120)
+    game_state.rune_notice_text = msg
+    game_state.rune_notice_color = color
+    game_state.add_log(f"[符文] {msg}", color)
+    if ok:
+        try:
+            from events import EventType
+            runes_list = getattr(game_state.player, 'runes', None) or []
+            rune = runes_list[idx] if 0 <= idx < len(runes_list) else {}
+            game_state.trigger_event(EventType.RUNE_UPGRADED, {
+                'rune_type': rune.get('rune_type'), 'level': rune.get('level', 2),
+            })
+        except Exception:
+            pass
+    return True
+
+
+def _h_rune_upgrade_eq(action, game_state, ui, screen, sound):
+    if game_state.active_menu != 'runes':
+        return False
+    try:
+        idx = int(action.rsplit('_', 1)[-1])
+    except (ValueError, IndexError, AttributeError):
+        return False
+    from runes import upgrade_rune
+    ok, msg = upgrade_rune(game_state.player, idx, equipped=True)
+    color = (150, 255, 150) if ok else (255, 120, 120)
+    game_state.rune_notice_text = msg
+    game_state.rune_notice_color = color
+    game_state.add_log(f"[符文] {msg}", color)
+    if ok:
+        try:
+            from events import EventType
+            runes_list = getattr(game_state.player, 'equipped_runes', None) or []
+            rune = runes_list[idx] if 0 <= idx < len(runes_list) else {}
+            game_state.trigger_event(EventType.RUNE_UPGRADED, {
+                'rune_type': rune.get('rune_type'), 'level': rune.get('level', 2),
+            })
+        except Exception:
+            pass
+    return True
+
+
+def _h_rune_salvage(action, game_state, ui, screen, sound):
+    if game_state.active_menu != 'runes':
+        return False
+    try:
+        idx = int(action.rsplit('_', 1)[-1])
+    except (ValueError, IndexError, AttributeError):
+        return False
+    from runes import salvage_rune
+    ok, msg, gained_exp, gained_shards = salvage_rune(game_state.player, idx)
+    color = (190, 140, 255) if ok else (255, 120, 120)
+    game_state.rune_notice_text = msg
+    game_state.rune_notice_color = color
+    game_state.add_log(f"[符文] {msg}", color)
+    if ok:
+        try:
+            import sounds
+            sounds.play('salvage')
+        except Exception:
+            pass
+        try:
+            from events import EventType
+            game_state.trigger_event(EventType.RUNE_SALVAGED, {
+                'gained': gained_exp, 'shards': gained_shards, 'exp': gained_exp,
+            })
+        except Exception:
+            pass
+    return True
+
+
+def _h_rune_synthesize(game_state, ui, screen, sound):
+    if game_state.active_menu != 'runes':
+        return False
+    from runes import synthesize_rune
+    ok, msg, rune = synthesize_rune(
+        game_state.player, floor=getattr(game_state, 'dungeon_floor', 1))
+    color = (190, 140, 255) if ok else (255, 120, 120)
+    game_state.rune_notice_text = msg
+    game_state.rune_notice_color = color
+    game_state.add_log(f"[符文] {msg}", color)
+    if ok:
+        try:
+            from events import EventType
+            game_state.trigger_event(EventType.RUNE_SYNTHESIZED, {
+                'rune_type': rune.get('rune_type') if rune else None,
+                'rarity': rune.get('rarity', 'common') if rune else 'common',
+            })
+        except Exception:
+            pass
+    return True
+
+
+def _h_rune_merge_all(game_state, ui, screen, sound):
+    if game_state.active_menu != 'runes':
+        return False
+    from runes import merge_duplicate_runes
+    merged = merge_duplicate_runes(game_state.player)
+    if merged:
+        msg = f"合成成功：{len(merged)} 次升阶"
+        color = (190, 140, 255)
+        for line in merged:
+            game_state.add_log(f"[符文合成] {line}", color)
+    else:
+        msg = "没有可合成的符文（需3枚同名同品阶）"
+        color = (200, 200, 200)
+    game_state.rune_notice_text = msg
+    game_state.rune_notice_color = color
+    game_state.add_log(f"[符文] {msg}", color)
     return True
 
 
@@ -393,6 +695,19 @@ def _h_bestiary_tab(action, game_state, ui, screen, sound):
     return True
 
 
+def _h_bestiary_filter_cycle(game_state, ui, screen, sound):
+    """循环切换图鉴筛选: 已记录 -> 全部 -> 未记录。"""
+    from bestiary import BESTIARY_FILTER_MODES
+    cur = getattr(game_state, 'bestiary_filter', 'recorded')
+    try:
+        idx = BESTIARY_FILTER_MODES.index(cur)
+    except ValueError:
+        idx = 0
+    game_state.bestiary_filter = BESTIARY_FILTER_MODES[(idx + 1) % len(BESTIARY_FILTER_MODES)]
+    game_state.bestiary_scroll = 0
+    return True
+
+
 def _h_close_crafting(game_state, ui, screen, sound):
     game_state.active_menu = None
     return True
@@ -413,6 +728,434 @@ def _h_close_talent(game_state, ui, screen, sound):
     return True
 
 
+# ===== 技能管理界面 =====
+
+def _h_explore_skills(game_state, ui, screen, sound):
+    if not game_state.battle_active and game_state.state == 'game':
+        game_state.active_menu = 'skill_manage'
+        game_state.skill_notice_text = ''
+        game_state.skill_reset_confirm = False
+    return True
+
+
+# ===== 职业进阶界面 =====
+
+def _h_explore_class_advance(game_state, ui, screen, sound):
+    if not game_state.battle_active and game_state.state == 'game':
+        game_state.active_menu = 'class_advance'
+        game_state.class_notice_text = ''
+        game_state.class_advance_confirm = False
+    return True
+
+
+def _h_close_class_advance(game_state, ui, screen, sound):
+    game_state.active_menu = None
+    game_state.class_advance_confirm = False
+    return True
+
+
+def _h_class_advance_confirm(game_state, ui, screen, sound):
+    """职业进阶按钮：首次点击进入确认态，再次点击执行进阶。"""
+    if game_state.active_menu != 'class_advance':
+        return False
+    player = getattr(game_state, 'player', None)
+    if player is None:
+        return True
+    status = player.get_class_advancement_status(game_state)
+    if status.get('advanced'):
+        game_state.class_advance_confirm = False
+        game_state.class_notice_text = "已经完成职业进阶"
+        game_state.class_notice_color = (200, 200, 200)
+        return True
+    if not status.get('can_advance'):
+        game_state.class_advance_confirm = False
+        missing = "、".join(status.get('missing') or [])
+        msg = f"尚未满足进阶条件：{missing}" if missing else "尚未满足进阶条件"
+        game_state.class_notice_text = msg
+        game_state.class_notice_color = (255, 120, 120)
+        return True
+    if not getattr(game_state, 'class_advance_confirm', False):
+        game_state.class_advance_confirm = True
+        game_state.class_notice_text = "再次点击确认进阶（进阶不可逆）"
+        game_state.class_notice_color = (255, 200, 100)
+        return True
+    ok, msg = player.advance_class(game_state)
+    game_state.class_advance_confirm = False
+    if ok:
+        game_state.class_notice_text = msg
+        game_state.class_notice_color = (130, 230, 180)
+        game_state.add_log(f"[职业进阶] {msg}", (255, 215, 0))
+        try:
+            import sounds
+            sounds.play('levelup')
+        except Exception:
+            pass
+    else:
+        game_state.class_notice_text = msg
+        game_state.class_notice_color = (255, 120, 120)
+        game_state.add_log(f"[职业进阶] {msg}", (255, 120, 120))
+    return True
+
+
+def _h_close_skill_manage(game_state, ui, screen, sound):
+    game_state.active_menu = None
+    game_state.skill_reset_confirm = False
+    return True
+
+
+def _h_skill_upgrade(action, game_state, ui, screen, sound):
+    """技能管理界面点击升级: skill_manage_upgrade_{技能序号}"""
+    if game_state.active_menu != 'skill_manage':
+        return False
+    game_state.skill_reset_confirm = False
+    try:
+        idx = int(action.rsplit('_', 1)[-1])
+    except (ValueError, AttributeError):
+        return False
+    ok, msg = game_state.player.upgrade_skill(idx)
+    color = (120, 220, 140) if ok else (255, 120, 120)
+    game_state.skill_notice_text = msg
+    game_state.skill_notice_color = color
+    game_state.add_log(f"[技能] {msg}", color)
+    return True
+
+
+def _h_skill_awaken(action, game_state, ui, screen, sound):
+    """技能觉醒选择: skill_awaken_{技能序号}_{power|swift}"""
+    if game_state.active_menu != 'skill_manage':
+        return False
+    game_state.skill_reset_confirm = False
+    try:
+        parts = action.split('_')
+        idx = int(parts[2])
+        choice = parts[3]
+    except (ValueError, IndexError, AttributeError):
+        return False
+    ok, msg = game_state.player.awaken_skill(idx, choice)
+    color = (255, 215, 0) if ok else (255, 120, 120)
+    game_state.skill_notice_text = msg
+    game_state.skill_notice_color = color
+    game_state.add_log(f"[技能] {msg}", color)
+    return True
+
+
+# ===== 村庄/据点系统 =====
+
+def _h_explore_village(game_state, ui, screen, sound):
+    if not game_state.battle_active and game_state.state == 'game':
+        game_state.active_menu = 'village'
+        game_state.in_village = True
+        game_state.village_notice_text = ''
+        game_state.village_inv_page = 0
+        game_state.village_storage_page = 0
+        game_state.ensure_village_quest()
+    return True
+
+
+def _h_close_village(game_state, ui, screen, sound):
+    game_state.active_menu = None
+    game_state.in_village = False
+    game_state.village_notice_text = ''
+    return True
+
+
+def _h_village_rest(game_state, ui, screen, sound):
+    if game_state.active_menu != 'village':
+        return False
+    player = game_state.player
+    if player is None:
+        return True
+    cost = game_state.get_village_rest_cost()
+    neg_types = ('poison', 'atk_down', 'def_down', 'stun')
+    has_neg = any(b.get('type') in neg_types for b in (getattr(player, 'buffs', None) or []))
+    full = player.hp >= player.max_hp and player.mp >= player.max_mp and not has_neg
+    if full:
+        game_state.village_notice_text = "状态已满，无需休息"
+        game_state.village_notice_color = (200, 200, 200)
+        return True
+    if player.gold < cost:
+        game_state.village_notice_text = f"金币不足，休息需要 {cost} 金币"
+        game_state.village_notice_color = (255, 120, 120)
+        return True
+    player.gold -= cost
+    player.hp = player.max_hp
+    player.mp = player.max_mp
+    if getattr(player, 'buffs', None):
+        player.buffs = [b for b in player.buffs if b.get('type') not in neg_types]
+    player.stunned = False
+    msg = f"在旅店休息：恢复全部 HP/MP 并清除负面状态（花费 {cost} 金币）"
+    game_state.village_notice_text = msg
+    game_state.village_notice_color = (120, 220, 160)
+    game_state.add_log(f"[村庄] {msg}", (120, 220, 160))
+    return True
+
+
+def _h_village_claim_quest(game_state, ui, screen, sound):
+    if game_state.active_menu != 'village':
+        return False
+    ok, msg, gold, shards = game_state.claim_village_quest()
+    game_state.village_notice_text = msg
+    game_state.village_notice_color = (255, 215, 0) if ok else (255, 120, 120)
+    game_state.add_log(f"[悬赏] {msg}", game_state.village_notice_color)
+    return True
+
+
+def _h_village_open_storage(game_state, ui, screen, sound):
+    if game_state.active_menu != 'village':
+        return False
+    game_state.active_menu = 'village_storage'
+    game_state.in_village = True
+    game_state.village_notice_text = ''
+    game_state.village_inv_page = 0
+    game_state.village_storage_page = 0
+    return True
+
+
+def _h_close_village_storage(game_state, ui, screen, sound):
+    if game_state.active_menu != 'village_storage':
+        return False
+    game_state.active_menu = 'village'
+    game_state.in_village = True
+    game_state.village_notice_text = ''
+    return True
+
+
+def _h_village_store(action, game_state, ui, screen, sound):
+    """背包物品存入仓库: village_store_{背包索引}"""
+    if game_state.active_menu != 'village_storage':
+        return False
+    try:
+        idx = int(action.rsplit('_', 1)[-1])
+    except (ValueError, AttributeError):
+        return False
+    player = game_state.player
+    inv = getattr(player, 'inventory', None) or []
+    if not (0 <= idx < len(inv)):
+        return False
+    item = inv.pop(idx)
+    if not hasattr(player, 'storage') or player.storage is None:
+        player.storage = []
+    player.storage.append(item)
+    game_state.village_notice_text = f"已存入仓库：{item.get('name', '物品')}"
+    game_state.village_notice_color = (150, 220, 160)
+    return True
+
+
+def _h_village_take(action, game_state, ui, screen, sound):
+    """仓库物品取出到背包: village_take_{仓库索引}"""
+    if game_state.active_menu != 'village_storage':
+        return False
+    try:
+        idx = int(action.rsplit('_', 1)[-1])
+    except (ValueError, AttributeError):
+        return False
+    player = game_state.player
+    storage = getattr(player, 'storage', None) or []
+    if not (0 <= idx < len(storage)):
+        return False
+    item = storage.pop(idx)
+    player.inventory.append(item)
+    game_state.village_notice_text = f"已取出物品：{item.get('name', '物品')}"
+    game_state.village_notice_color = (255, 200, 120)
+    return True
+
+
+def _h_village_page(action, game_state, ui, screen, sound):
+    """仓库翻页: village_inv_page_prev/next, village_storage_page_prev/next"""
+    if game_state.active_menu != 'village_storage':
+        return False
+    if action.startswith('village_inv_page_'):
+        attr = 'village_inv_page'
+        direction = -1 if action.endswith('prev') else 1
+    elif action.startswith('village_storage_page_'):
+        attr = 'village_storage_page'
+        direction = -1 if action.endswith('prev') else 1
+    else:
+        return False
+    page = int(getattr(game_state, attr, 0) or 0) + direction
+    setattr(game_state, attr, max(0, page))
+    return True
+
+
+def _h_village_goto_shop(game_state, ui, screen, sound):
+    if game_state.active_menu != 'village':
+        return False
+    game_state.in_village = False
+    game_state.active_menu = None
+    if not game_state.shop_inventory:
+        game_state.refresh_shop()
+    game_state.state = 'shop'
+    game_state.selected_shop_index = 0
+    game_state.shop_page = 0
+    return True
+
+
+def _h_village_goto_crafting(game_state, ui, screen, sound):
+    if game_state.active_menu != 'village':
+        return False
+    game_state.in_village = False
+    game_state.active_menu = 'crafting'
+    game_state.crafting_category = 'all'
+    game_state.selected_craft_index = 0
+    game_state.crafting_scroll = 0
+    return True
+
+
+# ===== 星轨先知 NPC 对话 / 星辉占卜 =====
+
+def _h_npc_open_dialogue(game_state, ui, screen, sound):
+    if not game_state.battle_active and game_state.state == 'game':
+        game_state.active_menu = 'npc_dialogue'
+        game_state.in_village = True
+        game_state.npc_dialogue_stage = 'greeting'
+        game_state.npc_notice_text = ''
+        game_state.npc_notice_color = (255, 255, 255)
+        game_state.npc_pending_blessing = None
+        game_state.npc_divination_cards = []
+    return True
+
+
+def _h_close_npc_dialogue(game_state, ui, screen, sound):
+    game_state.active_menu = 'village'
+    game_state.in_village = True
+    game_state.npc_notice_text = ''
+    game_state.npc_dialogue_stage = 'greeting'
+    game_state.npc_pending_blessing = None
+    game_state.npc_divination_cards = []
+    return True
+
+
+def _h_npc_talk_prophecy(game_state, ui, screen, sound):
+    if game_state.active_menu != 'npc_dialogue':
+        return False
+    game_state.npc_dialogue_stage = 'prophecy'
+    game_state.npc_notice_text = ''
+    return True
+
+
+def _h_npc_open_divination(game_state, ui, screen, sound):
+    if game_state.active_menu != 'npc_dialogue':
+        return False
+    from npc_system import get_divination_cost, roll_divination_cards
+    player = game_state.player
+    if player is None:
+        return True
+    blessing = getattr(player, 'npc_blessing', None)
+    if isinstance(blessing, dict):
+        left = int(blessing.get('battles_left', 0) or 0)
+        game_state.npc_notice_text = f"{blessing.get('name', '星辉')}仍在生效（剩余 {left} 场战斗），无法再次占卜"
+        game_state.npc_notice_color = (255, 200, 100)
+        return True
+    cost = get_divination_cost(game_state)
+    if int(getattr(player, 'gold', 0) or 0) < cost:
+        game_state.npc_notice_text = f"金币不足，星轨占卜需要 {cost} 金币"
+        game_state.npc_notice_color = (255, 120, 120)
+        return True
+    game_state.npc_divination_cards = roll_divination_cards()
+    game_state.npc_dialogue_stage = 'divination'
+    game_state.npc_notice_text = ''
+    game_state.npc_pending_blessing = None
+    return True
+
+
+def _h_npc_pick_card(action, game_state, ui, screen, sound):
+    """选择一张星牌: npc_pick_{0..2}"""
+    if game_state.active_menu != 'npc_dialogue':
+        return False
+    if getattr(game_state, 'npc_dialogue_stage', '') != 'divination':
+        return False
+    try:
+        idx = int(action.rsplit('_', 1)[-1])
+    except (ValueError, AttributeError):
+        return False
+    cards = list(getattr(game_state, 'npc_divination_cards', None) or [])
+    if idx < 0 or idx >= len(cards):
+        return True
+    player = game_state.player
+    if player is None:
+        return True
+    from npc_system import DIVINATION_BATTLES, get_divination_cost
+    cost = get_divination_cost(game_state)
+    if int(getattr(player, 'gold', 0) or 0) < cost:
+        game_state.npc_notice_text = f"金币不足，星轨占卜需要 {cost} 金币"
+        game_state.npc_notice_color = (255, 120, 120)
+        return True
+    blessing = cards[idx]
+    player.gold -= cost
+    player.apply_npc_blessing(blessing)
+    game_state.npc_pending_blessing = dict(blessing)
+    game_state.npc_dialogue_stage = 'result'
+    game_state.npc_notice_text = f"获得 {blessing.get('name', '星辉')}（持续 {DIVINATION_BATTLES} 场战斗）"
+    game_state.npc_notice_color = blessing.get('color', (200, 170, 255))
+    game_state.add_log(f"[星轨占卜] 花费 {cost} 金币，获得{blessing.get('name', '星辉')}，持续 {DIVINATION_BATTLES} 场战斗",
+                       blessing.get('color', (200, 170, 255)))
+    try:
+        import sounds
+        sounds.play('achievement')
+    except Exception:
+        pass
+    return True
+
+
+def _h_npc_back_greeting(game_state, ui, screen, sound):
+    if game_state.active_menu != 'npc_dialogue':
+        return False
+    game_state.npc_dialogue_stage = 'greeting'
+    game_state.npc_notice_text = ''
+    game_state.npc_pending_blessing = None
+    game_state.npc_divination_cards = []
+    return True
+
+
+def _h_village_goto_runes(game_state, ui, screen, sound):
+    if game_state.active_menu != 'village':
+        return False
+    game_state.in_village = False
+    game_state.active_menu = 'runes'
+    game_state.rune_page = 0
+    game_state.rune_notice_text = ''
+    return True
+
+
+def _h_skill_reset(game_state, ui, screen, sound):
+    """技能洗点(二次确认, 金币费用与界面一致)"""
+    if game_state.active_menu != 'skill_manage':
+        return False
+    player = game_state.player
+    cost = 100 + max(0, int(getattr(game_state, 'dungeon_floor', 1) or 1)) * 30
+    spent = sum(max(0, lv - 1) for lv in getattr(player, 'skill_levels', []))
+    has_awaken = any(getattr(player, 'skill_awakenings', []) or [])
+    if spent <= 0 and not has_awaken:
+        game_state.skill_reset_confirm = False
+        game_state.skill_notice_text = "尚未学习任何技能等级"
+        game_state.skill_notice_color = (200, 200, 200)
+        return True
+    if player.gold < cost:
+        game_state.skill_reset_confirm = False
+        msg = f"金币不足，重置技能需要 {cost} 金币"
+        game_state.skill_notice_text = msg
+        game_state.skill_notice_color = (255, 100, 100)
+        game_state.add_log(f"[技能] {msg}", (255, 100, 100))
+        return True
+    if not getattr(game_state, 'skill_reset_confirm', False):
+        game_state.skill_reset_confirm = True
+        msg = f"再次点击确认重置技能（花费 {cost} 金币）"
+        game_state.skill_notice_text = msg
+        game_state.skill_notice_color = (255, 200, 100)
+        return True
+    game_state.skill_reset_confirm = False
+    ok, msg, refunded = player.reset_skills()
+    if ok:
+        player.gold -= cost
+        msg = f"{msg} (花费 {cost} 金币)"
+        game_state.skill_notice_color = (255, 180, 80)
+    else:
+        game_state.skill_notice_color = (200, 200, 200)
+    game_state.skill_notice_text = msg
+    game_state.add_log(f"[技能] {msg}", game_state.skill_notice_color)
+    return True
+
+
 def _h_talent_learn(action, game_state, ui, screen, sound):
     """鼠标点击天赋卡学习: talent_learn_{系序号}_{天赋序号}"""
     try:
@@ -422,6 +1165,7 @@ def _h_talent_learn(action, game_state, ui, screen, sound):
         return False
     if game_state.active_menu != 'talent':
         return False
+    game_state.talent_reset_confirm = False
     from talents import TALENT_TREES
     branch_keys = list(TALENT_TREES.keys())
     if not (0 <= bi < len(branch_keys)):
@@ -463,8 +1207,14 @@ def _h_talent_reset(game_state, ui, screen, sound):
         game_state.add_log("[天赋] 尚未学习任何天赋", (200, 200, 200))
         return True
     if player.gold < cost:
+        game_state.talent_reset_confirm = False
         game_state.add_log(f"[天赋] 金币不足，重置需要 {cost} 金币", (255, 100, 100))
         return True
+    if not getattr(game_state, 'talent_reset_confirm', False):
+        game_state.talent_reset_confirm = True
+        game_state.add_log(f"[天赋] 再次按 R 或点击确认重置天赋（花费 {cost} 金币）", (255, 200, 100))
+        return True
+    game_state.talent_reset_confirm = False
     success, msg, refunded = player.reset_talents()
     if success:
         player.gold -= cost
@@ -573,6 +1323,96 @@ def _h_close_equipment(game_state, ui, screen, sound):
     return True
 
 
+def _h_equip_auto_best(game_state, ui, screen, sound):
+    if game_state.active_menu != 'equipment':
+        return False
+    from items import auto_equip_best
+    changes = auto_equip_best(game_state.player)
+    if changes:
+        msg = f"已自动更换 {len(changes)} 件更优装备"
+        color = (150, 255, 150)
+        for slot, name, _ in changes:
+            game_state.add_log(f"[自动装备] {name}", color)
+    else:
+        msg = "当前已是最优装备（背包无可替换装备）"
+        color = (200, 200, 200)
+    game_state.equip_notice_text = msg
+    game_state.equip_notice_color = color
+    game_state.add_log(f"[装备] {msg}", color)
+    return True
+
+
+def _h_equip_reforge(game_state, ui, screen, sound):
+    """重铸装备确认框内装备的全部词条(已装备时对称更新属性)。"""
+    if game_state.active_menu != 'equipment':
+        return False
+    slot = getattr(game_state, 'equip_confirm_dialog', None)
+    if not slot:
+        return False
+    item = game_state.player.equipped_items.get(slot)
+    if not item:
+        return False
+    from affixes import reroll_item_affixes
+    ok, msg, cost = reroll_item_affixes(
+        game_state.player, item, floor=getattr(game_state, 'dungeon_floor', 1))
+    color = (150, 255, 150) if ok else (255, 120, 120)
+    game_state.equip_notice_text = msg
+    game_state.equip_notice_color = color
+    game_state.add_log(f"[装备重铸] {msg}", color)
+    if ok:
+        try:
+            import sounds
+            sounds.play('reforge')
+        except Exception:
+            pass
+        try:
+            from events import EventType
+            game_state.trigger_event(EventType.EQUIPMENT_REFORGED, {
+                'rarity': item.get('rarity', 'common'),
+                'cost': cost,
+            })
+        except Exception:
+            pass
+    return True
+
+
+def _h_equip_preset(action, game_state, ui, screen, sound):
+    """装备预设保存/读取: equip_preset_save_0 / equip_preset_load_0 等。"""
+    if game_state.active_menu != 'equipment':
+        return False
+    parts = action.rsplit('_', 2)
+    if len(parts) != 3:
+        return False
+    mode, idx_raw = parts[1], parts[2]
+    try:
+        idx = int(idx_raw)
+    except ValueError:
+        return False
+    from items import save_equipment_preset, load_equipment_preset
+    if mode == 'save':
+        ok, msg = save_equipment_preset(game_state.player, idx)
+    elif mode == 'load':
+        ok, msg = load_equipment_preset(game_state.player, idx)
+    else:
+        return False
+    color = (150, 255, 150) if ok else (255, 120, 120)
+    game_state.equip_notice_text = msg
+    game_state.equip_notice_color = color
+    game_state.add_log(f"[装备预设] {msg}", color)
+    if ok:
+        try:
+            import sounds
+            sounds.play('preset')
+        except Exception:
+            pass
+        try:
+            from events import EventType
+            game_state.trigger_event(EventType.EQUIPMENT_PRESET, {'mode': mode, 'index': idx})
+        except Exception:
+            pass
+    return True
+
+
 def _h_equip_unequip(action, game_state, ui, screen, sound):
     slot_name = action.replace('equip_unequip_', '')
     game_state.equip_confirm_dialog = slot_name
@@ -607,10 +1447,25 @@ def _h_class_select(action, game_state, ui, screen, sound):
     return True
 
 
+def finish_battle_inventory_action(game_state):
+    """战斗内使用物品/更换装备后返回战斗并消耗一个回合。"""
+    from combat import CombatSystem
+    game_state.state = 'game'
+    game_state.active_menu = 'action'
+    game_state.selected_item_index = -1
+    result = CombatSystem.perform_item_action(game_state)
+    loop = getattr(game_state, '_combat_loop', None)
+    if loop is not None:
+        loop._on_turn_result(result)
+    elif game_state.battle_active and not game_state.game_over:
+        game_state.active_menu = 'action'
+    return result
+
+
 def _h_inventory_use(game_state, ui, screen, sound):
     if game_state.state != 'inventory':
         return False
-    from items import use_item, equip_item
+    from items import use_item
     inventory = game_state.player.inventory
     filtered = game_state.get_display_inventory()
     if 0 <= game_state.selected_item_index < len(filtered):
@@ -624,6 +1479,8 @@ def _h_inventory_use(game_state, ui, screen, sound):
                 else:
                     inventory.remove(item)
                 game_state.selected_item_index = max(0, min(game_state.selected_item_index, len(filtered) - 2))
+                if game_state.battle_active:
+                    finish_battle_inventory_action(game_state)
     return True
 
 
@@ -642,6 +1499,8 @@ def _h_inventory_equip(game_state, ui, screen, sound):
                     game_state.add_log(message, (100, 200, 255))
                     inventory.remove(item)
                     game_state.selected_item_index = max(0, min(game_state.selected_item_index, len(filtered) - 2))
+                    if game_state.battle_active:
+                        finish_battle_inventory_action(game_state)
                 else:
                     game_state.add_log(f"装备失败: {message}", (255, 120, 120))
             else:
@@ -651,6 +1510,33 @@ def _h_inventory_equip(game_state, ui, screen, sound):
     except Exception as e:
         game_state.add_log(f"装备异常: {str(e)}", (255, 100, 100))
     return True
+
+
+def dismantle_inventory_selection(game_state):
+    """分解背包中选中的非神品装备为神铸精粹。"""
+    if game_state.state != 'inventory':
+        return False
+    inventory = game_state.player.inventory
+    filtered = game_state.get_display_inventory()
+    if 0 <= game_state.selected_item_index < len(filtered):
+        item = filtered[game_state.selected_item_index]
+        from items import dismantle_item
+        success, essence, message = dismantle_item(game_state.player, item)
+        if success:
+            game_state.add_log(message, (200, 140, 255))
+            try:
+                import sounds
+                sounds.play('salvage')
+            except Exception:
+                pass
+            game_state.selected_item_index = max(0, min(game_state.selected_item_index, len(filtered) - 2))
+        else:
+            game_state.add_log(message, (255, 180, 100))
+    return True
+
+
+def _h_inventory_dismantle(game_state, ui, screen, sound):
+    return dismantle_inventory_selection(game_state)
 
 
 def _h_inventory_discard(game_state, ui, screen, sound):
@@ -676,10 +1562,112 @@ def _h_inventory_sell(game_state, ui, screen, sound):
         item = filtered[game_state.selected_item_index]
         sell_price = item.get('sell_price', item.get('buy_price', 0) // 2)
         game_state.player.gold += sell_price
+        try:
+            import sounds
+            sounds.play('coin')
+        except Exception:
+            pass
         from items import item_text_label
         game_state.add_log(f"出售了 {item_text_label(item)}，获得 {sell_price} 金币", (255, 200, 100))
         inventory.remove(item)
         game_state.selected_item_index = max(0, min(game_state.selected_item_index, len(filtered) - 2))
+    return True
+
+
+def _h_inventory_bulk_sell(game_state, ui, screen, sound):
+    """请求批量出售当前筛选下所有普通/精良装备(弹出二次确认)。"""
+    if game_state.state != 'inventory':
+        return False
+    targets = game_state.get_bulk_equipment_targets()
+    if not targets:
+        game_state.add_log("当前没有可批量出售的普通/精良装备", (255, 200, 100))
+        game_state.inventory_bulk_confirm = None
+        return True
+    game_state.inventory_bulk_confirm = 'sell'
+    return True
+
+
+def _h_inventory_bulk_dismantle(game_state, ui, screen, sound):
+    """请求批量分解当前筛选下所有普通/精良装备(弹出二次确认)。"""
+    if game_state.state != 'inventory':
+        return False
+    targets = game_state.get_bulk_equipment_targets()
+    if not targets:
+        game_state.add_log("当前没有可批量分解的普通/精良装备", (255, 200, 100))
+        game_state.inventory_bulk_confirm = None
+        return True
+    game_state.inventory_bulk_confirm = 'dismantle'
+    return True
+
+
+def _h_inventory_bulk_confirm_cancel(game_state, ui, screen, sound):
+    game_state.inventory_bulk_confirm = None
+    return True
+
+
+def _h_inventory_bulk_confirm_yes(game_state, ui, screen, sound):
+    mode = getattr(game_state, 'inventory_bulk_confirm', None)
+    game_state.inventory_bulk_confirm = None
+    if game_state.state != 'inventory' or mode not in ('sell', 'dismantle'):
+        return False
+    player = game_state.player
+    inventory = player.inventory
+    targets = game_state.get_bulk_equipment_targets()
+    if not targets:
+        game_state.add_log("当前没有可批量处理的普通/精良装备", (255, 200, 100))
+        return True
+    count = 0
+    if mode == 'sell':
+        total_gold = 0
+        for item in targets:
+            if item not in inventory:
+                continue
+            sell_price = item.get('sell_price', item.get('buy_price', 0) // 2)
+            total_gold += sell_price
+            inventory.remove(item)
+            count += 1
+        player.gold = int(getattr(player, 'gold', 0) or 0) + total_gold
+        if count:
+            try:
+                import sounds
+                sounds.play('coin')
+            except Exception:
+                pass
+            try:
+                from events import EventType
+                game_state.trigger_event(EventType.INVENTORY_BULK, {
+                    'mode': 'sell', 'count': count, 'gain': total_gold,
+                })
+            except Exception:
+                pass
+            game_state.add_log(
+                f"批量出售了 {count} 件普通/精良装备，获得 {total_gold} 金币", (255, 200, 100))
+    else:
+        from items import dismantle_item
+        total_essence = 0
+        for item in targets:
+            success, essence, _msg = dismantle_item(player, item)
+            if success:
+                count += 1
+                total_essence += essence
+        if count:
+            try:
+                import sounds
+                sounds.play('salvage')
+            except Exception:
+                pass
+            try:
+                from events import EventType
+                game_state.trigger_event(EventType.INVENTORY_BULK, {
+                    'mode': 'dismantle', 'count': count, 'gain': total_essence,
+                })
+            except Exception:
+                pass
+            game_state.add_log(
+                f"批量分解了 {count} 件普通/精良装备，获得 神铸精粹 x{total_essence}", (200, 140, 255))
+    if not count:
+        game_state.add_log("没有可批量处理的普通/精良装备", (255, 200, 100))
+    game_state.selected_item_index = -1
     return True
 
 
@@ -706,7 +1694,7 @@ def _h_inventory_filter(action, game_state, ui, screen, sound):
     if game_state.state != 'inventory':
         return False
     filter_key = action.replace('inventory_filter_', '')
-    if filter_key not in ('all', 'consumable', 'equipment'):
+    if filter_key not in ('all', 'consumable', 'equipment', 'material'):
         return False
     game_state.inventory_filter = filter_key
     game_state.selected_item_index = 0
@@ -840,9 +1828,30 @@ def _h_pause_menu(action, game_state, ui, screen, sound):
     elif option_key == 'main_menu':
         game_state.reset_to_main_menu()
     elif option_key == 'quit':
+        game_state.record_mode_result()
         pygame.quit()
         sys.exit()
     return True
+
+
+def _apply_volume_only(game_state, sound=None):
+    """立即将音效音量设置同步到混音通道、合成音效与按钮点击音效。"""
+    sound_vol = max(0.0, min(1.0, game_state.settings.get('sound_volume', 100) / 100.0))
+    try:
+        for channel in range(pygame.mixer.get_num_channels()):
+            pygame.mixer.Channel(channel).set_volume(sound_vol)
+    except Exception:
+        pass
+    try:
+        import sounds
+        sounds.init_volume(sound_vol)
+    except Exception:
+        pass
+    if sound:
+        try:
+            sound.set_volume(sound_vol)
+        except Exception:
+            pass
 
 
 def _h_settings_item(action, game_state, ui, screen, sound):
@@ -851,20 +1860,16 @@ def _h_settings_item(action, game_state, ui, screen, sound):
     item_idx = int(action.replace('settings_item_', ''))
     game_state.settings_selection = item_idx
     adjust_setting(game_state, item_idx)
+    # 音效音量调整后立即生效, 方便实时试听
+    if 0 <= item_idx < len(SETTINGS_ITEMS) and SETTINGS_ITEMS[item_idx].get('key') == 'sound_volume':
+        _apply_volume_only(game_state, sound)
     return True
 
 
 def _apply_settings_runtime(game_state, ui, screen, sound):
     """应用设置到当前窗口、UI和音频，供鼠标保存路径复用。"""
     from settings import SCREEN_SIZES, WINDOW_MODES
-    try:
-        pygame.mixer.music.set_volume(game_state.settings.get('music_volume', 80) / 100.0)
-        for channel in range(pygame.mixer.get_num_channels()):
-            pygame.mixer.Channel(channel).set_volume(game_state.settings.get('sound_volume', 100) / 100.0)
-    except Exception:
-        pass
-    if sound:
-        sound.set_volume(game_state.settings.get('sound_volume', 100) / 100.0)
+    _apply_volume_only(game_state, sound)
 
     size_idx = max(0, min(len(SCREEN_SIZES) - 1, int(game_state.settings.get('screen_size', 1))))
     mode_idx = max(0, min(len(WINDOW_MODES) - 1, int(game_state.settings.get('window_mode', 0))))
@@ -916,6 +1921,7 @@ def _h_reset_confirm_yes(game_state, ui, screen, sound):
     game_state.settings = reset_settings()
     game_state.settings_selection = 0
     game_state.reset_confirm = False
+    _apply_volume_only(game_state, sound)
     return True
 
 
@@ -945,6 +1951,7 @@ def _h_unsaved_confirm_discard(game_state, ui, screen, sound):
         return False
     if hasattr(game_state, 'original_settings'):
         game_state.settings = game_state.original_settings.copy()
+    _apply_volume_only(game_state, sound)
     game_state.state = 'pause_menu' if getattr(game_state, 'previous_state', None) == 'pause_menu' else 'main_menu'
     game_state.unsaved_changes_confirm = False
     return True
@@ -1006,6 +2013,8 @@ _ACTION_REGISTRY = {
     'explore_shop': _h_explore_shop,
     'explore_equipment': _h_explore_equipment,
     'explore_talent': _h_explore_talent,
+    'explore_skills': _h_explore_skills,
+    'explore_village': _h_explore_village,
     'explore_status': _h_explore_status,
     'explore_save': _h_explore_save,
     'explore_load': _h_explore_load,
@@ -1014,10 +2023,13 @@ _ACTION_REGISTRY = {
     'explore_bestiary': _h_explore_bestiary,
     'explore_rebirth': _h_explore_rebirth,
     'explore_help': _h_explore_help,
+    'explore_runes': _h_explore_runes,
+    'explore_map': _h_explore_map,
 
     # 关闭面板
     'close_crafting': _h_close_crafting,
     'close_bestiary': _h_close_bestiary,
+    'bestiary_filter_cycle': _h_bestiary_filter_cycle,
     'close_room_select': _h_close_room_select,
     'event_result_close': _h_event_result_close,
     'close_save_slot': _h_close_save_slot,
@@ -1028,7 +2040,31 @@ _ACTION_REGISTRY = {
     'close_equipment': _h_close_equipment,
     'close_talent': _h_close_talent,
     'talent_reset': _h_talent_reset,
+    'close_skill_manage': _h_close_skill_manage,
+    'skill_reset': _h_skill_reset,
+    'explore_class_advance': _h_explore_class_advance,
+    'close_class_advance': _h_close_class_advance,
+    'class_advance_confirm': _h_class_advance_confirm,
+    'close_village': _h_close_village,
+    'close_village_storage': _h_close_village_storage,
+    'npc_open_dialogue': _h_npc_open_dialogue,
+    'close_npc_dialogue': _h_close_npc_dialogue,
+    'npc_talk_prophecy': _h_npc_talk_prophecy,
+    'npc_open_divination': _h_npc_open_divination,
+    'npc_back_greeting': _h_npc_back_greeting,
+    'village_rest': _h_village_rest,
+    'village_claim_quest': _h_village_claim_quest,
+    'village_open_storage': _h_village_open_storage,
+    'village_goto_shop': _h_village_goto_shop,
+    'village_goto_crafting': _h_village_goto_crafting,
+    'village_goto_runes': _h_village_goto_runes,
     'close_rebirth': _h_close_rebirth,
+    'close_runes': _h_close_runes,
+    'close_map': _h_close_map,
+    'rune_merge_all': _h_rune_merge_all,
+    'rune_synthesize': _h_rune_synthesize,
+    'equip_auto_best': _h_equip_auto_best,
+    'equip_reforge': _h_equip_reforge,
 
     # 装备操作
     'confirm_unequip': _h_confirm_unequip,
@@ -1037,9 +2073,14 @@ _ACTION_REGISTRY = {
     # 背包操作
     'inventory_use': _h_inventory_use,
     'inventory_equip': _h_inventory_equip,
+    'inventory_dismantle': _h_inventory_dismantle,
     'inventory_discard': _h_inventory_discard,
     'inventory_sort_cycle': _h_inventory_sort_cycle,
     'inventory_sell': _h_inventory_sell,
+    'inventory_bulk_sell': _h_inventory_bulk_sell,
+    'inventory_bulk_dismantle': _h_inventory_bulk_dismantle,
+    'inventory_bulk_confirm_yes': _h_inventory_bulk_confirm_yes,
+    'inventory_bulk_confirm_cancel': _h_inventory_bulk_confirm_cancel,
     'inventory_page_prev': _h_inventory_page_prev,
     'inventory_page_next': _h_inventory_page_next,
 
@@ -1081,17 +2122,34 @@ _PREFIX_HANDLERS = {
     'event_choice_': _h_event_choice,
     'talent_learn_': _h_talent_learn,
     'talent_branch_': _h_talent_branch,
+    'skill_manage_upgrade_': _h_skill_upgrade,
+    'skill_awaken_': _h_skill_awaken,
+    'village_store_': _h_village_store,
+    'village_take_': _h_village_take,
+    'npc_pick_': _h_npc_pick_card,
+    'village_inv_page_': _h_village_page,
+    'village_storage_page_': _h_village_page,
     'ach_cat_': _h_ach_cat,
     'ach_rarity_': _h_ach_rarity,
     'ach_card_': _h_ach_card,
     'craft_select_': _h_craft_select,
     'craft_cat_': _h_craft_cat,
     'bestiary_tab_': _h_bestiary_tab,
+    'rune_equip_': _h_rune_equip,
+    'rune_unequip_': _h_rune_unequip,
+    'rune_upgrade_bag_': _h_rune_upgrade_bag,
+    'rune_upgrade_eq_': _h_rune_upgrade_eq,
+    'rune_salvage_': _h_rune_salvage,
+    'rune_reroll_': _h_rune_reroll,
+    'rune_preset_': _h_rune_preset,
+    'rune_page_': _h_rune_page,
+    'map_travel_': _h_map_travel,
     'slot_save_': _h_slot_save,
     'slot_load_': _h_slot_load,
     'slot_select_': _h_slot_select,
     'equip_unequip_': _h_equip_unequip,
     'equip_select_': _h_equip_select,
+    'equip_preset_': _h_equip_preset,
     'class_select_': _h_class_select,
     'inventory_select_': _h_inventory_select,
     'inventory_filter_': _h_inventory_filter,
@@ -1136,6 +2194,30 @@ def update_hover_selection(game_state, ui, mouse_pos):
                 class_key = button['action'].replace('class_select_', '')
                 game_state.selected_class = list(character.CLASSES.keys()).index(class_key)
                 break
+
+    elif game_state.state == 'game' and game_state.battle_active:
+        # 战斗菜单: 鼠标悬停同步键盘选中项, 点击即可直接执行
+        if game_state.active_menu in ('action', None):
+            for idx, rect in getattr(game_state, 'ui_battle_action_rects', None) or []:
+                if rect.collidepoint(mouse_pos):
+                    game_state.selected_action = idx
+                    break
+        elif game_state.active_menu == 'skills':
+            for idx, rect in getattr(game_state, 'ui_skill_card_rects', None) or []:
+                if rect.collidepoint(mouse_pos):
+                    if hasattr(game_state.player, 'selected_skill_index'):
+                        game_state.player.selected_skill_index = idx
+                    break
+        elif game_state.active_menu == 'escape_confirm':
+            hover_key = None
+            for key, rect in (getattr(game_state, 'ui_escape_confirm_rects', None) or {}).items():
+                if rect.collidepoint(mouse_pos):
+                    hover_key = key
+                    break
+            game_state.battle_escape_hover = hover_key
+        elif game_state.active_menu == 'enemy_info':
+            close_rect = getattr(game_state, 'ui_enemy_info_close_rect', None)
+            game_state.battle_enemy_close_hover = bool(close_rect and close_rect.collidepoint(mouse_pos))
 
     elif game_state.state == 'settings':
         for button in ui.buttons:

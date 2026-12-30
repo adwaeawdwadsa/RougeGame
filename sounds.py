@@ -7,6 +7,18 @@ SFX_FILES = {
     'hit': 'battle_hit.wav',
     'skill': 'skill_cast.wav',
     'levelup': 'level_up.wav',
+    'crit': 'crit.wav',
+    'potion': 'potion.wav',
+    'equip': 'equip.wav',
+    'coin': 'coin.wav',
+    'victory': 'victory.wav',
+    'defeat': 'defeat.wav',
+    # 成就/重铸/预设/商店/分解音效
+    'achievement': 'achievement.wav',
+    'reforge': 'reforge.wav',
+    'preset': 'preset.wav',
+    'buy': 'buy.wav',
+    'salvage': 'salvage.wav',
 }
 
 _sounds = {}
@@ -47,6 +59,8 @@ def play(name):
             return
     if snd:
         try:
+            # 播放前同步当前音量, 确保设置界面调整后立即生效
+            snd.set_volume(_volume)
             snd.play()
         except Exception:
             pass

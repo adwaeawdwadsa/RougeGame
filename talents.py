@@ -22,6 +22,48 @@ def get_reset_cost(dungeon_floor):
     return 200 + max(0, dungeon_floor) * 50
 
 
+# 天赋属性显示: 百分比属性集合与中文标签(供天赋界面与提示共用)
+TALENT_PCT_STATS = {
+    'crit_rate', 'crit_damage', 'double_strike_chance', 'execute_threshold',
+    'armor_pierce', 'dmg_reduction', 'thorns', 'status_resist',
+    'elem_damage_mult', 'elem_resist', 'skill_power_mult', 'cooldown_reduction',
+    'gold_bonus', 'exp_bonus', 'lifesteal', 'dodge_rate',
+    'hp_regen_pct', 'mp_regen_pct', 'guard_bonus', 'low_hp_dr',
+    'boss_damage', 'elem_penetration',
+}
+
+TALENT_STAT_LABELS = {
+    'attack': '攻击力', 'defense': '防御力', 'max_hp': '最大生命', 'max_mp': '最大魔力',
+    'speed': '速度', 'crit_rate': '暴击率', 'crit_damage': '暴击伤害',
+    'double_strike_chance': '连击率', 'execute_threshold': '斩杀线', 'armor_pierce': '破甲',
+    'dmg_reduction': '伤害减免', 'hp_regen': '生命回复', 'hp_regen_pct': '生命回复',
+    'thorns': '荆棘反伤', 'status_resist': '状态抗性', 'guard_bonus': '守护强化',
+    'low_hp_dr': '背水减伤', 'elem_damage_mult': '元素伤害', 'elem_resist': '元素抗性',
+    'fire_dmg': '火焰伤害', 'ice_dmg': '冰霜伤害', 'lightning_dmg': '雷电伤害',
+    'poison_dmg': '毒素伤害', 'shadow_dmg': '暗影伤害', 'elem_penetration': '元素穿透',
+    'skill_power_mult': '技能效果', 'gold_bonus': '金币获取', 'exp_bonus': '经验获取',
+    'lifesteal': '生命汲取', 'dodge_rate': '闪避率', 'mp_regen': '魔力回复',
+    'mp_regen_pct': '魔力回复', 'boss_damage': '猎杀增伤',
+    'cooldown_reduction': '冷却缩减',
+}
+
+
+def format_talent_bonus_text(talent, level):
+    """格式化天赋在指定等级的全部加成文本, 如 '速度+10，闪避率+5%'。"""
+    if not talent or level <= 0:
+        return ''
+    bonus = get_talent_bonus_map(talent)
+    parts = []
+    for stat, per_level in bonus.items():
+        val = per_level * level
+        if isinstance(val, float) and val.is_integer():
+            val = int(val)
+        unit = '%' if stat in TALENT_PCT_STATS else ''
+        label = TALENT_STAT_LABELS.get(stat, stat)
+        parts.append(f"{label}+{val}{unit}")
+    return '，'.join(parts)
+
+
 def get_talent_bonus_map(talent):
     """获取天赋每级提供的全部属性加成 {stat: value}（终极天赋支持多属性）"""
     if not talent:

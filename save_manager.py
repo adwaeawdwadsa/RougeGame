@@ -1,13 +1,44 @@
 # -*- coding: utf-8 -*-
 """存档/读档管理：3 个槽位 + 自动存档"""
+import copy
 import json
 import os
+import random
 import time
 
 from settings import DATA_DIR
+from utils import atomic_write_json
 
 SAVE_DIR = os.path.join(DATA_DIR, 'saves')
 SLOT_COUNT = 3
+SAVE_VERSION = 2
+SUPPORTED_SAVE_VERSIONS = (1, 2)
+
+
+def _read_save_json(path):
+    """读取存档 JSON；主文件损坏时回退到 .bak 备份。
+
+    返回 (data, used_backup, error_message)：
+    - 文件不存在: (None, False, '存档不存在')
+    - 主文件损坏且无可用备份: (None, False, '存档损坏: ...')
+    - 从备份恢复: (data, True, None)
+    """
+    if not os.path.exists(path):
+        return None, False, '存档不存在'
+    main_err = None
+    try:
+        with open(path, 'r', encoding='utf-8') as f:
+            return json.load(f), False, None
+    except Exception as e:
+        main_err = e
+    bak_path = path + '.bak'
+    if os.path.exists(bak_path):
+        try:
+            with open(bak_path, 'r', encoding='utf-8') as f:
+                return json.load(f), True, None
+        except Exception:
+            pass
+    return None, False, f'存档损坏: {main_err}'
 
 
 def _ensure_save_dir():
@@ -37,22 +68,25 @@ def list_slots():
 
 
 def _read_slot_info(path, slot):
-    if not os.path.exists(path):
+    data, used_backup, _err = _read_save_json(path)
+    if data is None or not isinstance(data, dict):
         return None
     try:
-        with open(path, 'r', encoding='utf-8') as f:
-            data = json.load(f)
-        player = data.get('player', {})
+        player = data.get('player', {}) or {}
         return {
             'slot': slot,
             'path': path,
             'timestamp': data.get('timestamp', 0),
             'saved_at': data.get('saved_at', ''),
             'class_name': player.get('class_name', ''),
+            'class_display_name': player.get('class_display_name') or player.get('class_name', ''),
+            'class_advanced': bool(player.get('class_advanced', False)),
             'level': player.get('level', 1),
             'floor': data.get('dungeon_floor', 1),
             'gold': player.get('gold', 0),
             'kills': data.get('total_kills', 0),
+            'game_mode': data.get('game_mode', 'normal'),
+            'recovered_from_backup': bool(used_backup),
         }
     except Exception:
         return None
@@ -64,7 +98,7 @@ def save_game(game_state, slot_index):
     path = _slot_filename(slot_index)
     now = time.time()
     data = {
-        'version': 1,
+        'version': SAVE_VERSION,
         'timestamp': int(now),
         'saved_at': time.strftime('%Y-%m-%d %H:%M:%S', time.localtime(now)),
         'difficulty': game_state.settings.get('difficulty', 'normal'),
@@ -74,33 +108,44 @@ def save_game(game_state, slot_index):
         'enemies_per_floor': game_state.enemies_per_floor,
         'boss_floor_interval': getattr(game_state, 'boss_floor_interval', 3),
         'total_kills': game_state.total_kills,
+        'boss_kills': getattr(game_state, 'boss_kills', 0),
         'total_gold': game_state.total_gold,
-        'in_village': getattr(game_state, 'in_village', True),
+        'in_village': getattr(game_state, 'in_village', False),
+        'village_quest': getattr(game_state, 'village_quest', None),
         'game_mode': getattr(game_state, 'game_mode', 'normal'),
+        'daily_seed': getattr(game_state, 'daily_seed', 0),
+        'current_region': getattr(game_state, 'current_region', 'main'),
+        'region_kills': getattr(game_state, 'region_kills', 0),
+        'map_unlocked': bool(getattr(game_state, 'map_unlocked', False)),
         'ending_shown': bool(getattr(game_state, '_ending_shown', False)),
         'rebirth_count': getattr(game_state, 'rebirth_count', 0),
         'rebirth_points': getattr(game_state, 'rebirth_points', 0),
         'rebirth_perks': getattr(game_state, 'rebirth_perks', {}),
         'player': _player_to_dict(game_state.player) if game_state.player else None,
     }
-    with open(path, 'w', encoding='utf-8') as f:
-        json.dump(data, f, ensure_ascii=False, indent=2)
+    # 每日挑战保存随机数状态, 保证读档后仍与同种子对局保持一致
+    if data.get('game_mode') == 'daily':
+        try:
+            rng_state = random.getstate()
+            data['rng_state'] = [rng_state[0], list(rng_state[1]), rng_state[2]]
+        except Exception:
+            pass
+    # 原子写入并在覆盖前保留 .bak 备份
+    atomic_write_json(path, data)
     return True, path
 
 
 def load_game(game_state, slot_index):
     """从指定槽位读档；成功返回True，失败返回(False, 原因)"""
     path = _slot_filename(slot_index)
-    if not os.path.exists(path):
-        return False, '存档不存在'
-    try:
-        with open(path, 'r', encoding='utf-8') as f:
-            data = json.load(f)
-    except Exception as e:
-        return False, f'存档损坏: {e}'
+    data, used_backup, err_msg = _read_save_json(path)
+    if data is None:
+        return False, err_msg or '存档损坏'
+    if not isinstance(data, dict):
+        return False, '存档损坏: 根节点格式错误'
 
     version = data.get('version', 0)
-    if version != 1:
+    if version not in SUPPORTED_SAVE_VERSIONS:
         return False, f'不兼容的存档版本: {version}'
 
     if not data.get('player'):
@@ -117,9 +162,33 @@ def load_game(game_state, slot_index):
     game_state.enemies_per_floor = data.get('enemies_per_floor', 5)
     game_state.boss_floor_interval = data.get('boss_floor_interval', 3)
     game_state.total_kills = data.get('total_kills', 0)
+    game_state.boss_kills = int(data.get('boss_kills', 0) or 0)
     game_state.total_gold = data.get('total_gold', 0)
-    game_state.in_village = data.get('in_village', True)
+    # 读档后回到探索状态, 不处于村庄界面
+    game_state.in_village = False
+    raw_quest = data.get('village_quest')
+    game_state.village_quest = raw_quest if isinstance(raw_quest, dict) else None
+    game_state.ensure_village_quest()
     game_state.game_mode = data.get('game_mode', 'normal')
+    game_state.daily_seed = int(data.get('daily_seed', 0) or 0)
+    # 每日挑战: 恢复种子与随机数状态, 保证读档后对局可复现
+    if game_state.game_mode == 'daily':
+        if not game_state.daily_seed:
+            try:
+                from game_modes import GameRecordManager
+                game_state.daily_seed = GameRecordManager.get().get_daily_seed()
+            except Exception:
+                game_state.daily_seed = 0
+    # 世界地图/地区刷怪状态(旧存档无字段时按层数推断)
+    game_state.current_region = data.get('current_region', 'main') or 'main'
+    game_state.region_kills = int(data.get('region_kills', 0) or 0)
+    game_state.map_unlocked = bool(data.get('map_unlocked', game_state.dungeon_floor >= 15))
+    try:
+        from world_map import get_active_region_id
+        if get_active_region_id(game_state) == 'main':
+            game_state.current_region = 'main'
+    except Exception:
+        game_state.current_region = 'main'
     game_state.rebirth_count = data.get('rebirth_count', 0)
     game_state.rebirth_points = data.get('rebirth_points', 0)
     game_state.rebirth_perks = data.get('rebirth_perks', {})
@@ -145,6 +214,17 @@ def load_game(game_state, slot_index):
     game_state.player_turn = True
     game_state.turn_count = 0
     game_state.game_over = False
+    game_state._run_recorded = False
+    # 清理未序列化的事件状态，避免读档后残留旧事件或混沌楼层流程
+    game_state.pending_random_event = None
+    game_state.event_result_text = None
+    game_state.event_result_title = None
+    game_state._chaos_floor_event_pending = False
+    # 清理 NPC 对话/占卜临时界面状态
+    game_state.npc_dialogue_stage = 'greeting'
+    game_state.npc_notice_text = ''
+    game_state.npc_pending_blessing = None
+    game_state.npc_divination_cards = []
 
     # 刷新商店以便与当前层数匹配
     try:
@@ -168,18 +248,39 @@ def load_game(game_state, slot_index):
     except Exception:
         pass
 
+    # 每日挑战: 在所有读档后处理(如刷新商店)完成后再恢复随机数状态,
+    # 否则后续随机消耗会推进序列, 导致读档后与保存时不一致
+    if game_state.game_mode == 'daily':
+        rng_restored = False
+        rng_state = data.get('rng_state')
+        if isinstance(rng_state, list) and len(rng_state) == 3:
+            try:
+                random.setstate((rng_state[0], tuple(rng_state[1]), rng_state[2]))
+                rng_restored = True
+            except Exception:
+                rng_restored = False
+        if not rng_restored and game_state.daily_seed:
+            random.seed(game_state.daily_seed)
+
+    if used_backup:
+        try:
+            game_state.add_log("[存档] 主存档损坏，已从备份存档恢复", (255, 200, 100))
+        except Exception:
+            pass
+        return True, '读档成功（已从备份恢复）'
     return True, '读档成功'
 
 
 def delete_slot(slot_index):
     path = _slot_filename(slot_index)
-    if os.path.exists(path):
-        try:
-            os.remove(path)
-            return True
-        except Exception:
-            return False
-    return True
+    removed = True
+    for target in (path, path + '.bak', path + '.tmp'):
+        if os.path.exists(target):
+            try:
+                os.remove(target)
+            except Exception:
+                removed = False
+    return removed
 
 
 # ===== Player 序列化 =====
@@ -217,6 +318,9 @@ def _player_to_dict(p):
     return {
         'name': p.name,
         'class_name': getattr(p, 'char_class', 'warrior'),
+        'class_advanced': bool(getattr(p, 'class_advanced', False)),
+        'npc_blessing': copy.deepcopy(getattr(p, 'npc_blessing', None)),
+        'class_display_name': p.get_class_display_name() if hasattr(p, 'get_class_display_name') else getattr(p, 'char_class', 'warrior'),
         'level': p.level,
         'exp': p.exp,
         'exp_to_next': p.exp_to_next,
@@ -232,6 +336,8 @@ def _player_to_dict(p):
         'alive': p.is_alive,
         'skill_levels': list(p.skill_levels),
         'skill_points': p.skill_points,
+        'skill_awakenings': list(getattr(p, 'skill_awakenings', []) or []),
+        'skill_cooldowns': list(getattr(p, 'skill_cooldowns', []) or []),
         'unlocked_skills': sorted(getattr(p, 'unlocked_skills', set())),
         'talent_points': p.talent_points,
         'learned_talents': dict(p.learned_talents),
@@ -240,8 +346,25 @@ def _player_to_dict(p):
         'buffs': [dict(b) for b in (getattr(p, 'buffs', None) or [])],
         'base_stats': base_stats,
         'inventory': inv_saved,
+        'storage': [dict(it) for it in (getattr(p, 'storage', None) or [])],
         'equipped_items': equipped_saved,
+        'runes': [dict(r) for r in (getattr(p, 'runes', None) or [])],
+        'equipped_runes': [dict(r) for r in (getattr(p, 'equipped_runes', None) or [])],
+        'rune_exp': int(getattr(p, 'rune_exp', 0) or 0),
+        'rune_shards': int(getattr(p, 'rune_shards', 0) or 0),
+        'equipment_presets': _presets_to_list(getattr(p, 'equipment_presets', None)),
+        'rune_presets': _presets_to_list(getattr(p, 'rune_presets', None)),
     }
+
+
+def _presets_to_list(presets):
+    """把装备/符文预设序列化为固定 2 槽列表(空预设为 None)。"""
+    result = []
+    raw = list(presets) if isinstance(presets, list) else []
+    for i in range(2):
+        preset = raw[i] if i < len(raw) else None
+        result.append(copy.deepcopy(preset) if preset else None)
+    return result
 
 
 def _player_from_dict(d):
@@ -252,6 +375,11 @@ def _player_from_dict(d):
         p = Player(name=d.get('name', '勇者'), char_class=d.get('class_name', 'warrior'))
     except Exception as e:
         return False, f'无法重建玩家对象: {e}'
+
+    # 职业进阶状态（旧存档无字段默认未进阶）；仅补回高阶被动，五维加成已含在存档属性中
+    p.class_advanced = bool(d.get('class_advanced', False))
+    if p.class_advanced:
+        p._apply_advanced_passive()
 
     # 旧版存档可能带有 embedded_items(动态物品注册机制已移除), 直接忽略;
     # 物品实例本身已整份序列化, 无需再注册回 ITEMS
@@ -277,6 +405,21 @@ def _player_from_dict(d):
     else:
         p.skill_levels = skill_levels + [1] * (len(p.skills) - len(skill_levels))
     p.skill_points = d.get('skill_points', 0)
+    # 技能觉醒与剩余冷却(旧存档无字段时补默认值)
+    n_skills = len(p.skills)
+    raw_awaken = d.get('skill_awakenings') or []
+    p.skill_awakenings = [None] * n_skills
+    for i in range(min(len(raw_awaken), n_skills)):
+        val = raw_awaken[i]
+        if val in ('power', 'swift'):
+            p.skill_awakenings[i] = val
+    raw_cd = d.get('skill_cooldowns') or []
+    p.skill_cooldowns = [0] * n_skills
+    for i in range(min(len(raw_cd), n_skills)):
+        try:
+            p.skill_cooldowns[i] = max(0, int(raw_cd[i]))
+        except (TypeError, ValueError):
+            p.skill_cooldowns[i] = 0
     # 技能解锁状态: 旧存档无此字段时按等级补算(至少解锁初始4个技能)
     raw_unlocked = d.get('unlocked_skills')
     p.unlocked_skills = set()
@@ -302,9 +445,31 @@ def _player_from_dict(d):
 
     # 背包与装备
     p.inventory = list(d.get('inventory', []) or [])
+    p.storage = [dict(it) for it in (d.get('storage', []) or []) if isinstance(it, dict)]
     equipped = d.get('equipped_items', {}) or {}
     for slot in list(p.equipped_items.keys()):
         p.equipped_items[slot] = equipped.get(slot)
+
+    # 符文: 扁平属性与元素伤害已固化在存档数值中, 仅需重建修饰符通道
+    p.runes = list(d.get('runes', []) or [])
+    p.equipped_runes = list(d.get('equipped_runes', []) or [])
+    p.rune_exp = int(d.get('rune_exp', 0) or 0)
+    p.rune_shards = int(d.get('rune_shards', 0) or 0)
+    # 旧存档符文没有词条结构: 按当前等级补建/解锁词条, 已装备符文的词条扁平属性需补算
+    rune_migrated_flat = {}
+    try:
+        from runes import (ensure_rune_affixes, restore_rune_modifiers,
+                           _FLAT_SCALE_KEYS)
+        for r in p.runes:
+            ensure_rune_affixes(r, migrate=True)
+        for r in p.equipped_runes:
+            added = ensure_rune_affixes(r, migrate=True) or {}
+            for stat, value in added.items():
+                if stat in _FLAT_SCALE_KEYS:
+                    rune_migrated_flat[stat] = rune_migrated_flat.get(stat, 0) + value
+        restore_rune_modifiers(p)
+    except Exception:
+        pass
 
     # 新版存档: 以基础属性为准,用当前装备结算逻辑重施贡献,
     # 词条/元素/百分比通道全部重建(旧逻辑的重复计算/残留一并自愈);
@@ -335,5 +500,47 @@ def _player_from_dict(d):
         # 套装/装备的生命与魔力上限重建不应改变存档时的当前值
         p.hp = max(0, min(hp_saved, p.max_hp))
         p.mp = max(0, min(mp_saved, p.max_mp))
+
+    # 旧存档迁移补建的词条扁平属性在基础属性重置之后叠加, 避免被 base_stats 覆盖
+    if rune_migrated_flat:
+        from items import _apply_flat_stat
+        for stat, value in rune_migrated_flat.items():
+            _apply_flat_stat(p, stat, value)
+        p.hp = max(0, min(p.hp, p.max_hp))
+        p.mp = max(0, min(p.mp, p.max_mp))
+
+    # NPC 星辉祝福（旧存档无字段默认无祝福）
+    raw_blessing = d.get('npc_blessing')
+    p.npc_blessing = None
+    if isinstance(raw_blessing, dict) and raw_blessing.get('id'):
+        bonuses = {}
+        for stat, value in (raw_blessing.get('bonuses') or {}).items():
+            if isinstance(value, (int, float)):
+                bonuses[str(stat)] = int(value)
+        p.npc_blessing = {
+            'id': str(raw_blessing.get('id')),
+            'name': str(raw_blessing.get('name', '星辉')),
+            'desc': str(raw_blessing.get('desc', '')),
+            'battles_left': max(1, int(raw_blessing.get('battles_left', 3) or 1)),
+            'bonuses': bonuses,
+        }
+    p._sync_npc_blessing_modifiers()
+
+    # 装备/符文预设(旧存档无字段时保持空预设)
+    p.equipment_presets = [None, None]
+    raw_eq_presets = d.get('equipment_presets')
+    if isinstance(raw_eq_presets, list):
+        for i, preset in enumerate(raw_eq_presets[:2]):
+            if isinstance(preset, dict) and any(preset.values()):
+                p.equipment_presets[i] = {
+                    slot: (copy.deepcopy(it) if it else None)
+                    for slot, it in preset.items()
+                }
+    p.rune_presets = [None, None]
+    raw_rune_presets = d.get('rune_presets')
+    if isinstance(raw_rune_presets, list):
+        for i, preset in enumerate(raw_rune_presets[:2]):
+            if isinstance(preset, list) and preset:
+                p.rune_presets[i] = [copy.deepcopy(r) for r in preset if isinstance(r, dict)]
 
     return True, p

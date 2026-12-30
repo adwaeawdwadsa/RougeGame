@@ -32,9 +32,10 @@ AFFIX_POOL = [
     {'id': 'poison_dmg', 'name': '剧毒', 'type': 'element', 'element': 'poison', 'min': 3, 'max': 12, 'weight': 8, 'category': 'weapon'},
     {'id': 'shadow_dmg', 'name': '暗影', 'type': 'element', 'element': 'shadow', 'min': 3, 'max': 12, 'weight': 8, 'category': 'weapon'},
     
-    # --- 经济类词条（饰品专属）---
+    # --- 经济/功能类词条（饰品专属）---
     {'id': 'gold_bonus', 'name': '贪欲', 'type': 'stat_pct', 'stat': 'gold_bonus', 'min': 8, 'max': 25, 'weight': 6, 'category': 'accessory'},
     {'id': 'exp_bonus', 'name': '感悟', 'type': 'stat_pct', 'stat': 'exp_bonus', 'min': 8, 'max': 25, 'weight': 6, 'category': 'accessory'},
+    {'id': 'cooldown_reduction', 'name': '急速', 'type': 'stat_pct', 'stat': 'cooldown_reduction', 'min': 5, 'max': 15, 'weight': 5, 'category': 'accessory'},
     
     # --- 高级词条（按稀有度限制）---
     {'id': 'double_strike', 'name': '连击', 'type': 'stat_pct', 'stat': 'double_strike_chance', 'min': 5, 'max': 15, 'weight': 4, 'category': 'weapon', 'min_rarity': 'rare'},
@@ -51,6 +52,7 @@ RARITY_AFFIX_COUNT = {
     'rare': 2,
     'epic': 3,
     'legendary': 4,
+    'divine': 5,
 }
 
 # 稀有度影响词条数值范围倍率
@@ -60,6 +62,7 @@ RARITY_AFFIX_VALUE_MULT = {
     'rare': 1.2,
     'epic': 1.4,
     'legendary': 1.6,
+    'divine': 1.9,
 }
 
 
@@ -72,10 +75,13 @@ def get_affixes_for_category(category):
     Returns:
         list: 可用词条列表
     """
+    # 实际饰品模板/生成装备的 category 为 ring/necklace, 统一归入饰品专属词条池
     category_map = {
         'weapon': 'weapon',
         'armor': 'armor',
         'accessory': 'accessory',
+        'ring': 'accessory',
+        'necklace': 'accessory',
     }
     target_category = category_map.get(category, 'universal')
     
@@ -173,6 +179,62 @@ def apply_affixes_to_item(item_dict, preferred_element=None):
         # 旧逻辑会导致详情面板里词条在描述与属性行各显示一遍。
 
     return item_dict
+
+
+RARITY_REFORGE_BASE = {
+    'common': 0,
+    'uncommon': 120,
+    'rare': 220,
+    'epic': 380,
+    'legendary': 600,
+    'divine': 900,
+}
+
+
+def get_item_reforge_cost(item, floor=1):
+    """装备词条重铸费用(无词条的普通装备不可重铸, 返回0)。"""
+    if not isinstance(item, dict) or item.get('type') != 'equipment':
+        return 0
+    rarity = item.get('rarity', 'common')
+    base = RARITY_REFORGE_BASE.get(rarity, 0)
+    if base <= 0 or RARITY_AFFIX_COUNT.get(rarity, 0) <= 0:
+        return 0
+    try:
+        floor = max(1, int(floor or 1))
+    except (TypeError, ValueError):
+        floor = 1
+    return int(base + floor * 20)
+
+
+def reroll_item_affixes(player, item, floor=1):
+    """重铸一件装备的全部词条；若已装备则对称更新属性贡献。
+
+    返回 (成功, 消息, 花费金币)。
+    """
+    if not isinstance(item, dict) or item.get('type') != 'equipment':
+        return False, "该物品不是装备", 0
+    rarity = item.get('rarity', 'common')
+    if RARITY_AFFIX_COUNT.get(rarity, 0) <= 0:
+        return False, "该装备没有可重铸的词条", 0
+    cost = get_item_reforge_cost(item, floor)
+    gold = int(getattr(player, 'gold', 0) or 0)
+    if gold < cost:
+        return False, f"金币不足，重铸词条需要 {cost} 金币", cost
+
+    from items import _apply_item_contribution, _refresh_set_bonuses
+    equipped = False
+    for it in (getattr(player, 'equipped_items', None) or {}).values():
+        if it is item:
+            equipped = True
+            break
+    if equipped:
+        _apply_item_contribution(player, item, -1)
+    item['affixes'] = roll_affixes(rarity, item.get('category'))
+    if equipped:
+        _apply_item_contribution(player, item, +1)
+        _refresh_set_bonuses(player)
+    player.gold = gold - cost
+    return True, f"{item.get('name', '装备')} 词条重铸完成（花费 {cost} 金币）", cost
 
 
 def get_affix_stat_bonus(affixes, stat_name):

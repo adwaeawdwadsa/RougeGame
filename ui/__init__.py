@@ -18,6 +18,27 @@ ACH_VIEW_H_DEFAULT = 420
 _image_cache = {}
 
 
+def _scale_cover(image, target_w, target_h):
+    """等比缩放并居中裁剪, 使背景铺满目标尺寸且不拉伸变形。"""
+    target_w = max(1, int(target_w))
+    target_h = max(1, int(target_h))
+    iw, ih = image.get_size()
+    if iw <= 0 or ih <= 0:
+        return pygame.Surface((target_w, target_h))
+    src_ratio = iw / ih
+    dst_ratio = target_w / target_h
+    if abs(src_ratio - dst_ratio) < 1e-4:
+        return pygame.transform.smoothscale(image, (target_w, target_h))
+    if src_ratio > dst_ratio:
+        crop_w = max(1, int(round(ih * dst_ratio)))
+        crop_rect = pygame.Rect((iw - crop_w) // 2, 0, crop_w, ih)
+    else:
+        crop_h = max(1, int(round(iw / dst_ratio)))
+        crop_rect = pygame.Rect(0, (ih - crop_h) // 2, iw, crop_h)
+    cropped = image.subsurface(crop_rect)
+    return pygame.transform.smoothscale(cropped, (target_w, target_h))
+
+
 def get_char_image(player):
     char_class = player.char_class.lower()
     if char_class in _image_cache:
@@ -90,14 +111,37 @@ def get_class_image(char_class):
     return None
 
 
+def get_npc_image(filename='063_card_0.png'):
+    """加载并缓存 NPC 立绘素材。"""
+    key = f'npc_{filename}'
+    if key in _image_cache:
+        return _image_cache[key]
+    path = os.path.join(PATHS['CHARACTERS'], filename)
+    if os.path.exists(path):
+        try:
+            img = pygame.image.load(path).convert_alpha()
+            _image_cache[key] = img
+            return img
+        except Exception:
+            pass
+    _image_cache[key] = None
+    return None
+
+
 from .battle_ui import BattleUIMixin
 from .menu_ui import MenuUIMixin
 from .inventory_ui import InventoryUIMixin
 from .progress_ui import ProgressUIMixin
 from .game_ui import GameUIMixin
+from .rune_ui import RuneUIMixin
+from .map_ui import MapUIMixin
+from .skill_ui import SkillUIMixin
+from .village_ui import VillageUIMixin
+from .class_ui import ClassUIMixin
+from .npc_ui import NpcUIMixin
 
 
-class UIRenderer(BattleUIMixin, MenuUIMixin, InventoryUIMixin, ProgressUIMixin, GameUIMixin):
+class UIRenderer(BattleUIMixin, MenuUIMixin, InventoryUIMixin, ProgressUIMixin, GameUIMixin, RuneUIMixin, MapUIMixin, SkillUIMixin, VillageUIMixin, ClassUIMixin, NpcUIMixin):
     """UI渲染器"""
 
     def __init__(self, screen):
@@ -109,6 +153,8 @@ class UIRenderer(BattleUIMixin, MenuUIMixin, InventoryUIMixin, ProgressUIMixin, 
         self._fade_key = None
         self._fade_start = 0
         self._fade_duration = 120
+        self._log_anim_key = None
+        self._log_anim_start = 0
         self.mouse_pos = None
         self.pressed_action = None
         self.pressed_time = 0
@@ -140,6 +186,11 @@ class UIRenderer(BattleUIMixin, MenuUIMixin, InventoryUIMixin, ProgressUIMixin, 
             except Exception as e:
                 print(f"加载探索背景图失败: {e}")
 
+        # 各地区主题背景（主塔 + 5 个刷怪地区 + 村庄据点），缺失时回退旧背景
+        self.region_bgs = {}
+        self.region_bg_scaled = {}
+        self._load_region_backgrounds()
+
         self.button_bg = None
         button_path = os.path.join(PATHS['IMAGES'], 'ui', 'button.png')
         if os.path.exists(button_path):
@@ -155,14 +206,6 @@ class UIRenderer(BattleUIMixin, MenuUIMixin, InventoryUIMixin, ProgressUIMixin, 
                 self.gold_icon = pygame.image.load(gold_path).convert_alpha()
             except Exception as e:
                 print(f"加载金币图失败: {e}")
-
-        self.slot_bg = None
-        slot_path = os.path.join(PATHS['IMAGES'], 'items', '00542.BMP')
-        if os.path.exists(slot_path):
-            try:
-                self.slot_bg = pygame.image.load(slot_path)
-            except Exception as e:
-                print(f"加载格子背景图失败: {e}")
 
         self.equip_bg = None
         equip_bg_path = os.path.join(PATHS['IMAGES'], 'ui', '00032.BMP')
@@ -195,22 +238,6 @@ class UIRenderer(BattleUIMixin, MenuUIMixin, InventoryUIMixin, ProgressUIMixin, 
                 self.equip_border = pygame.image.load(equip_border_path)
             except Exception as e:
                 print(f"加载装备界面边框图失败: {e}")
-
-        self.equip_dialog_bg = None
-        equip_dialog_path = os.path.join(PATHS['IMAGES'], 'ui', '03590.BMP')
-        if os.path.exists(equip_dialog_path):
-            try:
-                self.equip_dialog_bg = pygame.image.load(equip_dialog_path)
-            except Exception as e:
-                print(f"加载装备弹窗背景图失败: {e}")
-
-        self.equip_dialog_btn = None
-        equip_dialog_btn_path = os.path.join(PATHS['IMAGES'], 'ui', '02754.BMP')
-        if os.path.exists(equip_dialog_btn_path):
-            try:
-                self.equip_dialog_btn = pygame.image.load(equip_dialog_btn_path)
-            except Exception as e:
-                print(f"加载装备弹窗按钮图失败: {e}")
 
         self.status_bg_clean = None
         status_bg_path = os.path.join(PATHS['IMAGES'], 'ui', 'status_bg_clean.png')
@@ -252,14 +279,6 @@ class UIRenderer(BattleUIMixin, MenuUIMixin, InventoryUIMixin, ProgressUIMixin, 
             except Exception as e:
                 print(f"加载状态面板边框图失败: {e}")
 
-        self.pause_slot_bg = None
-        pause_slot_path = os.path.join(PATHS['IMAGES'], 'ui', '00542.BMP')
-        if os.path.exists(pause_slot_path):
-            try:
-                self.pause_slot_bg = pygame.image.load(pause_slot_path)
-            except Exception as e:
-                print(f"加载暂停菜单格子图失败: {e}")
-
         self.inv_filter_bg = None
         inv_filter_path = os.path.join(PATHS['IMAGES'], 'ui', '03181.BMP')
         if os.path.exists(inv_filter_path):
@@ -268,13 +287,8 @@ class UIRenderer(BattleUIMixin, MenuUIMixin, InventoryUIMixin, ProgressUIMixin, 
             except Exception as e:
                 print(f"加载背包筛选按钮图失败: {e}")
 
-        self.inv_slot_bg = None
-        inv_slot_path = os.path.join(PATHS['IMAGES'], 'ui', '00542.BMP')
-        if os.path.exists(inv_slot_path):
-            try:
-                self.inv_slot_bg = pygame.image.load(inv_slot_path)
-            except Exception as e:
-                print(f"加载背包格子图失败: {e}")
+        # 与装备槽位共用同一张格子纹理, 避免重复加载
+        self.inv_slot_bg = self.equip_slot_bg
 
         self.inv_detail_bg = None
         inv_detail_path = os.path.join(PATHS['IMAGES'], 'ui', '03182.BMP')
@@ -366,17 +380,70 @@ class UIRenderer(BattleUIMixin, MenuUIMixin, InventoryUIMixin, ProgressUIMixin, 
         self.TOAST_DURATION = 3600
 
         if self.main_menu_bg:
-            self.main_menu_bg_scaled = pygame.transform.scale(self.main_menu_bg, (self.width, self.height))
+            self.main_menu_bg_scaled = _scale_cover(self.main_menu_bg, self.width, self.height)
 
         if self.battle_bg:
-            self.battle_bg_scaled = pygame.transform.scale(self.battle_bg, (self.width, self.height))
+            self.battle_bg_scaled = _scale_cover(self.battle_bg, self.width, self.height)
 
         if self.explore_bg:
-            self.explore_bg_scaled = pygame.transform.scale(self.explore_bg, (self.width, self.height))
+            self.explore_bg_scaled = _scale_cover(self.explore_bg, self.width, self.height)
+
+    def _load_region_backgrounds(self):
+        """加载各地区主题背景（assets/images/backgrounds/region_*.png）。"""
+        try:
+            from world_map import REGIONS, VILLAGE_BACKGROUND
+            bg_map = {rid: info.get('background') for rid, info in REGIONS.items() if info.get('background')}
+            if VILLAGE_BACKGROUND:
+                bg_map['village'] = VILLAGE_BACKGROUND
+        except Exception:
+            bg_map = {}
+        for key, filename in bg_map.items():
+            path = os.path.join(PATHS['BACKGROUNDS'], filename)
+            if not os.path.exists(path):
+                continue
+            try:
+                self.region_bgs[key] = pygame.image.load(path).convert()
+            except Exception as e:
+                print(f"加载地区背景图失败({filename}): {e}")
+
+    def _get_region_bg_surface(self, key):
+        """按当前窗口尺寸缩放并缓存地区背景，缺失时返回 None。"""
+        surf = getattr(self, 'region_bgs', {}).get(key)
+        if not surf:
+            return None
+        cache = getattr(self, 'region_bg_scaled', None)
+        if cache is None:
+            cache = {}
+            self.region_bg_scaled = cache
+        size = (self.width, self.height)
+        cached = cache.get(key)
+        if cached is not None and cached.get_size() == size:
+            return cached
+        scaled = _scale_cover(surf, self.width, self.height)
+        cache[key] = scaled
+        return scaled
+
+    def _get_active_region_bg(self, game_state):
+        """根据当前地区/村庄界面选择主题背景，未命中返回 None。"""
+        if not game_state or game_state.state != 'game':
+            return None
+        if getattr(game_state, 'active_menu', None) == 'village':
+            surf = self._get_region_bg_surface('village')
+            if surf is not None:
+                return surf
+        try:
+            from world_map import get_active_region_id
+            rid = get_active_region_id(game_state)
+        except Exception:
+            rid = 'main'
+        return self._get_region_bg_surface(rid)
 
     def draw_background(self, game_state=None):
-        """绘制背景"""
-        if game_state and game_state.battle_active and self.battle_bg and hasattr(self, 'battle_bg_scaled'):
+        """绘制背景：游戏内按当前地区使用主题背景，其余回退原有背景。"""
+        region_bg = self._get_active_region_bg(game_state) if game_state else None
+        if region_bg is not None:
+            self.screen.blit(region_bg, (0, 0))
+        elif game_state and game_state.battle_active and self.battle_bg and hasattr(self, 'battle_bg_scaled'):
             self.screen.blit(self.battle_bg_scaled, (0, 0))
         elif game_state and game_state.state == 'game' and not game_state.battle_active and self.explore_bg and hasattr(self, 'explore_bg_scaled'):
             self.screen.blit(self.explore_bg_scaled, (0, 0))
@@ -476,23 +543,66 @@ class UIRenderer(BattleUIMixin, MenuUIMixin, InventoryUIMixin, ProgressUIMixin, 
         btn_h = max(int(32 * scale), font.get_height() + int(10 * scale))
         return self.height - int(12 * scale) - btn_h
 
-    def draw_footer_hint(self, text, color=None, font_key='SMALL'):
-        """底部居中提示行, 与关闭按钮同一基线区域, 不重叠。"""
+    def blit_contained(self, image, rect, smooth=True):
+        """保持比例把图片完整绘制到 rect 内并居中, 返回实际绘制矩形。"""
+        if image is None:
+            return None
+        iw, ih = image.get_size()
+        if iw <= 0 or ih <= 0 or rect.width <= 0 or rect.height <= 0:
+            return None
+        factor = min(rect.width / iw, rect.height / ih)
+        tw = max(1, int(round(iw * factor)))
+        th = max(1, int(round(ih * factor)))
+        if (tw, th) != (iw, ih):
+            if smooth and hasattr(pygame.transform, 'smoothscale'):
+                image = pygame.transform.smoothscale(image, (tw, th))
+            else:
+                image = pygame.transform.scale(image, (tw, th))
+        dest = image.get_rect(center=rect.center)
+        self.screen.blit(image, dest)
+        return dest
+
+    def draw_footer_hint(self, text, color=None, font_key='SMALL', reserve_right=True):
+        """底部居中提示行, 与右下角关闭按钮同一基线区域; 自动避让/缩放/截断避免重叠。"""
         scale = get_ui_scale()
         font = get_font(font_key)
         if color is None:
             color = COLORS['GRAY']
+        side_margin = int(20 * scale)
+        close_w = 0
+        gap = 0
+        if reserve_right:
+            close_w = max(int(100 * scale), font.size("关闭 [ESC]")[0] + int(24 * scale))
+            gap = int(10 * scale)
+        safe_left = side_margin
+        safe_right = self.width - side_margin - close_w - gap
+        max_w = max(int(60 * scale), safe_right - safe_left)
         surf = font.render(text, True, color)
+        if surf.get_width() > max_w:
+            tiny = get_font('TINY')
+            if tiny.size(text)[0] <= max_w:
+                font = tiny
+                surf = font.render(text, True, color)
+            else:
+                trunc = text
+                while trunc and font.size(trunc + '…')[0] > max_w:
+                    trunc = trunc[:-1]
+                surf = font.render((trunc + '…') if trunc else '…', True, color)
         margin_bottom = int(12 * scale)
-        rect = surf.get_rect(center=(self.width // 2,
+        rect = surf.get_rect(center=((safe_left + safe_right) // 2,
                                      self.height - margin_bottom - font.get_height() // 2))
         self.screen.blit(surf, rect)
+        self.footer_hint_rect = rect
         return rect
 
     def render(self, game_state, delta_time=0, fps=0):
         """完整渲染一帧"""
         self.buttons = []
-        # 屏幕/菜单切换时启动 120ms 淡入过渡(由 draw_fade_overlay 绘制)
+        self.footer_hint_rect = None
+        # 屏幕/菜单切换时启动淡入过渡(由 draw_fade_overlay 绘制), 时长受文字速度设置影响
+        speed_mode = getattr(game_state, 'settings', {}).get('text_speed', 'normal')
+        speed_factor = {'slow': 1.6, 'normal': 1.0, 'fast': 0.5}.get(speed_mode, 1.0)
+        self._fade_duration = max(40, int(120 * speed_factor))
         fade_key = (game_state.state, game_state.active_menu)
         if fade_key != self._fade_key:
             self._fade_key = fade_key
@@ -527,11 +637,38 @@ class UIRenderer(BattleUIMixin, MenuUIMixin, InventoryUIMixin, ProgressUIMixin, 
             return
 
         if game_state.active_menu == 'equipment':
+            self.draw_background(game_state)
             self.draw_equipment_screen(game_state)
             return
 
         if game_state.active_menu == 'talent':
+            self.draw_background(game_state)
             self.draw_talent_screen(game_state)
+            return
+
+        if game_state.active_menu == 'skill_manage':
+            self.draw_background(game_state)
+            self.draw_skill_manage_screen(game_state)
+            return
+
+        if game_state.active_menu == 'class_advance':
+            self.draw_background(game_state)
+            self.draw_class_advance_screen(game_state)
+            return
+
+        if game_state.active_menu == 'npc_dialogue':
+            self.draw_background(game_state)
+            self.draw_npc_dialogue_screen(game_state)
+            return
+
+        if game_state.active_menu == 'village':
+            self.draw_background(game_state)
+            self.draw_village_screen(game_state)
+            return
+
+        if game_state.active_menu == 'village_storage':
+            self.draw_background(game_state)
+            self.draw_village_storage_screen(game_state)
             return
 
         if game_state.active_menu == 'player_status':
@@ -552,6 +689,16 @@ class UIRenderer(BattleUIMixin, MenuUIMixin, InventoryUIMixin, ProgressUIMixin, 
         if game_state.active_menu == 'crafting':
             self.draw_background(game_state)
             self.draw_crafting_screen(game_state)
+            return
+
+        if game_state.active_menu == 'runes':
+            self.draw_background(game_state)
+            self.draw_rune_screen(game_state)
+            return
+
+        if game_state.active_menu == 'world_map':
+            self.draw_background(game_state)
+            self.draw_world_map(game_state)
             return
 
         if game_state.active_menu == 'bestiary':
@@ -615,6 +762,26 @@ class UIRenderer(BattleUIMixin, MenuUIMixin, InventoryUIMixin, ProgressUIMixin, 
                 if not nxt:
                     break
                 self.push_toast(nxt[0], nxt[1], COLORS['GOLD'])
+                try:
+                    import sounds
+                    sounds.play('achievement')
+                except Exception:
+                    pass
+        except Exception:
+            pass
+        try:
+            from bestiary import BestiaryManager
+            bm = BestiaryManager.get()
+            while True:
+                nxt = bm.pop_notification()
+                if not nxt:
+                    break
+                self.push_toast(nxt[0], nxt[1], (190, 150, 255))
+                try:
+                    import sounds
+                    sounds.play('achievement')
+                except Exception:
+                    pass
         except Exception:
             pass
         if getattr(game_state, 'save_notification_text', ''):

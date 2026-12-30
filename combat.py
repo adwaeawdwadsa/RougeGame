@@ -2,10 +2,62 @@
 import random
 import sounds
 from game_state import GameState
-from utils import random_range
 
 # 连击终结技阈值与倍率(唯一事实源,降序)
 COMBO_THRESHOLDS = [(15, 2.0), (10, 1.7), (5, 1.4), (3, 1.2)]
+
+# 元素/技能类型 → 战斗特效 key（对应 assets/images/effects/ 下的帧目录）
+_ELEMENT_FX_MAP = {
+    'fire': 'fire', 'ice': 'ice', 'lightning': 'lightning',
+    'poison': 'poison', 'shadow': 'shadow',
+}
+_SKILL_FX_MAP = {
+    'fire': 'fire', 'ice': 'ice', 'lightning': 'lightning',
+    'shadow': 'shadow', 'drain': 'shadow', 'debuff_damage': 'shadow',
+    'poison': 'poison', 'poison_damage': 'poison',
+    'heal': 'heal', 'shield_heal': 'heal', 'cleanse': 'heal',
+    'shield': 'heal', 'buff': 'heal',
+    'physical': 'hit', 'multi_hit': 'hit',
+}
+_PLAYER_FX_X = 0.15
+_ENEMY_FX_X = 0.85
+_FX_Y = 0.40
+
+
+def _choose_basic_effect(elem_dmg, is_crit):
+    """普攻特效：暴击优先，其次取伤害最高的元素，否则为命中特效。"""
+    if is_crit:
+        return 'crit'
+    if elem_dmg:
+        best_elem, best_val = max(elem_dmg.items(), key=lambda kv: kv[1] or 0)
+        if best_val and best_val > 0:
+            return _ELEMENT_FX_MAP.get(best_elem, 'hit')
+    return 'hit'
+
+
+def _choose_skill_effect(player, skill_index, skill_result):
+    """技能特效：按技能类型映射，物理/多段暴击时改用暴击特效。"""
+    skill_type = ''
+    try:
+        skill_type = player.skills[skill_index].get('type', '')
+    except (AttributeError, IndexError, TypeError):
+        skill_type = ''
+    if skill_type in ('physical', 'multi_hit'):
+        if skill_result and skill_result.get('is_crit'):
+            return 'crit'
+    if skill_type in ('heal', 'shield_heal', 'cleanse'):
+        return 'heal'
+    return _SKILL_FX_MAP.get(skill_type, 'hit')
+
+
+def _spawn_battle_effect(game_state, name, x, y):
+    if not name:
+        return
+    try:
+        import effects
+        effects.spawn_battle_effect(game_state, name, x, y + 0.08)
+    except Exception:
+        pass
 
 class CombatSystem:
     """战斗系统 - 增强版，包含连击、先手、无伤奖励"""
@@ -43,6 +95,41 @@ class CombatSystem:
         return (255, 255, 255)
     
     @staticmethod
+    def _perform_basic_attack(game_state, player, enemy):
+        """执行完整普攻: 连击增伤、暴击、斩杀、元素、连击几率、生命汲取"""
+        combo_count = game_state.current_combo
+        combo_mult = CombatSystem._get_combo_multiplier(combo_count)
+        total_dmg, elem_dmg, is_crit, is_double = player.calculate_attack(enemy, combo_mult=combo_mult)
+
+        if total_dmg > 0:
+            game_state.current_combo += 1
+            game_state.combo_timer = 3
+        game_state.max_combo_reached = max(game_state.max_combo_reached, game_state.current_combo)
+
+        crit_str = " 暴击!" if is_crit else ""
+        double_str = " 连击!" if is_double else ""
+        combo_str = ""
+        if game_state.current_combo >= 3:
+            combo_str = f"  [{game_state.current_combo}连击!]"
+        elem_str = ""
+        elem_names = {'fire': '火', 'ice': '冰', 'lightning': '雷', 'poison': '毒', 'shadow': '影'}
+        for elem, val in elem_dmg.items():
+            if val > 0:
+                elem_str += f" {elem_names.get(elem, elem)}{val}"
+
+        game_state.add_log(
+            f"{player.name} 攻击 {enemy.name}，造成 {total_dmg} 点伤害{crit_str}{double_str}{combo_str}{elem_str}",
+            (255, 200, 100) if not is_crit else (255, 100, 100)
+        )
+        if total_dmg > 0:
+            game_state.add_floating_text(
+                f"暴击! -{total_dmg}" if is_crit else f"-{total_dmg}",
+                _ENEMY_FX_X, _FX_Y, (255, 90, 90) if is_crit else (255, 220, 120), big=is_crit,
+                effect=_choose_basic_effect(elem_dmg, is_crit))
+            sounds.play('crit' if is_crit else 'hit')
+        return {'damage': total_dmg, 'crit': is_crit, 'double': is_double, 'combo': game_state.current_combo}
+
+    @staticmethod
     def process_player_action(game_state, action_type, skill_index=0):
         """处理玩家行动"""
         if not game_state.battle_active:
@@ -56,9 +143,21 @@ class CombatSystem:
         
         result = None
 
+        # 技能冷却中: 直接提示且不消耗回合
+        if (action_type == 'skill' and hasattr(player, 'is_skill_on_cooldown')
+                and player.is_skill_on_cooldown(skill_index)):
+            skill_name = (player.skills[skill_index]['name']
+                          if 0 <= skill_index < len(player.skills) else '技能')
+            game_state.add_log(
+                f"{skill_name}冷却中，还需 {player.get_skill_cooldown_remaining(skill_index)} 回合",
+                (255, 100, 100))
+            return None
+
         # 玩家被眩晕: 跳过行动(与敌人侧对称, combat.py 敌人回合有相同检查)
         if player.stunned or player.has_status('stun'):
             game_state.add_log(f"{player.name} 处于眩晕状态，无法行动！", (200, 200, 100))
+            if hasattr(player, 'tick_skill_cooldowns'):
+                player.tick_skill_cooldowns()
             player.tick_statuses(log=lambda msg: game_state.add_log(msg, (180, 180, 220)))
             if player.is_dead():
                 game_state.add_log(f"{player.name} 被击败了...", (255, 50, 50))
@@ -69,94 +168,103 @@ class CombatSystem:
                 return CombatSystem.process_enemy_turn(game_state)
             return result
 
-        # 连击倒计时
-        if game_state.combo_timer > 0:
+        # 连击倒计时(防御会稳住连击, 不在此处递减/中断)
+        if action_type != 'defend' and game_state.combo_timer > 0:
             game_state.combo_timer -= 1
             if game_state.combo_timer <= 0:
                 if game_state.current_combo >= 3:
                     game_state.add_log(f"连击中断！（原连击 {game_state.current_combo}）", (150, 150, 150))
                 game_state.current_combo = 0
-        
-        if action_type == 'attack':
-            # 普通攻击（含暴击、元素、斩杀、连击）
-            if hasattr(player, 'calculate_attack'):
-                total_dmg, elem_dmg, is_crit, is_double = player.calculate_attack(enemy)
-                
-                # 连击增伤
-                combo_count = game_state.current_combo
-                combo_mult = CombatSystem._get_combo_multiplier(combo_count)
-                if combo_mult > 1.0:
-                    extra_dmg = int(total_dmg * (combo_mult - 1))
-                    enemy.hp = max(0, enemy.hp - extra_dmg)
-                    total_dmg += extra_dmg
-                
-                # 更新连击
-                if total_dmg > 0:
-                    game_state.current_combo += 1
-                    game_state.combo_timer = 3
-                
-                crit_str = " 暴击!" if is_crit else ""
-                double_str = " 连击!" if is_double else ""
-                combo_str = ""
-                if game_state.current_combo >= 3:
-                    color = CombatSystem._get_combo_color(game_state.current_combo)
-                    combo_str = f"  [{game_state.current_combo}连击!]"
-                
-                elem_str = ""
-                for elem, val in elem_dmg.items():
-                    if val > 0:
-                        elem_names = {'fire': '火', 'ice': '冰', 'lightning': '雷', 'poison': '毒', 'shadow': '影'}
-                        elem_str += f" {elem_names.get(elem, elem)}{val}"
-                
-                game_state.add_log(
-                    f"{player.name} 攻击 {enemy.name}，造成 {total_dmg} 点伤害{crit_str}{double_str}{combo_str}{elem_str}", 
-                    (255, 200, 100) if not is_crit else (255, 100, 100)
-                )
-                if total_dmg > 0:
-                    game_state.add_floating_text(
-                        f"暴击! -{total_dmg}" if is_crit else f"-{total_dmg}",
-                        0.85, 0.40, (255, 90, 90) if is_crit else (255, 220, 120), big=is_crit)
-                    sounds.play('hit')
-                result = {'damage': total_dmg, 'crit': is_crit, 'double': is_double, 'combo': game_state.current_combo}
-            else:
-                damage = player.get_attack_power()
-                actual_damage = enemy.take_damage(damage)
-                CombatSystem._update_combo(game_state, actual_damage)
-                game_state.add_log(f"{player.name} 攻击 {enemy.name}，造成 {actual_damage} 点伤害", (255, 200, 100))
-                if actual_damage > 0:
-                    game_state.add_floating_text(f"-{actual_damage}", 0.85, 0.40, (255, 220, 120))
-                    sounds.play('hit')
-                result = {'damage': actual_damage}
+
+        # 普攻: 技能0(普通攻击)与 attack 行动统一走完整普攻结算,
+        # 使连击增伤/连击几率/生命汲取/元素伤害等系统在实战中真正生效
+        is_basic_attack = (action_type == 'attack'
+                           or (action_type == 'skill' and skill_index == 0))
+        if is_basic_attack and hasattr(player, 'calculate_attack'):
+            result = CombatSystem._perform_basic_attack(game_state, player, enemy)
+        elif action_type == 'attack':
+            damage = player.get_attack_power()
+            actual_damage = enemy.take_damage(damage, attacker=player)
+            CombatSystem._update_combo(game_state, actual_damage)
+            game_state.add_log(f"{player.name} 攻击 {enemy.name}，造成 {actual_damage} 点伤害", (255, 200, 100))
+            if actual_damage > 0:
+                game_state.add_floating_text(f"-{actual_damage}", _ENEMY_FX_X, _FX_Y, (255, 220, 120), effect='hit')
+                sounds.play('hit')
+            result = {'damage': actual_damage}
             
         elif action_type == 'skill':
             # 使用技能
             skill_result, message = player.use_skill(skill_index, enemy)
+            if skill_result is not None and hasattr(player, 'start_skill_cooldown'):
+                player.start_skill_cooldown(skill_index)
+                cd = player.get_skill_cooldown_remaining(skill_index)
+                if cd > 0:
+                    message = f"{message}（冷却 {cd} 回合）"
             game_state.add_log(message)
             sounds.play('skill')
+            if skill_result and skill_result.get('is_crit'):
+                sounds.play('crit')
+            skill_fx = _choose_skill_effect(player, skill_index, skill_result)
+            fx_spawned = False
             if skill_result and skill_result.get('damage', 0) > 0:
-                # 多段攻击按段数计连击,其余技能计1次
                 # 注意: skill_result['damage'] 在多段技能中已是各段伤害总和, 不能再乘 hits
                 total_skill_dmg = skill_result['damage']
-                game_state.add_floating_text(f"-{total_skill_dmg}", 0.85, 0.40, (255, 200, 80), big=True)
-                hits = skill_result.get('hits', 1)
-                for _ in range(hits):
-                    CombatSystem._update_combo(game_state, skill_result['damage'])
+                game_state.add_floating_text(f"-{total_skill_dmg}", _ENEMY_FX_X, _FX_Y, (255, 200, 80), big=True,
+                                             effect=skill_fx)
+                fx_spawned = True
+                # 多段技能按一次行动计 1 次连击, 避免 5 段技能瞬间叠满连击
+                CombatSystem._update_combo(game_state, total_skill_dmg)
+                # 生命汲取对技能伤害同样生效
+                lifesteal = player.get_talent_rate('lifesteal') if hasattr(player, 'get_talent_rate') else 0
+                if lifesteal > 0:
+                    healed = player.heal(int(total_skill_dmg * lifesteal))
+                    if healed > 0:
+                        game_state.add_log(f"{player.name} 生命汲取回复 {healed} HP", (120, 255, 120))
             if skill_result and skill_result.get('heal', 0) > 0:
-                game_state.add_floating_text(f"+{skill_result['heal']}", 0.15, 0.40, (120, 255, 120))
+                game_state.add_floating_text(f"+{skill_result['heal']}", _PLAYER_FX_X, _FX_Y, (120, 255, 120), effect='heal')
+                fx_spawned = True
             elif skill_result and skill_result.get('drain', 0) > 0:
-                game_state.add_floating_text(f"+{skill_result['drain']}", 0.15, 0.40, (120, 255, 120))
+                game_state.add_floating_text(f"+{skill_result['drain']}", _PLAYER_FX_X, _FX_Y, (120, 255, 120), effect='heal')
+                fx_spawned = True
+            elif skill_result and skill_result.get('type') == 'poison':
+                # 纯中毒技能无伤害数字，但需要展示毒系特效与提示
+                game_state.add_floating_text(f"中毒 {skill_result.get('amount', 0)}", _ENEMY_FX_X, _FX_Y,
+                                             (160, 220, 90), effect='poison')
+                fx_spawned = True
+            if not fx_spawned and skill_result and skill_fx:
+                spawn_x = _PLAYER_FX_X if skill_fx == 'heal' else _ENEMY_FX_X
+                _spawn_battle_effect(game_state, skill_fx, spawn_x, _FX_Y)
             result = skill_result
             
         elif action_type == 'defend':
-            # 防御：恢复HP、提升防御、重置连击倒计时
-            heal_amt = random_range(5, 12)
-            mp_restore = random_range(3, 6)
-            player.heal(heal_amt)
+            # 防御：以生存与资源循环为核心
+            # 回复HP/MP + 护盾 + 下一次受击减伤45% + 反击 + 稳住连击
+            heal_amt = max(4, int(player.max_hp * 0.05))
+            mp_restore = max(4, int(player.max_mp * 0.08))
+            healed = player.heal(heal_amt)
+            mp_before = player.mp
             player.restore_mp(mp_restore)
-            player.add_status('def_up', 40, 2, '防御')
-            game_state.add_log(f"{player.name} 进入防御姿态，恢复 {heal_amt} HP 和 {mp_restore} MP", (100, 200, 255))
-            game_state.add_floating_text(f"+{heal_amt}", 0.15, 0.40, (120, 255, 120))
-            result = {'heal': heal_amt, 'mp_restore': mp_restore}
+            mp_gained = player.mp - mp_before
+            shield_gained = player.gain_shield(max(1, int(player.max_hp * 0.08)))
+            # 天赋【守护专精】提升守护减伤与反击伤害
+            guard_bonus = player.get_talent_stat('guard_bonus', 0) if hasattr(player, 'get_talent_stat') else 0
+            guard_val = min(80, 45 + max(0, guard_bonus))
+            counter_val = min(150, 80 + max(0, guard_bonus))
+            # 自施加 buff 在回合末先减1回合, +1 保证覆盖下一次敌方攻击
+            player.add_status('def_up', 40, 3, '防御')
+            player.add_status('guard', guard_val, 3, '守护')
+            player.add_status('counter', counter_val, 3, '反击')
+            # 防御稳住连击: 不中断连击倒计时
+            if game_state.current_combo > 0:
+                game_state.combo_timer = max(game_state.combo_timer, 3)
+            game_state.add_log(
+                f"{player.name} 进入防御姿态：恢复 {healed} HP、{mp_gained} MP，获得 {shield_gained} 护盾，"
+                f"下次受击减伤{guard_val}%并反击{counter_val}%攻击力", (100, 200, 255))
+            if healed > 0:
+                game_state.add_floating_text(f"+{healed}", _PLAYER_FX_X, _FX_Y, (120, 255, 120), effect='heal')
+            if shield_gained > 0:
+                game_state.add_floating_text(f"盾+{shield_gained}", 0.15, 0.52, (120, 200, 255))
+            result = {'heal': healed, 'mp_restore': mp_gained, 'shield': shield_gained}
             
         elif action_type == 'escape':
             # 逃跑
@@ -165,6 +273,17 @@ class CombatSystem:
                 return 'escaped'
             result = {'escaped': False}
         
+        # 玩家回合结束结算: 无论是否击杀敌人, 本回合都要计入
+        # (技能冷却 -1、状态持续时间递减、回复/毒伤结算)
+        if hasattr(player, 'tick_skill_cooldowns'):
+            player.tick_skill_cooldowns()
+        player.tick_statuses(log=lambda msg: game_state.add_log(msg, (180, 180, 220)))
+        if player.is_dead():
+            game_state.add_log(f"{player.name} 被击败了...", (255, 50, 50))
+            game_state.current_combo = 0
+            game_state.end_battle(victory=False)
+            return 'defeat'
+
         # 检查敌人是否死亡
         if enemy.is_dead():
             # 首杀奖励
@@ -177,14 +296,6 @@ class CombatSystem:
             game_state.add_log(f"{enemy.name} 被击败了！", (255, 200, 50))
             game_state.end_battle(victory=True)
             return 'victory'
-        
-        # 玩家回合结束：结算玩家状态效果
-        player.tick_statuses(log=lambda msg: game_state.add_log(msg, (180, 180, 220)))
-        if player.is_dead():
-            game_state.add_log(f"{player.name} 被击败了...", (255, 50, 50))
-            game_state.current_combo = 0
-            game_state.end_battle(victory=False)
-            return 'defeat'
         
         # 敌人回合（如果战斗仍在进行且未逃跑）
         if game_state.battle_active and enemy.is_alive:
@@ -200,15 +311,32 @@ class CombatSystem:
         
         if enemy is None or not enemy.is_alive:
             return
-        
-        # 眩晕跳过回合
-        if enemy.stunned or enemy.has_status('stun'):
-            game_state.add_log(f"{enemy.name} 处于眩晕状态，无法行动！", (200, 200, 100))
-            enemy.tick_statuses(log=lambda msg: game_state.add_log(msg, (180, 180, 220)))
+
+        # 毒发先于敌人行动: 致命毒伤可以阻止敌人本回合行动
+        if enemy.is_alive and enemy.has_status('poison'):
+            for b in list(enemy.buffs):
+                if b['type'] == 'poison':
+                    dmg = b['value']
+                    enemy.hp = max(0, enemy.hp - dmg)
+                    game_state.add_log(f"{enemy.name} 受到 {dmg} 点中毒伤害", (180, 180, 220))
+                    game_state.add_floating_text(f"中毒 -{dmg}", _ENEMY_FX_X, 0.36, (170, 225, 100), effect='poison')
+                    if enemy.hp <= 0:
+                        enemy.is_alive = False
             if enemy.is_dead():
                 game_state.add_log(f"{enemy.name} 被击败了！", (255, 200, 50))
                 game_state.end_battle(victory=True)
                 return 'victory'
+        
+        # 眩晕跳过回合
+        if enemy.stunned or enemy.has_status('stun'):
+            game_state.add_log(f"{enemy.name} 处于眩晕状态，无法行动！", (200, 200, 100))
+            enemy.tick_statuses(log=lambda msg: game_state.add_log(msg, (180, 180, 220)), skip_poison=True)
+            if enemy.is_dead():
+                game_state.add_log(f"{enemy.name} 被击败了！", (255, 200, 50))
+                game_state.end_battle(victory=True)
+                return 'victory'
+            if hasattr(enemy, 'choose_intent'):
+                enemy.choose_intent()
             return {'enemy_action': 'stunned'}
         
         # 敌人AI
@@ -221,9 +349,16 @@ class CombatSystem:
         else:
             game_state.add_log(message, (255, 150, 150))
             if data and data.get('damage', 0) > 0:
-                game_state.add_floating_text(f"-{data['damage']}", 0.15, 0.40, (255, 90, 90))
+                game_state.add_floating_text(f"-{data['damage']}", _PLAYER_FX_X, _FX_Y, (255, 90, 90), effect='hit')
                 sounds.play('hit')
         
+        # 防御反击: 玩家在防御姿态下受击后触发的反击伤害
+        counter_dmg = getattr(player, '_last_counter_damage', 0)
+        if counter_dmg > 0:
+            player._last_counter_damage = 0
+            game_state.add_log(f"◇ {player.name} 防御反击，对 {enemy.name} 造成 {counter_dmg} 点伤害！", (150, 255, 255))
+            game_state.add_floating_text(f"反击 -{counter_dmg}", _ENEMY_FX_X, 0.50, (150, 255, 255), effect='hit')
+
         # 混沌词缀: 嗜血(攻击吸血)/剧毒(攻击附带中毒), 对普通敌人与BOSS均生效
         if data and data.get('damage', 0) > 0 and enemy.is_alive:
             ls = getattr(enemy, '_affix_lifesteal', 0)
@@ -232,7 +367,7 @@ class CombatSystem:
                 if healed > 0:
                     game_state.add_log(f"{enemy.name} 嗜血吸取了 {healed} 点生命！", (200, 120, 120))
             poison_val = getattr(enemy, '_affix_poison', 0)
-            if poison_val > 0 and player.is_alive and random.random() < 0.5:
+            if poison_val > 0 and player.is_alive and random.random() < 0.6:
                 player.add_status('poison', poison_val, 2, '剧毒')
                 game_state.add_log(f"{player.name} 中了剧毒！每回合受到 {poison_val} 点伤害", (160, 220, 100))
         
@@ -249,17 +384,53 @@ class CombatSystem:
             game_state.end_battle(victory=False)
             return 'defeat'
 
-        # 敌人回合结束：结算敌人状态效果
-        enemy.tick_statuses(log=lambda msg: game_state.add_log(msg, (180, 180, 220)))
+        # 敌人回合结束：结算敌人状态效果(毒伤已在回合开始前结算)
+        enemy.tick_statuses(log=lambda msg: game_state.add_log(msg, (180, 180, 220)), skip_poison=True)
         
         # 检查敌人是否因中毒死亡
         if enemy.is_dead():
             game_state.add_log(f"{enemy.name} 被击败了！", (255, 200, 50))
             game_state.end_battle(victory=True)
             return 'victory'
+
+        # 为下一回合生成敌方意图预告
+        if enemy.is_alive and hasattr(enemy, 'choose_intent'):
+            enemy.choose_intent()
         
         return {'enemy_action': action_type, 'data': data}
     
+    @staticmethod
+    def perform_item_action(game_state):
+        """战斗中使用物品/更换装备后的回合推进: 结算状态并让敌人行动。"""
+        if not game_state.battle_active:
+            return None
+        player = game_state.player
+        enemy = game_state.current_enemy
+        if enemy is None or not enemy.is_alive:
+            return None
+
+        # 连击倒计时(与正常行动一致)
+        if game_state.combo_timer > 0:
+            game_state.combo_timer -= 1
+            if game_state.combo_timer <= 0:
+                if game_state.current_combo >= 3:
+                    game_state.add_log(f"连击中断！（原连击 {game_state.current_combo}）", (150, 150, 150))
+                game_state.current_combo = 0
+
+        # 玩家回合结束: 技能冷却 -1 并结算状态
+        if hasattr(player, 'tick_skill_cooldowns'):
+            player.tick_skill_cooldowns()
+        player.tick_statuses(log=lambda msg: game_state.add_log(msg, (180, 180, 220)))
+        if player.is_dead():
+            game_state.add_log(f"{player.name} 被击败了...", (255, 50, 50))
+            game_state.current_combo = 0
+            game_state.end_battle(victory=False)
+            return 'defeat'
+
+        if game_state.battle_active and enemy.is_alive:
+            return CombatSystem.process_enemy_turn(game_state)
+        return {'item_action': True}
+
     @staticmethod
     def perform_turn(game_state, action_type, skill_index=0):
         """执行完整回合"""

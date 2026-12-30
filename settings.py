@@ -132,7 +132,6 @@ WINDOW_MODES = [
 
 # 游戏设置（默认值）
 GAME_SETTINGS = {
-    'music_volume': 80,      # 音乐音量 (0-100)
     'sound_volume': 100,     # 音效音量 (0-100)
     'text_speed': 'normal',  # 文字速度: slow, normal, fast
     'auto_save': True,       # 自动保存
@@ -158,6 +157,7 @@ PATHS = {
     'ENEMIES': os.path.join(ASSETS_DIR, 'images', 'enemies'),
     'ITEMS': os.path.join(ASSETS_DIR, 'images', 'items'),
     'BACKGROUNDS': os.path.join(ASSETS_DIR, 'images', 'backgrounds'),
+    'EFFECT_IMAGES': os.path.join(ASSETS_DIR, 'images', 'effects'),
     'UI': os.path.join(ASSETS_DIR, 'images', 'ui'),
     'MUSIC': os.path.join(ASSETS_DIR, 'sounds', 'music'),
     'EFFECTS': os.path.join(ASSETS_DIR, 'sounds', 'effects'),

@@ -1,16 +1,27 @@
 # -*- coding: utf-8 -*-
+import os
 import random
 import unittest
+from unittest.mock import patch
 
 from tests.helpers import make_game
 
 from data.classes import CLASSES
 from character import Player
+from crafting import (CRAFTING_RECIPES, can_craft, execute_craft, get_scaled_cost,
+                      count_item_in_inventory)
 from items import (_generate_equipment, create_item_instance, drop_random_item, equip_item,
                    generate_boss_drop, generate_class_equipment, generate_shop_inventory,
                    generate_starter_equipment, get_equip_allowed_classes, get_random_item_by_rarity,
                    get_random_item_id, is_item_usable_by_class, is_weapon_usable_by_class,
-                   ITEMS, use_item, ACCESSORY_ADJECTIVES)
+                   ITEMS, use_item, ACCESSORY_ADJECTIVES, adapt_equipment_icon,
+                   CLASS_EQUIPMENT_CONFIG, ITEM_RARITY, EQUIP_RARITY_PRICE_MULT,
+                   get_accessory_icon_kind, normalize_equipment_slot, resolve_equipment_slot,
+                   RING_ICON_ASSETS, NECKLACE_ICON_ASSETS,
+                   DIVINE_WEAPON_SUBTYPE_WEIGHTS, generate_divine_weapon,
+                   generate_divine_armor, generate_divine_accessory,
+                   get_divine_blueprint_drop_chance, get_dismantle_essence,
+                   dismantle_item)
 import room_system
 import random_events
 
@@ -278,14 +289,717 @@ class NewItemAssetTests(unittest.TestCase):
         self.assertEqual(
             get_random_item_id(item_type='consumable', categories=['chest']),
             'chest_dragon')
-        for _ in range(20):
+        crystal_ids = ('crystal_exp', 'crystal_mana', 'crystal_power', 'crystal_guard',
+                       'orb_mana', 'orb_guard', 'orb_power', 'orb_shadow', 'blood_essence')
+        for _ in range(30):
             item_id = get_random_item_id(item_type='consumable', categories=['crystal'])
-            self.assertIn(item_id, ('crystal_exp', 'crystal_mana', 'crystal_power', 'crystal_guard'))
+            self.assertIn(item_id, crystal_ids)
+        self.assertEqual(get_random_item_id(item_type='consumable', categories=['scroll']), 'scroll_insight')
+        self.assertEqual(get_random_item_id(item_type='consumable', categories=['relic']), 'totem_dragon')
         random.seed(2026)
         shop = generate_shop_inventory(floor=8, count=60, category_filter='consumable')
         self.assertTrue(shop)
         for item in shop:
-            self.assertIn(item.get('category'), ('potion', 'food', 'book', 'crystal', 'chest', 'gold', 'coins'))
+            self.assertIn(item.get('category'),
+                          ('potion', 'food', 'book', 'crystal', 'scroll', 'relic', 'chest', 'gold', 'coins'))
+
+    def test_additional_special_items_registered_and_usable(self):
+        item_dir = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                                'assets', 'images', 'items')
+        special_ids = [
+            'weapon_crystal_sword', 'weapon_flame_sword', 'weapon_gold_staff', 'weapon_thorn_bow',
+            'armor_dragon', 'helmet_phantom', 'boots_traveler', 'ring_dragon', 'necklace_glow',
+            'potion_arcane', 'potion_blood', 'scroll_insight', 'totem_dragon',
+            'orb_mana', 'orb_guard', 'orb_power', 'orb_shadow', 'blood_essence',
+        ]
+        for item_id in special_ids:
+            self.assertIn(item_id, ITEMS, item_id)
+            self.assertTrue(os.path.exists(os.path.join(item_dir, ITEMS[item_id]['icon'])),
+                            ITEMS[item_id]['icon'])
+
+        self.assertTrue(is_weapon_usable_by_class(ITEMS['weapon_crystal_sword'], 'warrior'))
+        self.assertFalse(is_weapon_usable_by_class(ITEMS['weapon_crystal_sword'], 'mage'))
+        self.assertTrue(is_weapon_usable_by_class(ITEMS['weapon_thorn_bow'], 'archer'))
+        self.assertFalse(is_weapon_usable_by_class(ITEMS['weapon_thorn_bow'], 'warrior'))
+        self.assertTrue(is_weapon_usable_by_class(ITEMS['weapon_gold_staff'], 'mage'))
+        self.assertFalse(is_weapon_usable_by_class(ITEMS['weapon_gold_staff'], 'warrior'))
+
+        gs = make_game(0)
+        player = gs.player
+        for item_id, slot in (('weapon_crystal_sword', 'weapon'), ('armor_dragon', 'armor'),
+                              ('helmet_phantom', 'helmet'), ('boots_traveler', 'boots'),
+                              ('ring_dragon', 'ring'), ('necklace_glow', 'necklace')):
+            item = create_item_instance(item_id)
+            player.inventory.append(item)
+            ok, msg = equip_item(player, item)
+            self.assertTrue(ok, (item_id, msg))
+            self.assertEqual(player.equipped_items.get(slot), item)
+
+        gs2 = make_game(0)
+        for item_id in ('potion_arcane', 'potion_blood', 'scroll_insight', 'totem_dragon',
+                        'orb_mana', 'orb_guard', 'orb_power', 'orb_shadow', 'blood_essence'):
+            ok, msg = use_item(gs2.player, create_item_instance(item_id))
+            self.assertTrue(ok, (item_id, msg))
+
+
+class EquipmentIconAdaptationTests(unittest.TestCase):
+    ITEM_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                            'assets', 'images', 'items')
+
+    def _make(self, slot, rarity, element=None, subtype=None):
+        item = {
+            'id': f"demo_{slot}_{rarity}_{element}_{subtype}", 'type': 'equipment',
+            'slot': slot, 'category': slot, 'rarity': rarity, 'stats': {},
+            'element_dmg': {element: 10} if element else {},
+        }
+        if slot == 'weapon':
+            item['weapon_subtype'] = subtype
+        return item
+
+    def test_adaptation_uses_existing_asset_files(self):
+        cases = [
+            ('helmet', 'common', None, None), ('helmet', 'legendary', None, None),
+            ('boots', 'rare', None, None), ('armor', 'common', None, None),
+            ('armor', 'legendary', None, None), ('ring', 'rare', None, None),
+            ('necklace', 'rare', None, None), ('weapon', 'common', None, 'sword'),
+            ('weapon', 'rare', None, 'staff'), ('weapon', 'epic', None, 'bow'),
+            ('weapon', 'epic', None, 'mace'),
+        ]
+        for slot, rarity, elem, subtype in cases:
+            item = self._make(slot, rarity, elem, subtype)
+            adapt_equipment_icon(item)
+            self.assertTrue(item.get('icon'), (slot, rarity, elem, subtype))
+            self.assertTrue(os.path.exists(os.path.join(self.ITEM_DIR, item['icon'])),
+                            (slot, item['icon']))
+
+        # 元素与稀有度影响图标选择
+        ring_fire = self._make('ring', 'epic', 'fire')
+        adapt_equipment_icon(ring_fire)
+        self.assertEqual(ring_fire['icon'], '火焰戒指.png')
+        necklace_ice = self._make('necklace', 'epic', 'ice')
+        adapt_equipment_icon(necklace_ice)
+        self.assertEqual(necklace_ice['icon'], '冰属性项链.png')
+        sword_fire = self._make('weapon', 'epic', 'fire', 'sword')
+        adapt_equipment_icon(sword_fire)
+        self.assertEqual(sword_fire['icon'], '12671-1.png')
+        sword_ice = self._make('weapon', 'epic', 'ice', 'sword')
+        adapt_equipment_icon(sword_ice)
+        self.assertEqual(sword_ice['icon'], '12322-1.png')
+        staff_ice = self._make('weapon', 'rare', 'ice', 'staff')
+        adapt_equipment_icon(staff_ice)
+        self.assertEqual(staff_ice['icon'], 'itembig_1000103004.png')
+        boots = self._make('boots', 'rare')
+        adapt_equipment_icon(boots)
+        self.assertTrue(boots['icon'].startswith('itembig_1001601'))
+        for elem, prefix in (('fire', 'itembig_1001501'), ('ice', 'itembig_1001503'),
+                             ('shadow', 'itembig_1001505')):
+            helmet = self._make('helmet', 'rare', elem)
+            adapt_equipment_icon(helmet)
+            self.assertTrue(helmet['icon'].startswith(prefix), (elem, helmet['icon']))
+
+    def test_adaptation_preserves_locked_icons_and_diversifies_templates(self):
+        for item_id in ('ring_jade', 'helmet_sun', 'necklace_flame', 'weapon_flame_sword',
+                        'ring_dragon', 'helmet_phantom'):
+            inst = create_item_instance(item_id)
+            self.assertEqual(inst['icon'], ITEMS[item_id]['icon'], item_id)
+            self.assertTrue(inst.get('icon_locked'))
+        helm_icons = {ITEMS[f'helmet_{i}']['icon'] for i in range(6)}
+        self.assertGreaterEqual(len(helm_icons), 2)
+        boots_icons = {ITEMS[f'boots_{i}']['icon'] for i in range(6)}
+        self.assertGreaterEqual(len(boots_icons), 2)
+        ring_icons = {ITEMS[k]['icon'] for k in ('acc_ring', 'acc_ring_1', 'acc_ring_2', 'acc_ring_3', 'acc_ring_4')}
+        self.assertGreaterEqual(len(ring_icons), 2)
+        random.seed(1)
+        for _ in range(12):
+            for drop in generate_boss_drop(floor=5, player_class='warrior'):
+                if drop.get('type') == 'equipment' and drop.get('slot') == 'helmet':
+                    self.assertEqual(drop['icon'], 'itembig_1001501012.png')
+
+
+class DivineForgeTests(unittest.TestCase):
+    ITEM_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                            'assets', 'images', 'items')
+
+    def test_divine_rarity_and_blueprint_item(self):
+        self.assertEqual(ITEM_RARITY['divine']['name'], '神品')
+        r, g, b = ITEM_RARITY['divine']['color']
+        self.assertGreater(r, g)
+        self.assertGreater(r, b)
+        self.assertIn('divine', EQUIP_RARITY_PRICE_MULT)
+        bp = ITEMS['blueprint_divine_weapon']
+        self.assertEqual(bp['name'], '神品锻造图纸')
+        self.assertEqual(bp['icon'], 'itembig_1003000031.png')
+        self.assertEqual(bp['category'], 'blueprint')
+        self.assertEqual(bp['rarity'], 'divine')
+        self.assertTrue(os.path.exists(os.path.join(self.ITEM_DIR, bp['icon'])))
+        p = Player('测试', 'warrior')
+        ok, msg = use_item(p, create_item_instance('blueprint_divine_weapon'))
+        self.assertFalse(ok)
+        self.assertIn('锻造', msg)
+        # 神品不会通过普通随机掉落产生
+        self.assertEqual(ITEM_RARITY['divine']['drop_rate'], 0.0)
+
+    def test_boss_drops_divine_blueprint(self):
+        # 6层前BOSS不掉图纸, 中高层概率提升但有上限
+        self.assertEqual(get_divine_blueprint_drop_chance(1), 0.0)
+        self.assertEqual(get_divine_blueprint_drop_chance(5), 0.0)
+        self.assertGreater(get_divine_blueprint_drop_chance(10), 0.0)
+        self.assertLess(get_divine_blueprint_drop_chance(10), 0.2)
+        self.assertLessEqual(get_divine_blueprint_drop_chance(80), 0.35)
+        with patch('items.random.random', return_value=0.0):
+            for floor in (1, 5):
+                drops = generate_boss_drop(floor=floor, player_class='warrior')
+                self.assertFalse(any(it.get('id') == 'blueprint_divine_weapon' for it in drops))
+        random.seed(2026)
+        found = 0
+        for floor in (6, 10, 15):
+            for _ in range(80):
+                for it in generate_boss_drop(floor=floor, player_class='warrior'):
+                    if it.get('id') == 'blueprint_divine_weapon':
+                        found += 1
+                        self.assertEqual(it['icon'], 'itembig_1003000031.png')
+        self.assertGreater(found, 0)
+
+    def test_forge_divine_weapon_for_each_class(self):
+        recipe = next(r for r in CRAFTING_RECIPES if r['id'] == 'forge_divine_weapon')
+        self.assertEqual(recipe['materials'].get('blueprint_divine_weapon'), 1)
+        need_essence = recipe['materials'].get('forge_essence', 0)
+        self.assertGreaterEqual(need_essence, 20)
+        for idx, cls in enumerate(CLASSES.keys()):
+            gs = make_game(idx, rebirth_count=2)
+            player = gs.player
+            gs.dungeon_floor = 8
+            player.gold = 5000
+
+            # 没有图纸与精粹不能锻造，也不扣金币
+            ok, msg = can_craft(recipe, player, 8)
+            self.assertFalse(ok)
+            self.assertIn('缺少材料', msg)
+            gold_before = player.gold
+            ok, msg, _ = execute_craft(recipe, player, gs)
+            self.assertFalse(ok)
+            self.assertEqual(player.gold, gold_before)
+
+            # 持有图纸与足够精粹后可以打造本职业神品武器
+            player.inventory.append(create_item_instance('blueprint_divine_weapon'))
+            player.inventory.append(create_item_instance('forge_essence', quantity=need_essence))
+            ok, msg = can_craft(recipe, player, 8)
+            self.assertTrue(ok, msg)
+            cost = get_scaled_cost(recipe, 8)
+            ok, msg, _ = execute_craft(recipe, player, gs)
+            self.assertTrue(ok, msg)
+            self.assertEqual(player.gold, gold_before - cost)
+            self.assertEqual(count_item_in_inventory(player, 'blueprint_divine_weapon'), 0)
+            self.assertEqual(count_item_in_inventory(player, 'forge_essence'), 0)
+            divine_items = [it for it in player.inventory
+                            if it.get('type') == 'equipment' and it.get('rarity') == 'divine']
+            self.assertEqual(len(divine_items), 1, cls)
+            weapon = divine_items[0]
+            allowed_subtypes = [s for s, _ in DIVINE_WEAPON_SUBTYPE_WEIGHTS.get(
+                cls, [(CLASS_EQUIPMENT_CONFIG[cls]['weapon']['subtype'], 1)])]
+            actual_subtype = 'tome' if weapon.get('is_tome') else weapon['weapon_subtype']
+            self.assertIn(actual_subtype, allowed_subtypes, (cls, weapon.get('name')))
+            self.assertEqual(weapon['slot'], 'weapon')
+            self.assertTrue(is_weapon_usable_by_class(weapon, cls))
+            self.assertGreater(weapon['stats'].get('attack', 0), 100)
+            self.assertTrue(weapon.get('element_dmg'))
+            # 法典附带全部5种元素，其余神品武器附带3种元素
+            self.assertEqual(len(weapon['element_dmg']), 5 if weapon.get('is_tome') else 3)
+            self.assertIn('神品', weapon['description'])
+            self.assertGreaterEqual(len(weapon.get('affixes', [])), 1)
+            self.assertTrue(os.path.exists(os.path.join(self.ITEM_DIR, weapon['icon'])),
+                            weapon['icon'])
+
+    def test_caster_divine_weapon_staff_and_focus_rates(self):
+        # 死灵法师/牧师/法师使用神品图纸时，法杖与法器(法典/元素法杖)合计概率显著上调
+        random.seed(20261219)
+        for cls in ('necromancer', 'priest', 'mage'):
+            counts = {}
+            for _ in range(200):
+                weapon = generate_divine_weapon(cls, 5)
+                self.assertEqual(weapon['rarity'], 'divine')
+                self.assertTrue(is_weapon_usable_by_class(weapon, cls), cls)
+                key = 'tome' if weapon.get('is_tome') else weapon.get('weapon_subtype')
+                counts[key] = counts.get(key, 0) + 1
+            caster = counts.get('staff', 0) + counts.get('elemental_staff', 0) + counts.get('tome', 0)
+            self.assertGreater(caster / 200, 0.55, (cls, counts))
+            if cls == 'mage':
+                self.assertGreater(counts.get('tome', 0), 0)
+                self.assertGreater(counts.get('elemental_staff', 0), 0)
+            else:
+                self.assertLess(counts.get('dagger' if cls == 'necromancer' else 'mace', 0) / 200, 0.5,
+                                (cls, counts))
+
+    def test_forge_divine_armor_and_accessory(self):
+        random.seed(20261219)
+        for rid, expected_slots in (
+            ('forge_divine_armor', ('armor', 'helmet', 'legs', 'boots')),
+            ('forge_divine_accessory', ('ring', 'necklace')),
+        ):
+            recipe = next(r for r in CRAFTING_RECIPES if r['id'] == rid)
+            self.assertEqual(recipe['materials'].get('blueprint_divine_weapon'), 1)
+            need_essence = recipe['materials'].get('forge_essence', 0)
+            self.assertGreaterEqual(need_essence, 20)
+            gs = make_game(0, rebirth_count=2)
+            player = gs.player
+            gs.dungeon_floor = 8
+            player.gold = 5000
+            ok, msg = can_craft(recipe, player, 8)
+            self.assertFalse(ok)
+            self.assertIn('缺少材料', msg)
+
+            seen_slots = set()
+            for _ in range(30):
+                player.gold = 5000
+                player.inventory.append(create_item_instance('blueprint_divine_weapon'))
+                player.inventory.append(create_item_instance('forge_essence', quantity=need_essence))
+                gold_before = player.gold
+                ok, msg, _ = execute_craft(recipe, player, gs)
+                self.assertTrue(ok, msg)
+                self.assertEqual(player.gold, gold_before - get_scaled_cost(recipe, 8))
+                self.assertEqual(count_item_in_inventory(player, 'blueprint_divine_weapon'), 0)
+                self.assertEqual(count_item_in_inventory(player, 'forge_essence'), 0)
+                item = player.inventory[-1]
+                self.assertEqual(item['rarity'], 'divine')
+                self.assertIn(item['slot'], expected_slots)
+                seen_slots.add(item['slot'])
+                self.assertIn('神品', item['description'])
+                self.assertTrue(item.get('element_dmg'))
+                self.assertEqual(len(item['element_dmg']), 3)
+                self.assertGreaterEqual(len(item.get('affixes', [])), 1)
+                self.assertTrue(os.path.exists(os.path.join(self.ITEM_DIR, item['icon'])),
+                                item['icon'])
+                ok2, msg2 = equip_item(player, item)
+                self.assertTrue(ok2, msg2)
+            self.assertEqual(seen_slots, set(expected_slots), rid)
+
+    def test_generate_divine_armor_and_accessory_explicit_slots(self):
+        for slot in ('armor', 'helmet', 'legs', 'boots'):
+            item = generate_divine_armor(5, slot=slot, class_key='necromancer')
+            self.assertEqual(item['slot'], slot)
+            self.assertEqual(item['rarity'], 'divine')
+            self.assertIn('神品', item['description'])
+        for slot in ('ring', 'necklace'):
+            item = generate_divine_accessory(5, slot=slot, class_key='necromancer')
+            self.assertEqual(item['slot'], slot)
+            self.assertEqual(item['rarity'], 'divine')
+            self.assertEqual(get_accessory_icon_kind(item['icon']), slot)
+            self.assertIn('神品', item['description'])
+
+    def test_failed_material_craft_refunds_materials(self):
+        # 强化失败场景：材料配方在失败时应退还金币与材料
+        recipe = {
+            'id': 'test_material_enhance', 'name': '测试', 'category': 'enhance',
+            'cost_gold': 10, 'materials': {'blueprint_divine_weapon': 1},
+            'result_type': 'enhance', 'enhance_stat': 'attack', 'enhance_value': 1,
+        }
+        gs = make_game(0)
+        p = gs.player
+        p.gold = 100
+        p.equipped_items = {}
+        p.inventory.append(create_item_instance('blueprint_divine_weapon'))
+        ok, msg, _ = execute_craft(recipe, p, gs)
+        self.assertFalse(ok)
+        self.assertEqual(p.gold, 100)
+        self.assertEqual(count_item_in_inventory(p, 'blueprint_divine_weapon'), 1)
+
+
+class DismantleTests(unittest.TestCase):
+    def test_forge_essence_item_uses_dragonshard_icon(self):
+        ess = ITEMS['forge_essence']
+        self.assertEqual(ess['name'], '神铸精粹')
+        self.assertEqual(ess['icon'], 'Dragonshard (2).png')
+        self.assertEqual(ess['icon_type'], 'image')
+        item_dir = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                                'assets', 'images', 'items')
+        self.assertTrue(os.path.exists(os.path.join(item_dir, ess['icon'])))
+
+    def test_dismantle_yield_formula(self):
+        for rarity, expected in (('common', 1), ('uncommon', 2), ('rare', 4), ('epic', 8), ('legendary', 16)):
+            self.assertEqual(get_dismantle_essence(
+                {'type': 'equipment', 'rarity': rarity, 'floor': 0, 'buy_price': 0}), expected)
+        self.assertEqual(get_dismantle_essence(
+            {'type': 'equipment', 'rarity': 'epic', 'floor': 16, 'buy_price': 0}), 10)
+        self.assertEqual(get_dismantle_essence({'type': 'equipment', 'rarity': 'divine'}), 0)
+        self.assertEqual(get_dismantle_essence({'type': 'consumable'}), 0)
+
+    def test_dismantle_item_stacks_essence_and_blocks_divine(self):
+        gs = make_game(0)
+        p = gs.player
+        p.inventory = []
+        item = {'name': '测试护甲', 'type': 'equipment', 'rarity': 'epic', 'floor': 0, 'buy_price': 0}
+        p.inventory.append(item)
+        ok, essence, msg = dismantle_item(p, item)
+        self.assertTrue(ok, msg)
+        self.assertEqual(essence, 8)
+        self.assertNotIn(item, p.inventory)
+        self.assertEqual(count_item_in_inventory(p, 'forge_essence'), 8)
+        # 再分解一件应叠加到同一精粹条目
+        item2 = {'name': '测试护甲2', 'type': 'equipment', 'rarity': 'epic', 'floor': 0, 'buy_price': 0}
+        p.inventory.append(item2)
+        ok, essence2, _ = dismantle_item(p, item2)
+        self.assertTrue(ok)
+        self.assertEqual(count_item_in_inventory(p, 'forge_essence'), 16)
+        stacks = [it for it in p.inventory if it.get('id') == 'forge_essence']
+        self.assertEqual(len(stacks), 1)
+        # 神品装备不可分解
+        divine = {'name': '神品武器', 'type': 'equipment', 'rarity': 'divine'}
+        p.inventory.append(divine)
+        ok, essence3, msg3 = dismantle_item(p, divine)
+        self.assertFalse(ok)
+        self.assertEqual(essence3, 0)
+        self.assertIn(divine, p.inventory)
+
+    def test_dismantle_handler_and_material_filter(self):
+        from action_dispatch import _h_inventory_dismantle, _h_inventory_filter
+        gs = make_game(0)
+        gs.state = 'inventory'
+        gs.player.inventory = [{'name': '测试护甲', 'type': 'equipment', 'rarity': 'rare', 'floor': 0, 'buy_price': 0}]
+        gs.inventory_filter = 'all'
+        gs.selected_item_index = 0
+        _h_inventory_dismantle(gs, None, None, None)
+        self.assertEqual(count_item_in_inventory(gs.player, 'forge_essence'), 4)
+        self.assertTrue(_h_inventory_filter('inventory_filter_material', gs, None, None, None))
+        self.assertEqual(gs.inventory_filter, 'material')
+        self.assertTrue(any(it.get('id') == 'forge_essence' for it in gs.get_display_inventory()))
+
+    def test_essence_excluded_from_shop_and_random_pools(self):
+        random.seed(2026)
+        for rarity in ('common', 'uncommon', 'rare', 'epic', 'legendary'):
+            for _ in range(30):
+                self.assertNotEqual(get_random_item_by_rarity(rarity), 'forge_essence')
+        for floor in (1, 10, 25):
+            for it in generate_shop_inventory(floor, count=120, player_class='warrior'):
+                self.assertNotEqual(it.get('id'), 'forge_essence')
+                self.assertNotEqual(it.get('type'), 'material')
+
+
+class DivinePassiveTests(unittest.TestCase):
+    def _equip_divine(self, player, slot):
+        if slot == 'weapon':
+            item = generate_divine_weapon(player.char_class, 5)
+        elif slot in ('armor', 'helmet', 'legs', 'boots'):
+            item = generate_divine_armor(5, slot=slot, class_key=player.char_class)
+        else:
+            item = generate_divine_accessory(5, slot=slot, class_key=player.char_class)
+        ok, msg = equip_item(player, item)
+        self.assertTrue(ok, (slot, msg))
+        return item
+
+    def test_all_slots_have_unique_passive_and_description(self):
+        from items import DIVINE_PASSIVE_BY_SLOT, ensure_divine_passive
+        seen_ids = set()
+        for slot, cfg in DIVINE_PASSIVE_BY_SLOT.items():
+            p = Player('测试', 'warrior')
+            item = self._equip_divine(p, slot)
+            passive = item.get('divine_passive')
+            self.assertIsNotNone(passive, slot)
+            self.assertEqual(passive['id'], cfg['id'])
+            self.assertEqual(passive['name'], cfg['name'])
+            self.assertIn(f"【神品被动·{cfg['name']}】", item['description'])
+            seen_ids.add(passive['id'])
+            desc = item['description']
+            ensure_divine_passive(item)
+            self.assertEqual(item['description'], desc)
+        self.assertEqual(len(seen_ids), len(DIVINE_PASSIVE_BY_SLOT))
+
+    def test_passive_stats_are_symmetric_on_equip_and_unequip(self):
+        from items import unequip_item
+        p = Player('测试', 'warrior')
+        keys = ('skill_power_mult', 'dodge_rate', 'elem_damage_mult', 'gold_bonus', 'exp_bonus')
+        before = {k: p.get_talent_stat(k) for k in keys}
+        for slot in ('helmet', 'boots', 'ring', 'necklace'):
+            self._equip_divine(p, slot)
+        # 神品装备还带随机词缀，被动属性按"至少增加"断言
+        self.assertGreaterEqual(p.get_talent_stat('skill_power_mult'), before['skill_power_mult'] + 20)
+        self.assertGreaterEqual(p.get_talent_stat('dodge_rate'), before['dodge_rate'] + 10)
+        self.assertGreaterEqual(p.get_talent_stat('elem_damage_mult'), before['elem_damage_mult'] + 25)
+        self.assertGreaterEqual(p.get_talent_stat('gold_bonus'), before['gold_bonus'] + 20)
+        self.assertGreaterEqual(p.get_talent_stat('exp_bonus'), before['exp_bonus'] + 20)
+        for slot in ('helmet', 'boots', 'ring', 'necklace'):
+            ok, msg = unequip_item(p, slot)
+            self.assertTrue(ok, msg)
+        for k in keys:
+            self.assertEqual(p.get_talent_stat(k), before[k], k)
+
+    def test_weapon_and_ring_crit_passives(self):
+        from unittest.mock import patch
+        from character import Enemy
+        p = Player('测试', 'warrior')
+        p._equip_crit_rate = 100
+        p.hp = 50
+        weapon = self._equip_divine(p, 'weapon')
+        ring = self._equip_divine(p, 'ring')
+        target = Enemy('木桩', 10000, 1, 0, 1, 0, 0)
+        with patch('character.random.random', return_value=0.0):
+            damage, is_crit = p._apply_skill_offense(100, target)
+        self.assertTrue(is_crit)
+        crit_damage = 1.5 + p.get_talent_stat('crit_damage') / 100.0
+        base = int(100 * crit_damage)
+        top_elem = max(p.get_total_element_dmg().values())
+        expected = base + int(base * 0.35) + int(top_elem * 0.40)
+        self.assertEqual(damage, expected)
+        self.assertGreater(p.hp, 50)  # 神罚暴击回血
+        self.assertEqual(weapon['divine_passive']['name'], '神罚')
+        self.assertEqual(ring['divine_passive']['name'], '元素共鸣')
+
+    def test_armor_start_shield_and_legs_cheat_death(self):
+        from character import Enemy
+        gs = make_game(0)
+        p = Player('测试', 'warrior')
+        gs.player = p
+        self._equip_divine(p, 'armor')
+        p.shield = 0
+        gs._grant_equipment_battle_shield()
+        self.assertGreaterEqual(p.shield, max(1, int(p.max_hp * 0.20)))
+        self.assertEqual(p._equip_shield_remaining, p.shield)
+
+        self._equip_divine(p, 'legs')
+        p.hp = 10
+        p.shield = 0
+        p._divine_cheat_death_used = False
+        p.take_damage(99999)
+        self.assertTrue(p.is_alive)
+        self.assertEqual(p.hp, max(1, int(p.max_hp * 0.25)))
+        self.assertTrue(p._divine_cheat_death_used)
+        # 同场战斗第二次致命伤害不再免死
+        p.hp = 1
+        p.take_damage(99999)
+        self.assertFalse(p.is_alive)
+        # 新战斗重置免死次数
+        p.is_alive = True
+        p.hp = p.max_hp
+        gs.start_battle(enemy=Enemy('木桩', 100, 10, 0, 1, 0, 0))
+        self.assertFalse(p._divine_cheat_death_used)
+
+    def test_boots_dodge_and_helmet_necklace_turn_passives(self):
+        from unittest.mock import patch
+        from character import Enemy
+        p = Player('测试', 'warrior')
+        self._equip_divine(p, 'boots')
+        self._equip_divine(p, 'helmet')
+        self._equip_divine(p, 'necklace')
+        p.max_hp = 1000
+        p.hp = 400
+        p.max_mp = 200
+        p.mp = 0
+        with patch('character.random.random', return_value=0.0):
+            dmg = p.take_damage(100, attacker=Enemy('木桩', 100, 10, 0, 1, 0, 0))
+        self.assertEqual(dmg, 0)
+        self.assertTrue(p._last_dodged)
+        self.assertEqual(p.hp, 400 + int(1000 * 0.06))
+        self.assertEqual(p.mp, 8)
+
+        p.hp = 400
+        p.mp = 0
+        p.tick_statuses()
+        self.assertGreaterEqual(p.hp - 400, int(1000 * 0.05))
+        self.assertGreaterEqual(p.mp, int(200 * 0.04))
+
+    def test_legacy_divine_item_gets_passive_on_ensure(self):
+        from items import ensure_divine_passive
+        legacy = {
+            'id': 'old_divine', 'name': '旧神品护腿', 'type': 'equipment',
+            'category': 'legs', 'slot': 'legs', 'rarity': 'divine',
+            'stats': {'defense': 50}, 'description': '旧描述',
+        }
+        self.assertNotIn('divine_passive', legacy)
+        ensure_divine_passive(legacy)
+        self.assertEqual(legacy['divine_passive']['id'], 'divine_undying')
+        self.assertIn('【神品被动·不朽意志】', legacy['description'])
+        self.assertIn('旧描述', legacy['description'])
+        desc = legacy['description']
+        ensure_divine_passive(legacy)
+        self.assertEqual(legacy['description'], desc)
+
+
+class AccessoryAssetConsistencyTests(unittest.TestCase):
+    def test_all_static_accessory_icons_match_slot(self):
+        for iid, it in ITEMS.items():
+            if it.get('slot') in ('ring', 'necklace'):
+                kind = get_accessory_icon_kind(it.get('icon'))
+                self.assertEqual(kind, it['slot'], (iid, it['slot'], it.get('icon')))
+        # 两个分类集合不应互相混入素材
+        self.assertFalse(RING_ICON_ASSETS & NECKLACE_ICON_ASSETS)
+
+    def test_element_accessory_icon_mappings_are_correct_type(self):
+        from items import ELEMENT_ACCESSORY_ICONS, ELEMENT_RING_ICONS
+        for slot in ('ring', 'necklace'):
+            for elem, icon in ELEMENT_ACCESSORY_ICONS[slot].items():
+                self.assertEqual(get_accessory_icon_kind(icon), slot, (slot, elem, icon))
+        for elem, icon in ELEMENT_RING_ICONS.items():
+            self.assertEqual(get_accessory_icon_kind(icon), 'ring', (elem, icon))
+
+    def test_dynamic_generated_accessories_match_slot(self):
+        random.seed(2027)
+        class_keys = list(CLASSES.keys())
+        checked = 0
+        for _ in range(250):
+            for it in generate_boss_drop(random.randint(1, 15),
+                                         player_class=random.choice(class_keys)):
+                if it.get('slot') in ('ring', 'necklace'):
+                    self.assertEqual(get_accessory_icon_kind(it.get('icon')), it['slot'],
+                                     (it.get('name'), it['slot'], it.get('icon')))
+                    self.assertEqual(it.get('accessory_subtype'), it['slot'])
+                    self.assertEqual(it.get('accessory_subtype_name'),
+                                     '戒指' if it['slot'] == 'ring' else '项链')
+                    checked += 1
+        for _ in range(250):
+            it = drop_random_item(random.randint(1, 15),
+                                  player_class=random.choice(class_keys))
+            if it and it.get('slot') in ('ring', 'necklace'):
+                self.assertEqual(get_accessory_icon_kind(it.get('icon')), it['slot'],
+                                 (it.get('name'), it['slot'], it.get('icon')))
+                checked += 1
+        for filt in ('all', 'accessory', 'consumable'):
+            shop = generate_shop_inventory(floor=10, count=40, category_filter=filt,
+                                           player_class='warrior')
+            for it in shop:
+                if it.get('slot') in ('ring', 'necklace'):
+                    self.assertEqual(get_accessory_icon_kind(it.get('icon')), it['slot'],
+                                     (it.get('name'), it['slot'], it.get('icon')))
+                    checked += 1
+        self.assertGreater(checked, 50)
+
+    def test_legacy_accessory_slot_resolution_and_icon_fix(self):
+        p = Player('测试', 'warrior')
+        # 旧数据：笼统 accessory 槽 + 项链名称/素材，应进入项链槽而非戒指槽
+        neck = {
+            'id': 'legacy_neck', 'name': '星辰项链', 'type': 'equipment',
+            'category': 'accessory', 'slot': 'accessory', 'rarity': 'rare',
+            'stats': {'max_mp': 10}, 'icon': 'itembig_1001101007.png',
+            'icon_type': 'image',
+        }
+        normalize_equipment_slot(neck)
+        self.assertEqual(neck['slot'], 'necklace')
+        self.assertEqual(neck['category'], 'necklace')
+        self.assertEqual(neck['accessory_subtype_name'], '项链')
+        ok, msg = equip_item(p, neck)
+        self.assertTrue(ok, msg)
+        self.assertIs(p.equipped_items['necklace'], neck)
+        self.assertIsNone(p.equipped_items['ring'])
+
+        # 旧数据：暗影戒指误用项链素材，应自动修正为戒指素材并进入戒指槽
+        bad_ring = {
+            'id': 'legacy_shadow_ring', 'name': '暗影属性戒指', 'type': 'equipment',
+            'category': 'accessory', 'slot': 'ring', 'rarity': 'epic',
+            'stats': {'attack': 10}, 'element_dmg': {'shadow': 12},
+            'icon': 'itembig_1010300003.png', 'icon_type': 'image', 'icon_locked': True,
+        }
+        ok, msg = equip_item(p, bad_ring)
+        self.assertTrue(ok, msg)
+        self.assertIs(p.equipped_items['ring'], bad_ring)
+        self.assertEqual(get_accessory_icon_kind(bad_ring['icon']), 'ring')
+        self.assertNotEqual(bad_ring['icon'], 'itembig_1010300003.png')
+
+
+class ShopRarityCoverageTests(unittest.TestCase):
+    RARITIES = ('common', 'uncommon', 'rare', 'epic', 'legendary')
+
+    def test_each_equipment_slot_covers_all_rarities(self):
+        for slot in ('legs', 'necklace', 'ring', 'helmet', 'armor', 'boots'):
+            slot_rarities = {it.get('rarity') for it in ITEMS.values()
+                             if it.get('type') == 'equipment' and it.get('slot') == slot
+                             and it.get('category') == slot}
+            for rarity in self.RARITIES:
+                self.assertIn(rarity, slot_rarities, (slot, rarity))
+        for subtype in ('sword', 'dagger', 'staff', 'bow', 'axe', 'dao', 'hammer', 'mace'):
+            sub_rarities = {it.get('rarity') for it in ITEMS.values()
+                            if it.get('type') == 'equipment' and it.get('slot') == 'weapon'
+                            and it.get('weapon_subtype') == subtype}
+            for rarity in self.RARITIES:
+                self.assertIn(rarity, sub_rarities, (subtype, rarity))
+
+    def test_shop_can_stock_legendary_legs_and_necklace(self):
+        self.assertEqual(ITEMS['legs_4']['rarity'], 'legendary')
+        self.assertEqual(ITEMS['acc_necklace_4']['rarity'], 'legendary')
+        self.assertEqual(get_random_item_id(categories=['legs'], rarities=['legendary']), 'legs_4')
+        self.assertEqual(get_random_item_id(categories=['necklace'], rarities=['legendary']), 'acc_necklace_4')
+
+        # 多种子采样, 避免模板初始化顺序差异导致的偶发波动
+        armor_shop = []
+        accessory_shop = []
+        for seed in range(2026, 2032):
+            random.seed(seed)
+            armor_shop.extend(generate_shop_inventory(floor=15, count=120, category_filter='armor'))
+            random.seed(seed)
+            accessory_shop.extend(generate_shop_inventory(floor=15, count=120, category_filter='accessory'))
+        self.assertTrue(any(it.get('category') == 'legs' and it.get('rarity') == 'legendary'
+                            for it in armor_shop))
+        self.assertTrue(any(it.get('category') == 'necklace' and it.get('rarity') == 'legendary'
+                            for it in accessory_shop))
+
+        all_shop = []
+        for _ in range(12):
+            all_shop.extend(generate_shop_inventory(floor=15, count=60, category_filter='all'))
+        self.assertTrue(any(it.get('category') == 'legs' and it.get('rarity') == 'legendary'
+                            for it in all_shop))
+        self.assertTrue(any(it.get('category') == 'necklace' and it.get('rarity') == 'legendary'
+                            for it in all_shop))
+
+
+class AccessoryAffixPoolTests(unittest.TestCase):
+    def test_ring_and_necklace_share_accessory_affix_pool(self):
+        from affixes import AFFIX_POOL, get_affixes_for_category
+        accessory_ids = {a['id'] for a in get_affixes_for_category('accessory')}
+        for cat in ('ring', 'necklace'):
+            ids = {a['id'] for a in get_affixes_for_category(cat)}
+            self.assertEqual(ids, accessory_ids, cat)
+            for exclusive in ('gold_bonus', 'exp_bonus', 'cooldown_reduction'):
+                self.assertIn(exclusive, ids, (cat, exclusive))
+        # 武器/防具专属词条不应混入饰品池
+        for a in get_affixes_for_category('ring'):
+            self.assertIn(a.get('category', 'universal'), ('universal', 'accessory'), a['id'])
+        # 急速词条定义: 冷却缩减 +5~15%
+        rush = next(a for a in AFFIX_POOL if a['id'] == 'cooldown_reduction')
+        self.assertEqual(rush['name'], '急速')
+        self.assertEqual(rush['stat'], 'cooldown_reduction')
+        self.assertEqual(rush['type'], 'stat_pct')
+        self.assertEqual((rush['min'], rush['max']), (5, 15))
+        self.assertEqual(rush['category'], 'accessory')
+
+    def test_ring_and_necklace_roll_accessory_exclusive_affixes(self):
+        from affixes import roll_affixes
+        random.seed(2026)
+        seen = set()
+        for _ in range(300):
+            for cat in ('ring', 'necklace'):
+                for a in roll_affixes('legendary', cat):
+                    seen.add(a['name'])
+        for name in ('贪欲', '感悟', '急速'):
+            self.assertIn(name, seen)
+        # 不会 Roll 出武器/防具专属词条
+        for forbidden in ('锋锐', '致命', '守护', '荆棘', '炎息', '元素精通'):
+            self.assertNotIn(forbidden, seen)
+
+    def test_accessory_affixes_apply_and_unequip_symmetric(self):
+        from items import unequip_item
+        p = Player('测试', 'warrior')
+        keys = ('gold_bonus', 'exp_bonus', 'cooldown_reduction')
+        before = {k: p.get_talent_stat(k) for k in keys}
+        ring = {
+            'id': 'test_accessory_affix_ring', 'name': '测试戒指', 'type': 'equipment',
+            'category': 'ring', 'slot': 'ring', 'rarity': 'legendary',
+            'stats': {}, 'element_dmg': {}, 'icon': '10576-1.png', 'icon_type': 'image',
+            'affixes': [
+                {'id': 'gold_bonus', 'name': '贪欲', 'type': 'stat_pct',
+                 'stat': 'gold_bonus', 'value': 20, 'category': 'accessory'},
+                {'id': 'exp_bonus', 'name': '感悟', 'type': 'stat_pct',
+                 'stat': 'exp_bonus', 'value': 15, 'category': 'accessory'},
+                {'id': 'cooldown_reduction', 'name': '急速', 'type': 'stat_pct',
+                 'stat': 'cooldown_reduction', 'value': 10, 'category': 'accessory'},
+            ],
+        }
+        ok, msg = equip_item(p, ring)
+        self.assertTrue(ok, msg)
+        self.assertEqual(p.get_talent_stat('gold_bonus'), before['gold_bonus'] + 20)
+        self.assertEqual(p.get_talent_stat('exp_bonus'), before['exp_bonus'] + 15)
+        self.assertEqual(p.get_talent_stat('cooldown_reduction'),
+                         before['cooldown_reduction'] + 10)
+        ok, msg = unequip_item(p, 'ring')
+        self.assertTrue(ok, msg)
+        for k in keys:
+            self.assertEqual(p.get_talent_stat(k), before[k], k)
 
 
 if __name__ == '__main__':

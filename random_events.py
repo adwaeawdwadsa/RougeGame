@@ -4,6 +4,8 @@ v2: 增加了更多有意义的选择、风险回报权衡、剧情事件
 """
 import random
 
+from events import EventType
+
 
 class RandomEvent:
     """单个随机事件定义"""
@@ -19,10 +21,30 @@ class RandomEvent:
 
 # ========== 事件效果函数 ==========
 
+def _notify_gold(game_state, amount, source='random_event'):
+    """通知事件系统获得金币（用于成就/统计监听，不重复加金币）"""
+    if amount > 0:
+        game_state.trigger_event(EventType.GOLD_GAINED, {'amount': int(amount), 'source': source})
+
+def _notify_exp(game_state, amount, source='random_event'):
+    if amount > 0:
+        game_state.trigger_event(EventType.EXP_GAINED, {'amount': int(amount), 'source': source})
+
+def _notify_item(game_state, item, source='random_event'):
+    if not item:
+        return
+    game_state.trigger_event(EventType.ITEM_PICKUP, {
+        'item_name': item.get('name', '物品'),
+        'rarity': item.get('rarity', 'common'),
+        'item_id': item.get('id', ''),
+        'source': source,
+    })
+
 def _effect_gold_find(player, game_state):
     amount = random.randint(30, 80) + game_state.dungeon_floor * 10
     player.gold += amount
     game_state.total_gold += amount
+    _notify_gold(game_state, amount)
     return f"你在草丛中发现了一个旧布袋，里面有 {amount} 金币！"
 
 def _effect_gold_loss(player, game_state):
@@ -33,14 +55,15 @@ def _effect_gold_loss(player, game_state):
     return f"一只突然窜出的怪物抢走了你 {amount} 金币！"
 
 def _effect_heal(player, game_state):
-    heal_amt = int(player.max_hp * random.uniform(0.3, 0.5))
-    mp_amt = int(player.max_mp * random.uniform(0.2, 0.4))
-    player.heal(heal_amt)
-    player.restore_mp(mp_amt)
-    return f"你发现了一处清泉，恢复了 {heal_amt} HP 和 {mp_amt} MP！"
+    hp_before, mp_before = player.hp, player.mp
+    player.heal(int(player.max_hp * random.uniform(0.3, 0.5)))
+    player.restore_mp(int(player.max_mp * random.uniform(0.2, 0.4)))
+    healed = max(0, player.hp - hp_before)
+    restored = max(0, player.mp - mp_before)
+    return f"你发现了一处清泉，恢复了 {healed} HP 和 {restored} MP！"
 
 def _effect_trap(player, game_state):
-    dmg = int(player.max_hp * random.uniform(0.1, 0.2))
+    dmg = max(1, int(player.max_hp * random.uniform(0.1, 0.2)))
     player.hp = max(1, player.hp - dmg)
     return f"你踩到了一个陷阱！受到 {dmg} 点伤害（HP不会归零）。"
 
@@ -49,12 +72,14 @@ def _effect_item_find(player, game_state):
     item = drop_random_item(game_state.dungeon_floor, player_class=getattr(player, 'char_class', None))
     if item:
         player.inventory.append(item)
+        _notify_item(game_state, item)
         return f"你在废墟中找到了 {item_text_label(item)}！"
     return "你搜索了半天，什么也没找到..."
 
 def _effect_exp(player, game_state):
     exp = random.randint(30, 60) + game_state.dungeon_floor * 8
     player.gain_exp(exp)
+    _notify_exp(game_state, exp)
     return f"你阅读了一本古老的卷轴，获得 {exp} 点经验！"
 
 def _effect_shrine_buff(player, game_state):
@@ -85,14 +110,16 @@ def _effect_shrine_ignore(player, game_state):
 def _effect_merchant_buy(player, game_state):
     """神秘商人：花金币买到一件随机装备"""
     cost = 50 + game_state.dungeon_floor * 15
-    if player.gold >= cost:
-        from items import drop_random_item, item_text_label
-        item = drop_random_item(game_state.dungeon_floor, player_class=getattr(player, 'char_class', None))
-        if item:
-            player.gold -= cost
-            player.inventory.append(item)
-            return f"你花费 {cost} 金币购买了 {item_text_label(item)}！"
-    return f"你身上的金币不够（需要 {cost}），商人消失了。"
+    if player.gold < cost:
+        return f"你身上的金币不够（需要 {cost}，持有 {player.gold}），商人摇了摇头。"
+    from items import drop_random_item, item_text_label
+    item = drop_random_item(game_state.dungeon_floor, player_class=getattr(player, 'char_class', None))
+    if not item:
+        return "商人翻了翻包裹，没有找到合适的货物，只好作罢。"
+    player.gold -= cost
+    player.inventory.append(item)
+    _notify_item(game_state, item)
+    return f"你花费 {cost} 金币购买了 {item_text_label(item)}！"
 
 def _effect_merchant_decline(player, game_state):
     return "你摇了摇头，商人消失在迷雾中。"
@@ -112,14 +139,16 @@ def _effect_cursed_chest_open(player, game_state):
             item = create_item_instance(item_id, preferred_element=CLASS_ELEMENT_PREFERENCE.get(player_class))
             if item:
                 player.inventory.append(item)
+                _notify_item(game_state, item)
                 return f"诅咒宝箱里竟是一件 {item_text_label(item)}！运气真好！"
         item = drop_random_item(game_state.dungeon_floor, player_class=getattr(player, 'char_class', None))
         if item:
             player.inventory.append(item)
+            _notify_item(game_state, item)
             return f"诅咒宝箱里是 {item_text_label(item)}。"
         return "诅咒宝箱里空空如也，不过好在诅咒没有发作。"
     else:
-        dmg = int(player.max_hp * random.uniform(0.15, 0.3))
+        dmg = max(1, int(player.max_hp * random.uniform(0.15, 0.3)))
         player.hp = max(1, player.hp - dmg)
         return f"诅咒宝箱爆发了黑暗能量！你受到 {dmg} 点伤害！"
 
@@ -133,15 +162,18 @@ def _effect_wounded_traveler_help(player, game_state):
     player.gain_exp(exp)
     player.gold += gold
     game_state.total_gold += gold
+    _notify_exp(game_state, exp)
+    _notify_gold(game_state, gold)
     return f"旅行者感激涕零，给了你 {gold} 金币和 {exp} 经验。"
 
 def _effect_wounded_traveler_rob(player, game_state):
     gold = random.randint(40, 80) + game_state.dungeon_floor * 8
     player.gold += gold
     game_state.total_gold += gold
+    _notify_gold(game_state, gold)
     # 50% 概率遭到报复
     if random.random() < 0.5:
-        dmg = int(player.max_hp * 0.1)
+        dmg = max(1, int(player.max_hp * 0.1))
         player.hp = max(1, player.hp - dmg)
         return f"你抢到了 {gold} 金币，但旅行者反击造成 {dmg} 伤害！"
     return f"你冷酷地抢走了 {gold} 金币。没有人看到。"
@@ -201,6 +233,7 @@ def _effect_gamble_join(player, game_state):
         winnings = bet * 2
         player.gold += winnings
         game_state.total_gold += bet  # 仅净赚部分计入累计获得
+        _notify_gold(game_state, bet, source='gamble')
         return f"★ 骰子开出对你有利的点数！你赢得 {winnings} 金币（净赚 {bet}）！"
     return f"× 骰子点数不利，你输掉了 {bet} 金币。"
 
@@ -209,6 +242,7 @@ def _effect_gamble_watch(player, game_state):
     if random.random() < 0.3:
         exp = random.randint(10, 20) + game_state.dungeon_floor * 2
         player.gain_exp(exp)
+        _notify_exp(game_state, exp)
         return f"你在一旁默默观察，从赌徒们的心理博弈中悟出些心得，获得 {exp} 经验。"
     return "你在旁观战了一会儿，见好就收，平静地离开了。"
 
@@ -220,23 +254,26 @@ def _effect_training_pay(player, game_state):
     player.gold -= cost
     exp = random.randint(50, 100) + game_state.dungeon_floor * 15
     player.gain_exp(exp)
+    _notify_exp(game_state, exp)
     return f"你花费 {cost} 金币进行训练，获得 {exp} 经验！"
 
 def _effect_training_free(player, game_state):
     """免费训练"""
     exp = random.randint(15, 30) + game_state.dungeon_floor * 3
     player.gain_exp(exp)
+    _notify_exp(game_state, exp)
     return f"你在一旁观摩学习，获得 {exp} 经验。"
 
 def _effect_hp_trade(player, game_state):
     """用HP换金币"""
     if player.hp <= player.max_hp * 0.3:
         return "你的血量太低，不能再牺牲了。"
-    hp_loss = int(player.max_hp * 0.15)
+    hp_loss = max(1, int(player.max_hp * 0.15))
     player.hp = max(1, player.hp - hp_loss)
     gold = 50 + game_state.dungeon_floor * 20
     player.gold += gold
     game_state.total_gold += gold
+    _notify_gold(game_state, gold)
     return f"你用 {hp_loss} HP 换得了 {gold} 金币！"
 
 def _effect_refuse_trade(player, game_state):
@@ -274,7 +311,7 @@ def _effect_old_mand_curse(player, game_state):
         player.attack = max(1, player.attack - 2)
         return "老人冷笑道：'你不配拥有力量。' 攻击力 -2！"
     else:
-        dmg = int(player.max_hp * 0.15)
+        dmg = max(1, int(player.max_hp * 0.15))
         player.hp = max(1, player.hp - dmg)
         return f"老人诅咒了你！你受到 {dmg} 伤害。"
 
@@ -291,12 +328,14 @@ def _effect_treasure_map_search(player, game_state):
             item = create_item_instance(item_id, preferred_element=CLASS_ELEMENT_PREFERENCE.get(player_class))
             if item:
                 player.inventory.append(item)
+                _notify_item(game_state, item)
                 return f"藏宝图指引你找到了 {item_text_label(item)}！"
         gold = random.randint(80, 150) + game_state.dungeon_floor * 15
         player.gold += gold
         game_state.total_gold += gold
+        _notify_gold(game_state, gold)
         return f"藏宝图指引你找到了 {gold} 金币！"
-    dmg = int(player.max_hp * 0.1)
+    dmg = max(1, int(player.max_hp * 0.1))
     player.hp = max(1, player.hp - dmg)
     return f"藏宝图是假的！你落入陷阱，受到 {dmg} 伤害。"
 
@@ -306,16 +345,17 @@ def _effect_treasure_map_discard(player, game_state):
 
 def _effect_fountain_blessing(player, game_state):
     """祝福之泉"""
-    heal_amt = int(player.max_hp * 0.4)
-    mp_amt = int(player.max_mp * 0.4)
-    player.heal(heal_amt)
-    player.restore_mp(mp_amt)
+    hp_before, mp_before = player.hp, player.mp
+    player.heal(int(player.max_hp * 0.4))
+    player.restore_mp(int(player.max_mp * 0.4))
+    healed = max(0, player.hp - hp_before)
+    restored = max(0, player.mp - mp_before)
     player.add_status('def_up', 20, 3, '泉水祝福')
-    return f"祝福之泉涌出！恢复 {heal_amt} HP、{mp_amt} MP，并提升防御！"
+    return f"祝福之泉涌出！恢复 {healed} HP、{restored} MP，并提升防御！"
 
 def _effect_fountain_curse(player, game_state):
     """诅咒之泉"""
-    dmg = int(player.max_hp * 0.2)
+    dmg = max(1, int(player.max_hp * 0.2))
     player.hp = max(1, player.hp - dmg)
     player.add_status('atk_down', 15, 2, '诅咒')
     return f"泉水被污染了！受到 {dmg} 伤害，攻击力下降！"
@@ -327,11 +367,16 @@ def _effect_merchant_sell(player, game_state):
     item = random.choice(player.inventory)
     base_price = item.get('sell_price') or max(5, item.get('buy_price', 10) // 2)
     price = max(base_price, int(base_price * random.uniform(1.0, 1.5)))
-    player.inventory.remove(item)
+    # 堆叠物品只出售其中1件，避免整堆被移除却只支付单件价格
+    if item.get('quantity', 1) > 1:
+        item['quantity'] -= 1
+    else:
+        player.inventory.remove(item)
     player.gold += price
     game_state.total_gold += price
+    _notify_gold(game_state, price)
     from items import item_text_label
-    return f"商人看上了 {item_text_label(item)}，以 {price} 金币收购。"
+    return f"商人看上了 1 件 {item_text_label(item)}，以 {price} 金币收购。"
 
 
 # ========== 事件定义 ==========

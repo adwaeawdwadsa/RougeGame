@@ -2,6 +2,7 @@
 """测试公共初始化: 无头模式、项目路径与 pygame 初始化。"""
 import os
 import sys
+import tempfile
 
 PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if PROJECT_ROOT not in sys.path:
@@ -18,6 +19,11 @@ try:
         pygame.mixer.init()
 except Exception:
     pass
+
+# 测试期间把成就文件重定向到临时目录, 避免 select_class 重置成就时写坏真实数据
+_TEST_TMP_DIR = tempfile.TemporaryDirectory(prefix='pygame_test_')
+import achievements  # noqa: E402
+achievements.SAVE_PATH = os.path.join(_TEST_TMP_DIR.name, 'achievements.json')
 
 
 def make_game(class_index=0, rebirth_count=0):

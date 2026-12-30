@@ -5,26 +5,28 @@ CLASSES = {
     'warrior': {
         'name': '战士',
         'icon': '战',
-        'description': '攻守兼备的近战职业，拥有高血量和强大的物理攻击',
+        'description': '攻守兼备的近战职业，拥有高血量和强大的物理攻击；被动：伤害减免+8%、防御姿态强化+10%',
         'stats': {'max_hp': 150, 'max_mp': 30, 'attack': 15, 'defense': 8, 'speed': 8},
+        'passive': {'dmg_reduction': 8, 'guard_bonus': 10},
         'skills': [
             {'name': '普通攻击', 'cost': 0, 'damage_mult': 1.0, 'type': 'physical'},
             {'name': '重击', 'cost': 8, 'damage_mult': 2.0, 'type': 'physical'},
-            {'name': '旋风斩', 'cost': 15, 'damage_mult': 2.5, 'type': 'physical'},
+            {'name': '旋风斩', 'cost': 15, 'damage_mult': 2.8, 'type': 'physical'},
             {'name': '治愈光环', 'cost': 12, 'heal_amount': 25, 'type': 'heal'},
             {'name': '盾墙', 'cost': 10, 'shield': 30, 'duration': 3, 'type': 'shield', 'desc': '获得护盾并提升防御'},
             {'name': '战吼', 'cost': 14, 'buff': 'atk_up', 'value': 40, 'duration': 3, 'type': 'buff', 'desc': '提升自身攻击力'},
             {'name': '破甲斩', 'cost': 12, 'damage_mult': 1.5, 'debuff': 'def_down', 'value': 40, 'duration': 3, 'type': 'debuff_damage', 'desc': '伤害并降低敌人防御'},
             {'name': '狂暴连击', 'cost': 20, 'damage_mult': 3.3, 'type': 'physical', 'combo_finisher': True, 'desc': '连击终结技，消耗连击造成巨额伤害'},
             {'name': '钢铁意志', 'cost': 16, 'heal_amount': 15, 'shield': 25, 'type': 'shield_heal', 'desc': '同时回血和获得护盾'},
-            {'name': '反击风暴', 'cost': 14, 'hits': 4, 'damage_mult': 0.75, 'type': 'multi_hit', 'desc': '4次快速打击'},
+            {'name': '反击风暴', 'cost': 14, 'hits': 4, 'damage_mult': 0.65, 'type': 'multi_hit', 'desc': '4次快速打击'},
         ]
     },
     'mage': {
         'name': '法师',
         'icon': '法',
-        'description': '精通元素魔法的远程职业，拥有高伤害但防御较弱',
+        'description': '精通元素魔法的远程职业，拥有高伤害但防御较弱；被动：元素伤害+15%、元素穿透+10%',
         'stats': {'max_hp': 80, 'max_mp': 100, 'attack': 20, 'defense': 3, 'speed': 10},
+        'passive': {'elem_damage_mult': 15, 'elem_penetration': 10},
         'skills': [
             {'name': '普通攻击', 'cost': 0, 'damage_mult': 1.0, 'type': 'physical'},
             {'name': '火球术', 'cost': 10, 'damage_mult': 2.0, 'type': 'fire'},
@@ -32,7 +34,7 @@ CLASSES = {
             {'name': '治疗术', 'cost': 15, 'heal_amount': 40, 'type': 'heal'},
             {'name': '雷电术', 'cost': 16, 'damage_mult': 2.6, 'type': 'lightning'},
             {'name': '剧毒云', 'cost': 14, 'poison': 12, 'duration': 3, 'type': 'poison', 'desc': '使敌人中毒持续掉血'},
-            {'name': '奥术爆发', 'cost': 25, 'hits': 3, 'damage_mult': 1.1, 'type': 'multi_hit', 'desc': '连续攻击3次'},
+            {'name': '奥术爆发', 'cost': 25, 'hits': 3, 'damage_mult': 0.9, 'type': 'multi_hit', 'desc': '连续攻击3次'},
             {'name': '元素风暴', 'cost': 30, 'damage_mult': 3.8, 'type': 'fire', 'combo_finisher': True, 'desc': '连击终结技，元素爆发'},
             {'name': '时空冻结', 'cost': 20, 'damage_mult': 0.5, 'debuff': 'atk_down', 'value': 50, 'duration': 4, 'type': 'debuff_damage', 'desc': '大幅降低敌人攻击并造成少量伤害'},
             {'name': '魔力护盾', 'cost': 18, 'shield': 50, 'duration': 4, 'type': 'shield', 'desc': '大量护盾保护'},
@@ -41,17 +43,18 @@ CLASSES = {
     'archer': {
         'name': '弓箭手',
         'icon': '弓',
-        'description': '身手敏捷的远程职业，拥有高速度和暴击能力',
+        'description': '身手敏捷的远程职业，拥有高速度和暴击能力；被动：暴击率+10%、连击率+8%',
         'stats': {'max_hp': 100, 'max_mp': 40, 'attack': 16, 'defense': 4, 'speed': 15},
+        'passive': {'crit_rate': 10, 'double_strike_chance': 8},
         'skills': [
             {'name': '普通攻击', 'cost': 0, 'damage_mult': 1.0, 'type': 'physical'},
             {'name': '穿透箭', 'cost': 6, 'damage_mult': 1.8, 'type': 'physical'},
-            {'name': '多重射击', 'cost': 12, 'hits': 2, 'damage_mult': 1.3, 'type': 'multi_hit', 'desc': '射出2支箭'},
+            {'name': '多重射击', 'cost': 12, 'hits': 2, 'damage_mult': 0.9, 'type': 'multi_hit', 'desc': '射出2支箭'},
             {'name': '闪避', 'cost': 8, 'buff': 'def_up', 'value': 50, 'duration': 2, 'type': 'buff', 'desc': '提升防御闪避'},
             {'name': '毒箭', 'cost': 10, 'damage_mult': 1.0, 'poison': 8, 'duration': 3, 'type': 'poison_damage', 'desc': '伤害并使敌人中毒'},
             {'name': '致盲射击', 'cost': 12, 'damage_mult': 1.2, 'debuff': 'atk_down', 'value': 35, 'duration': 3, 'type': 'debuff_damage', 'desc': '降低敌人攻击力'},
             {'name': '吸血箭', 'cost': 14, 'damage_mult': 2.0, 'drain': 0.5, 'type': 'drain', 'desc': '伤害并吸取50%为HP'},
-            {'name': '流星箭雨', 'cost': 22, 'hits': 5, 'damage_mult': 1.3, 'type': 'multi_hit', 'combo_finisher': True, 'desc': '连击终结技，5箭齐发'},
+            {'name': '流星箭雨', 'cost': 22, 'hits': 5, 'damage_mult': 0.75, 'type': 'multi_hit', 'combo_finisher': True, 'desc': '连击终结技，5箭齐发'},
             {'name': '致命一击', 'cost': 18, 'damage_mult': 3.0, 'type': 'physical', 'desc': '高伤害单体攻击'},
             {'name': '自然之力', 'cost': 15, 'heal_amount': 30, 'type': 'heal', 'desc': '恢复HP'},
         ]
@@ -59,26 +62,28 @@ CLASSES = {
     'priest': {
         'name': '牧师',
         'icon': '牧',
-        'description': '神圣的治疗者，拥有强大的恢复能力和辅助技能',
-        'stats': {'max_hp': 90, 'max_mp': 120, 'attack': 12, 'defense': 5, 'speed': 7},
+        'description': '神圣的治疗者，拥有强大的恢复能力和辅助技能；被动：技能效果+15%、每回合回复1%最大生命',
+        'stats': {'max_hp': 90, 'max_mp': 120, 'attack': 14, 'defense': 5, 'speed': 7},
+        'passive': {'skill_power_mult': 15, 'hp_regen_pct': 1},
         'skills': [
             {'name': '普通攻击', 'cost': 0, 'damage_mult': 1.0, 'type': 'physical'},
-            {'name': '圣光击', 'cost': 10, 'damage_mult': 1.6, 'type': 'lightning', 'desc': '召来圣光雷霆打击敌人'},
-            {'name': '神圣之光', 'cost': 20, 'damage_mult': 2.2, 'type': 'fire', 'desc': '圣光化作炽焰灼烧敌人'},
+            {'name': '圣光击', 'cost': 10, 'damage_mult': 1.8, 'type': 'lightning', 'desc': '召来圣光雷霆打击敌人'},
+            {'name': '神圣之光', 'cost': 20, 'damage_mult': 2.5, 'type': 'fire', 'desc': '圣光化作炽焰灼烧敌人'},
             {'name': '治愈术', 'cost': 12, 'heal_amount': 50, 'type': 'heal'},
             {'name': '神圣护盾', 'cost': 15, 'shield': 40, 'duration': 3, 'type': 'shield', 'desc': '获得护盾'},
             {'name': '祝福', 'cost': 18, 'buff': 'atk_up', 'value': 30, 'duration': 4, 'type': 'buff', 'desc': '提升攻击力'},
             {'name': '净化', 'cost': 10, 'heal_amount': 30, 'cleanse': True, 'type': 'cleanse', 'desc': '治疗并清除负面状态'},
-            {'name': '神圣审判', 'cost': 25, 'damage_mult': 3.3, 'type': 'lightning', 'combo_finisher': True, 'desc': '连击终结技，圣光雷霆裁决'},
-            {'name': '冰霜圣歌', 'cost': 16, 'damage_mult': 1.6, 'type': 'ice', 'desc': '吟唱寒霜圣歌，伤害并削弱敌人'},
+            {'name': '神圣审判', 'cost': 25, 'damage_mult': 3.5, 'type': 'lightning', 'combo_finisher': True, 'desc': '连击终结技，圣光雷霆裁决'},
+            {'name': '冰霜圣歌', 'cost': 16, 'damage_mult': 1.8, 'type': 'ice', 'desc': '吟唱寒霜圣歌，伤害并削弱敌人'},
             {'name': '圣辉庇护', 'cost': 20, 'shield': 35, 'heal_amount': 20, 'type': 'shield_heal', 'desc': '护盾与治疗并存'},
         ]
     },
     'necromancer': {
         'name': '死灵法师',
         'icon': '灵',
-        'description': '操纵暗影与亡灵的施法者，擅长暗影伤害、持续腐蚀和吸血',
+        'description': '操纵暗影与亡灵的施法者，擅长暗影伤害、持续腐蚀和吸血；被动：生命汲取+8%、元素伤害+10%',
         'stats': {'max_hp': 85, 'max_mp': 90, 'attack': 18, 'defense': 4, 'speed': 9},
+        'passive': {'lifesteal': 8, 'elem_damage_mult': 10},
         'skills': [
             {'name': '普通攻击', 'cost': 0, 'damage_mult': 1.0, 'type': 'physical', 'element': 'shadow', 'desc': '蕴含暗影之力的普通攻击'},
             {'name': '暗影箭', 'cost': 8, 'damage_mult': 2.0, 'type': 'shadow', 'desc': '凝聚暗影能量射向敌人'},
@@ -104,12 +109,12 @@ CLASSES = {
             {'name': '普通攻击', 'cost': 0, 'damage_mult': 1.0, 'type': 'physical'},
             {'name': '影袭', 'cost': 6, 'damage_mult': 1.9, 'type': 'physical', 'desc': '如影随形般突刺敌人'},
             {'name': '毒刃', 'cost': 10, 'damage_mult': 1.0, 'poison': 9, 'duration': 3, 'type': 'poison_damage', 'desc': '造成伤害并使敌人中毒'},
-            {'name': '疾风连刺', 'cost': 12, 'hits': 3, 'damage_mult': 1.0, 'type': 'multi_hit', 'desc': '连续突刺3次'},
+            {'name': '疾风连刺', 'cost': 12, 'hits': 3, 'damage_mult': 0.8, 'type': 'multi_hit', 'desc': '连续突刺3次'},
             {'name': '暗影步', 'cost': 8, 'buff': 'def_up', 'value': 45, 'duration': 2, 'type': 'buff', 'desc': '隐入暗影，大幅提升防御'},
             {'name': '割裂', 'cost': 12, 'damage_mult': 1.3, 'debuff': 'def_down', 'value': 35, 'duration': 3, 'type': 'debuff_damage', 'desc': '伤害并降低敌人防御'},
             {'name': '嗜血之刃', 'cost': 14, 'damage_mult': 2.0, 'drain': 0.5, 'type': 'drain', 'desc': '伤害并吸取50%伤害为HP'},
             {'name': '致命背刺', 'cost': 20, 'damage_mult': 3.2, 'type': 'physical', 'combo_finisher': True, 'desc': '连击终结技，致命一击'},
-            {'name': '千影乱舞', 'cost': 24, 'hits': 5, 'damage_mult': 1.0, 'type': 'multi_hit', 'desc': '化身千影连续斩击5次'},
+            {'name': '千影乱舞', 'cost': 24, 'hits': 5, 'damage_mult': 0.7, 'type': 'multi_hit', 'desc': '化身千影连续斩击5次'},
             {'name': '隐匿', 'cost': 16, 'heal_amount': 20, 'shield': 30, 'type': 'shield_heal', 'desc': '恢复HP并获得护盾'},
         ]
     },
@@ -138,3 +143,82 @@ SKILL_ICON_IDS = {
     'necromancer': [20, 85, 64, 13, 100, 19, 40, 5, 72, 1],
     'assassin':    [34, 38, 49, 23, 30, 75, 77, 82, 86, 90],
 }
+
+# =========================================================
+# 职业进阶系统
+# =========================================================
+# 玩家达到等级与楼层条件后，可将基础职业进阶为专属高阶职业，
+# 获得一次性的五维属性加成、强化职业被动以及技能点/天赋点奖励。
+CLASS_ADVANCEMENT_MIN_LEVEL = 10
+CLASS_ADVANCEMENT_MIN_FLOOR = 10
+
+ADVANCED_CLASSES = {
+    'warrior': {
+        'name': '剑圣',
+        'description': '将守御与斩击磨炼至极致的剑道宗师，攻防一体、越战越勇。',
+        'requirements': {'level': CLASS_ADVANCEMENT_MIN_LEVEL, 'floor': CLASS_ADVANCEMENT_MIN_FLOOR},
+        'stat_bonus': {'max_hp': 50, 'max_mp': 10, 'attack': 6, 'defense': 5, 'speed': 1},
+        'passive_bonus': {'dmg_reduction': 6, 'guard_bonus': 15, 'skill_power_mult': 10},
+        'reward': {'skill_points': 2, 'talent_points': 1},
+    },
+    'mage': {
+        'name': '大魔导师',
+        'description': '通晓多系元素的施法者，法术威力、穿透与冷却全面升华。',
+        'requirements': {'level': CLASS_ADVANCEMENT_MIN_LEVEL, 'floor': CLASS_ADVANCEMENT_MIN_FLOOR},
+        'stat_bonus': {'max_hp': 15, 'max_mp': 30, 'attack': 8, 'defense': 2, 'speed': 2},
+        'passive_bonus': {'elem_damage_mult': 15, 'elem_penetration': 8, 'cooldown_reduction': 10},
+        'reward': {'skill_points': 2, 'talent_points': 1},
+    },
+    'archer': {
+        'name': '神射手',
+        'description': '箭无虚发的狩猎大师，拥有更致命的暴击与更密集的连射。',
+        'requirements': {'level': CLASS_ADVANCEMENT_MIN_LEVEL, 'floor': CLASS_ADVANCEMENT_MIN_FLOOR},
+        'stat_bonus': {'max_hp': 20, 'max_mp': 15, 'attack': 7, 'defense': 2, 'speed': 5},
+        'passive_bonus': {'crit_rate': 10, 'crit_damage': 20, 'double_strike_chance': 10},
+        'reward': {'skill_points': 2, 'talent_points': 1},
+    },
+    'priest': {
+        'name': '圣光主教',
+        'description': '被圣光完全接纳的牧者，治疗、护盾与元素圣术都得到强化。',
+        'requirements': {'level': CLASS_ADVANCEMENT_MIN_LEVEL, 'floor': CLASS_ADVANCEMENT_MIN_FLOOR},
+        'stat_bonus': {'max_hp': 25, 'max_mp': 35, 'attack': 5, 'defense': 3, 'speed': 1},
+        'passive_bonus': {'skill_power_mult': 15, 'hp_regen_pct': 1, 'elem_damage_mult': 10},
+        'reward': {'skill_points': 2, 'talent_points': 1},
+    },
+    'necromancer': {
+        'name': '亡灵君主',
+        'description': '执掌暗影与死亡的君主，汲取生命与暗影侵蚀能力大幅增强。',
+        'requirements': {'level': CLASS_ADVANCEMENT_MIN_LEVEL, 'floor': CLASS_ADVANCEMENT_MIN_FLOOR},
+        'stat_bonus': {'max_hp': 20, 'max_mp': 25, 'attack': 7, 'defense': 2, 'speed': 2},
+        'passive_bonus': {'lifesteal': 7, 'elem_damage_mult': 15, 'cooldown_reduction': 10},
+        'reward': {'skill_points': 2, 'talent_points': 1},
+    },
+    'assassin': {
+        'name': '影之君王',
+        'description': '潜行于暗影中的刺客之王，暴击、暴伤与闪避达到巅峰。',
+        'requirements': {'level': CLASS_ADVANCEMENT_MIN_LEVEL, 'floor': CLASS_ADVANCEMENT_MIN_FLOOR},
+        'stat_bonus': {'max_hp': 15, 'max_mp': 15, 'attack': 7, 'defense': 1, 'speed': 6},
+        'passive_bonus': {'crit_rate': 10, 'crit_damage': 25, 'dodge_rate': 7},
+        'reward': {'skill_points': 2, 'talent_points': 1},
+    },
+}
+
+ADVANCED_STAT_LABELS = {
+    'max_hp': '生命', 'max_mp': '魔力', 'attack': '攻击', 'defense': '防御', 'speed': '速度',
+    'dmg_reduction': '伤害减免', 'guard_bonus': '守护强化', 'skill_power_mult': '技能倍率',
+    'elem_damage_mult': '元素伤害', 'elem_penetration': '元素穿透',
+    'cooldown_reduction': '冷却缩减', 'crit_rate': '暴击率', 'crit_damage': '暴击伤害',
+    'double_strike_chance': '连击概率', 'hp_regen_pct': '生命回复',
+    'lifesteal': '吸血', 'dodge_rate': '闪避率',
+}
+
+ADVANCED_PCT_STATS = {
+    'dmg_reduction', 'guard_bonus', 'skill_power_mult', 'elem_damage_mult',
+    'elem_penetration', 'cooldown_reduction', 'crit_rate', 'crit_damage',
+    'double_strike_chance', 'hp_regen_pct', 'lifesteal', 'dodge_rate',
+}
+
+
+def get_advanced_class_info(class_key):
+    """返回基础职业对应的高阶职业配置，未知职业返回 None。"""
+    return ADVANCED_CLASSES.get(class_key)

@@ -63,6 +63,27 @@ def get_price_trend_text(trend):
     return {'up': '↑看涨', 'down': '↓看跌', 'stable': '→平稳'}.get(trend, '')
 
 
+def tick_auction_items(game_state, battles=1):
+    """战斗胜利后推进拍卖行限时倒计时, 到期物品下架; 返回下架数量。"""
+    entries = getattr(game_state, 'auction_items', None) or []
+    if not entries:
+        return 0
+    remaining = []
+    expired = 0
+    for entry in entries:
+        entry['time_limit'] = int(entry.get('time_limit', 0) or 0) - battles
+        if entry['time_limit'] > 0:
+            remaining.append(entry)
+        else:
+            expired += 1
+    if expired:
+        game_state.auction_items = remaining
+        game_state.add_log(f"拍卖行有 {expired} 件物品到期下架", (255, 180, 80))
+        if getattr(game_state, 'selected_auction_index', 0) >= len(remaining):
+            game_state.selected_auction_index = max(0, len(remaining) - 1)
+    return expired
+
+
 # ========== 黑市商人 ==========
 BLACK_MARKET_ITEMS = [
     {

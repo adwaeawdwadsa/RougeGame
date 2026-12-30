@@ -280,7 +280,11 @@ def execute_room_effect(room_type, player, game_state):
                 messages.append((f"宝箱中是 {item_text_label(item)}。", (255, 215, 0)))
                 
     elif room_type == 'forge':
+        # 进入锻造界面: 初始化分类/选中项/滚动, 与快捷入口 [C] 保持一致
         game_state.active_menu = 'crafting'
+        game_state.crafting_category = 'all'
+        game_state.selected_craft_index = 0
+        game_state.crafting_scroll = 0
         messages.append(("你进入了锻造室，可以在此强化装备。", (200, 150, 80)))
         
     elif room_type == 'library':
