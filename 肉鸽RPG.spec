@@ -16,14 +16,33 @@ a = Analysis(
     ],
     hiddenimports=[
         'pygame._sdl2',
+        'music_manager',
+        'netease_music',
+        'qrcode',
+        'PIL',
+        'PIL.Image',
+        'requests',
+        'urllib3',
+        'charset_normalizer',
+        'idna',
+        'certifi',
+        'tkinter',
+        'tkinter.filedialog',
+        'tkinter.constants',
+        'winrt',
+        'winrt.runtime',
+        'winrt.windows.media.control',
+        'winrt.windows.foundation',
+        'winrt.windows.foundation.collections',
+        'winrt.windows.storage.streams',
     ],
     hookspath=[],
     hooksconfig={},
     runtime_hooks=[],
     excludes=[
         # 大型 ML 依赖（运行时不需要）
-        'torch', 'transformers', 'numpy', 'PIL', 'Pillow',
-        'matplotlib', 'tkinter', 'pytest', 'sphinx',
+        'torch', 'transformers', 'numpy',
+        'matplotlib', 'pytest', 'sphinx',
         'jinja2', 'docutils', 'Pygments', 'rich', 'click',
         'huggingface_hub', 'safetensors', 'sympy', 'mpmath',
         'networkx', 'fsspec', 'tokenizers', 'tqdm',
@@ -45,6 +64,7 @@ exe = EXE(
     upx=False,
     console=False,
     icon=os.path.join(PROJECT_DIR, 'assets', 'images', 'ui', 'icon.ico'),
+    version=os.path.join(PROJECT_DIR, 'version_info.txt'),
 )
 
 coll = COLLECT(

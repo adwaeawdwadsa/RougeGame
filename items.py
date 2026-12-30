@@ -1200,6 +1200,10 @@ def generate_boss_drop(floor=1, player_class=None):
     _apply_buy_sell_price(cons_item, 50 + floor * 10)
     drops.append(instantiate_item_dict(cons_item))
 
+    # BOSS精魄：每次击败BOSS必掉，用于在锻造工坊打造首领级装备与饰品
+    essence_qty = 1 + (1 if floor >= 10 else 0) + (1 if floor >= 20 else 0)
+    drops.append(create_item_instance('boss_essence', quantity=essence_qty))
+
     # 神品锻造图纸：仅中高层BOSS低概率掉落(6层起), 适当提高神品获取难度
     blueprint_chance = get_divine_blueprint_drop_chance(floor)
     if blueprint_chance > 0 and random.random() < blueprint_chance:
@@ -1209,19 +1213,66 @@ def generate_boss_drop(floor=1, player_class=None):
 
 
 def get_divine_blueprint_drop_chance(floor=1):
-    """神品锻造图纸的BOSS掉落概率: 6层前不掉落, 之后缓慢提升, 上限35%。"""
+    """神品锻造图纸的BOSS掉落概率: 6层前不掉落, 之后缓慢提升, 上限30%。
+
+    神品图纸现在也可通过神铸精粹合成，因此BOSS掉落概率相比旧版略微下调，
+    且始终低于BOSS精魄的掉落概率。
+    """
     try:
         floor = int(floor or 1)
     except (TypeError, ValueError):
         floor = 1
     if floor < 6:
         return 0.0
-    return min(0.35, 0.08 + (floor - 6) * 0.008)
+    return min(0.30, 0.07 + (floor - 6) * 0.007)
+
+
+def get_boss_essence_drop_chance(floor=1):
+    """BOSS精魄的BOSS掉落概率（必掉，100%），保证高于神品锻造图纸。"""
+    return 1.0
 
 
 def generate_divine_blueprint():
     """生成一张神品锻造图纸（BOSS掉落材料）。"""
     return create_item_instance('blueprint_divine_weapon')
+
+
+def generate_boss_forged_equipment(floor=1, player_class=None, slot_kind='weapon'):
+    """用BOSS精魄打造一件首领级传说装备/饰品，返回独立实例。"""
+    preferred = CLASS_ELEMENT_PREFERENCE.get(player_class)
+    floor = max(1, int(floor or 1))
+    item = None
+    if slot_kind in ('weapon', 'armor'):
+        if player_class and player_class in CLASS_EQUIPMENT_CONFIG:
+            item = generate_class_equipment(player_class, floor, rarity='legendary',
+                                            slot=slot_kind, preferred_element=preferred)
+        if item is None:
+            cats = ['weapon'] if slot_kind == 'weapon' else ['armor', 'helmet', 'legs', 'boots']
+            item_id = get_random_item_id(item_type='equipment', categories=cats,
+                                         rarities=['legendary'], player_class=player_class)
+            if not item_id:
+                item_id = _get_class_usable_equipment_id('legendary', player_class) \
+                    if player_class else None
+            if item_id:
+                item = create_item_instance(item_id, preferred_element=preferred)
+    elif slot_kind == 'accessory':
+        item_id = get_random_item_id(item_type='equipment', categories=['ring', 'necklace'],
+                                     rarities=['legendary'], player_class=player_class)
+        if not item_id:
+            item_id = random.choice(['acc_ring_4', 'acc_necklace_4', 'ring_dragon'])
+        item = create_item_instance(item_id, preferred_element=preferred)
+    if item is None:
+        return None
+    # 饰品基础模板为固定数值，按楼层做适度成长，使首领锻造在高楼层仍有价值
+    if slot_kind == 'accessory':
+        stats = item.setdefault('stats', {})
+        scale = 1.0 + min(1.5, (floor - 1) * 0.04)
+        for stat_key, stat_val in list(stats.items()):
+            if isinstance(stat_val, (int, float)) and stat_val > 0:
+                stats[stat_key] = max(1, int(round(stat_val * scale)))
+    item['boss_forged'] = True
+    item['description'] = '【BOSS锻造】' + str(item.get('description', ''))
+    return item
 
 def use_item(player, item):
     """使用物品。以物品实例自身数据为准(实例可能带有合成/BUFF等动态效果)"""
@@ -1859,8 +1910,12 @@ def equip_item(player, item):
 
     # 发送装备事件（成就系统）
     try:
-        from events import EventType, EventSystem
-        EventSystem.get().trigger_event(EventType.ITEM_EQUIPPED, {
+        from events import EventType
+        bus = getattr(player, 'event_bus', None)
+        if bus is None:
+            from events import EventSystem
+            bus = EventSystem.get()
+        bus.trigger_event(EventType.ITEM_EQUIPPED, {
             'item_id': item.get('id'),
             'name': item.get('name'),
             'rarity': item.get('rarity', 'common'),
@@ -2877,6 +2932,15 @@ NEW_ITEM_TEMPLATES = [
         'icon': 'Dragonshard (2).png',
         'effect': {},
         'description': '由非神品装备分解而成的锻造精华，可在锻造工坊中作为打造神品装备的核心材料。',
+    },
+    # ===== BOSS精魄（BOSS掉落，打造首领级装备与饰品的特殊锻造材料） =====
+    {
+        'id': 'boss_essence', 'name': 'BOSS精魄', 'type': 'material',
+        'category': 'material', 'rarity': 'legendary', 'base_price': 200,
+        'buy_price': 200, 'sell_price': 50,
+        'icon': 'itembig_1012300503.png',
+        'effect': {},
+        'description': 'BOSS陨落时凝结的特殊锻造核心，可在锻造工坊中打造首领级装备与饰品。',
     },
 ]
 

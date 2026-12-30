@@ -5,21 +5,18 @@ import pygame
 
 from settings import COLORS
 from utils import get_font, wrap_text, get_ui_scale
+from . import theme
+from .battle_ui import get_skill_icon
 
 
 class SkillUIMixin:
-    def _draw_skill_button(self, rect, text, action, font, enabled=True, color=(120, 220, 140)):
-        mouse = pygame.mouse.get_pos()
-        hover = enabled and rect.collidepoint(mouse)
-        bg = (45, 42, 68) if enabled else (30, 28, 42)
-        border = color if enabled else (80, 80, 90)
-        if hover:
-            bg = (65, 60, 95)
-        pygame.draw.rect(self.screen, bg, rect, border_radius=4)
-        pygame.draw.rect(self.screen, border, rect, 1, border_radius=4)
-        txt_color = color if enabled else (120, 120, 130)
-        surf = font.render(text, True, txt_color)
-        self.screen.blit(surf, surf.get_rect(center=rect.center))
+    def _draw_skill_button(self, rect, text, action, font, enabled=True, color=(120, 220, 140),
+                           variant=None):
+        hover = enabled and rect.collidepoint(pygame.mouse.get_pos())
+        if variant is None:
+            variant = 'secondary' if enabled else 'secondary'
+        theme.draw_button(self.screen, rect, text, font, variant=variant, hover=hover,
+                          enabled=enabled, accent=color, radius_px=theme.RADIUS_SM)
         if enabled:
             self.buttons.append({'action': action, 'rect': rect})
 
@@ -28,13 +25,13 @@ class SkillUIMixin:
         from data.classes import ELEMENT_CONFIG
 
         scale = get_ui_scale()
-        self.overlay.set_alpha(205)
-        self.overlay.fill((14, 12, 26))
-        self.screen.blit(self.overlay, (0, 0))
+        theme.draw_page_backdrop(self.screen, self.overlay, self.width, self.height,
+                                 tint=(13, 12, 26), alpha=210, glow=theme.PRIMARY, glow_alpha=34)
 
         title_font = get_font('TITLE')
         med_font = get_font('MEDIUM')
         small_font = get_font('SMALL')
+        tiny_font = get_font('TINY')
 
         player = game_state.player
         if player is None:
@@ -52,19 +49,29 @@ class SkillUIMixin:
             from character import CLASSES
             class_name = CLASSES.get(getattr(player, 'char_class', ''), {}).get('name', getattr(player, 'char_class', ''))
 
-        title_surf = title_font.render("技能管理", True, COLORS['GOLD'])
-        self.screen.blit(title_surf, title_surf.get_rect(center=(self.width // 2, int(self.height * 0.055))))
+        title_surf = title_font.render("技能管理", True, theme.FOREGROUND)
+        title_rect = title_surf.get_rect(center=(self.width // 2, int(self.height * 0.055)))
+        self.screen.blit(title_surf, title_rect)
 
-        info_surf = med_font.render(
-            f"{class_name}    可用技能点: {skill_points}    金币: {gold}",
-            True, COLORS['LIGHT_GRAY'])
-        self.screen.blit(info_surf, info_surf.get_rect(center=(self.width // 2, int(self.height * 0.105))))
+        # 信息徽标行
+        info_y = int(self.height * 0.105)
+        info_font = med_font
+        class_surf = info_font.render(class_name, True, theme.PURPLE)
+        gold_surf = info_font.render(f"金币 {gold}", True, theme.GOLD)
+        total_w = class_surf.get_width() + gold_surf.get_width() + int(120 * scale)
+        x = self.width // 2 - total_w // 2
+        self.screen.blit(class_surf, class_surf.get_rect(midleft=(x, info_y)))
+        theme.draw_badge(self.screen, (x + class_surf.get_width() + int(16 * scale), info_y),
+                         f"可用技能点 {skill_points}", variant='success' if skill_points > 0 else 'secondary',
+                         font=small_font, anchor='midleft', padding=11)
+        self.screen.blit(gold_surf, gold_surf.get_rect(midleft=(x + class_surf.get_width() + int(140 * scale), info_y)))
 
         notice = getattr(game_state, 'skill_notice_text', '')
         if notice:
             color = getattr(game_state, 'skill_notice_color', COLORS['WHITE'])
-            notice_surf = small_font.render(notice, True, color)
-            self.screen.blit(notice_surf, notice_surf.get_rect(center=(self.width // 2, int(self.height * 0.138))))
+            variant = 'success' if color[1] > color[0] else 'warning'
+            theme.draw_badge(self.screen, (self.width // 2, int(self.height * 0.142)), notice,
+                             variant=variant, font=small_font, anchor='center', padding=11)
 
         # 洗点费用与二次确认
         reset_cost = 100 + max(0, int(getattr(game_state, 'dungeon_floor', 1) or 1)) * 30
@@ -73,18 +80,21 @@ class SkillUIMixin:
         can_reset = (total_spent > 0 or any(getattr(player, 'skill_awakenings', []) or [])) and gold >= reset_cost
         if confirm_reset:
             reset_text = f"[确认] 再次点击重置技能（花费 {reset_cost} 金币）"
-            reset_color = (255, 130, 100) if can_reset else (120, 120, 130)
         else:
-            reset_text = f"[重置技能] 返还技能点（花费 {reset_cost} 金币）"
-            reset_color = (200, 160, 90) if can_reset else (120, 120, 130)
-        reset_surf = small_font.render(reset_text, True, reset_color)
-        reset_rect = reset_surf.get_rect(center=(self.width // 2, int(self.height * 0.166)))
-        self.screen.blit(reset_surf, reset_rect)
+            reset_text = f"重置技能（花费 {reset_cost} 金币）"
+        reset_font = small_font
+        reset_surf = reset_font.render(reset_text, True, (255, 200, 190) if can_reset else theme.MUTED_FG)
+        reset_rect = reset_surf.get_rect(center=(self.width // 2, int(self.height * 0.168)))
+        reset_rect = reset_rect.inflate(int(26 * scale), int(12 * scale))
+        reset_hover = can_reset and reset_rect.collidepoint(mouse_pos)
+        theme.draw_button(self.screen, reset_rect, reset_text, reset_font,
+                          variant='destructive' if (confirm_reset and can_reset) else 'outline',
+                          hover=reset_hover, enabled=can_reset, radius_px=theme.RADIUS_SM)
         if can_reset:
-            self.buttons.append({'action': 'skill_reset', 'rect': reset_rect.inflate(12, 8)})
+            self.buttons.append({'action': 'skill_reset', 'rect': reset_rect})
 
         # 卡片网格 2 列 x 5 行
-        top_y = int(self.height * 0.185)
+        top_y = int(self.height * 0.192)
         bottom_y = int(self.height * 0.905)
         grid_h = max(100, bottom_y - top_y)
         rows = max(1, (len(skills) + 1) // 2)
@@ -97,8 +107,13 @@ class SkillUIMixin:
 
         elem_names = {'physical': '物理', 'fire': '火焰', 'ice': '冰霜', 'lightning': '雷电',
                       'poison': '毒素', 'shadow': '暗影'}
+        elem_colors = {'physical': theme.GOLD, 'fire': (255, 128, 90), 'ice': theme.INFO,
+                       'lightning': (255, 232, 120), 'poison': theme.SUCCESS, 'shadow': theme.PURPLE}
+        elem_variants = {'physical': 'gold', 'fire': 'destructive', 'ice': 'info',
+                         'lightning': 'warning', 'poison': 'success', 'shadow': 'purple'}
         awakening_names = {'power': '威力觉醒', 'swift': '迅捷觉醒'}
         hovered = None
+        char_class = getattr(player, 'char_class', '')
 
         for idx, skill in enumerate(skills):
             row, col = divmod(idx, 2)
@@ -108,33 +123,55 @@ class SkillUIMixin:
             unlocked = player.is_skill_unlocked(idx)
             awakening = player.get_skill_awakening(idx)
             unlocked_at = player.get_skill_unlock_level(idx)
-            card_bg = (26, 24, 42) if unlocked else (20, 19, 30)
-            border = (90, 110, 160) if unlocked else (60, 60, 72)
-            if unlocked and lvl >= 5:
-                border = (220, 180, 90) if awakening is None else (130, 220, 180)
-            pygame.draw.rect(self.screen, card_bg, rect, border_radius=6)
-            pygame.draw.rect(self.screen, border, rect, 2 if rect.collidepoint(mouse_pos) else 1, border_radius=6)
+            hover = rect.collidepoint(mouse_pos)
+            accent = None
+            if unlocked:
+                if lvl >= 5:
+                    accent = theme.GOLD if awakening is None else theme.SUCCESS
+                else:
+                    accent = theme.PRIMARY
+            theme.draw_card(self.screen, rect, radius_px=theme.RADIUS_MD,
+                            fill=theme.CARD if unlocked else (19, 19, 30),
+                            hover=hover and unlocked, border=None if unlocked else (50, 52, 68),
+                            accent=accent if hover else None, shadow=False, scale=scale)
+
+            # 左侧技能图标
+            icon_size = min(int(row_h * 0.62), int(44 * scale))
+            icon_rect = pygame.Rect(rect.x + int(10 * scale),
+                                    rect.y + (rect.height - int(btn_h) - int(6 * scale) - icon_size) // 2,
+                                    icon_size, icon_size)
+            icon_img = get_skill_icon(char_class, idx, icon_size) if unlocked else None
+            if icon_img:
+                self.screen.blit(icon_img, icon_img.get_rect(center=icon_rect.center))
+            else:
+                glyph = '锁' if not unlocked else str(idx + 1)
+                theme.draw_icon_badge(self.screen, icon_rect, glyph,
+                                      bg=theme.MUTED if unlocked else (22, 22, 32),
+                                      fg=theme.PURPLE if unlocked else theme.MUTED_FG,
+                                      font=small_font, radius_px=theme.RADIUS_SM)
+
+            content_x = icon_rect.right + int(10 * scale)
+            content_w = rect.right - content_x - int(10 * scale)
 
             # 标题行
-            title_color = COLORS['WHITE'] if unlocked else (130, 130, 145)
-            title = f"[{idx + 1}] {skill.get('name', '技能')}  Lv.{lvl}/5"
-            self.screen.blit(small_font.render(title, True, title_color), (rect.x + 8, rect.y + 4))
-            if not unlocked:
-                status_text = f"Lv.{unlocked_at} 解锁"
-                status_color = (170, 150, 110)
-            elif awakening:
-                status_text = f"已觉醒·{awakening_names.get(awakening, awakening)}"
-                status_color = (130, 230, 180)
-            elif lvl >= 5:
-                status_text = "可觉醒"
-                status_color = (255, 210, 100)
-            else:
-                status_text = "已解锁"
-                status_color = (130, 200, 140)
-            status_surf = small_font.render(status_text, True, status_color)
-            self.screen.blit(status_surf, (rect.right - status_surf.get_width() - 8, rect.y + 4))
+            title_color = theme.FOREGROUND if unlocked else (132, 132, 148)
+            title = f"{idx + 1}. {skill.get('name', '技能')}  Lv.{lvl}/5"
+            title_surf = small_font.render(theme.truncate_text(title, small_font, content_w - int(78 * scale)),
+                                           True, title_color)
+            self.screen.blit(title_surf, (content_x, rect.y + int(6 * scale)))
 
-            # 信息行
+            if not unlocked:
+                status_text, status_variant = f"Lv.{unlocked_at} 解锁", 'secondary'
+            elif awakening:
+                status_text, status_variant = f"已觉醒·{awakening_names.get(awakening, awakening)}", 'success'
+            elif lvl >= 5:
+                status_text, status_variant = "可觉醒", 'warning'
+            else:
+                status_text, status_variant = "已解锁", 'info'
+            theme.draw_badge(self.screen, (rect.right - int(8 * scale), rect.y + int(7 * scale)),
+                             status_text, variant=status_variant, font=tiny_font, anchor='midright')
+
+            # 信息行 + 等级进度条
             skill_type = skill.get('type', 'physical')
             type_label = elem_names.get(skill_type, skill_type)
             mp_cost = player.get_skill_cost(idx)
@@ -142,70 +179,79 @@ class SkillUIMixin:
             info = f"类型:{type_label}  MP:{mp_cost}  冷却:{cd}回合"
             if skill.get('hits'):
                 info += f"  {skill['hits']}连击"
-            self.screen.blit(small_font.render(info, True, COLORS['LIGHT_GRAY']), (rect.x + 8, rect.y + 4 + small_font.get_height() + 1))
+            info_y_pos = rect.y + int(6 * scale) + small_font.get_height() + int(2 * scale)
+            info_surf = tiny_font.render(theme.truncate_text(info, tiny_font, content_w - int(70 * scale)),
+                                         True, theme.MUTED_FG)
+            self.screen.blit(info_surf, (content_x, info_y_pos + int(2 * scale)))
+            bar_w = min(int(56 * scale), max(int(30 * scale), content_w // 4))
+            bar_rect = pygame.Rect(rect.right - int(10 * scale) - bar_w,
+                                   info_y_pos + tiny_font.get_height() // 2 + int(1 * scale),
+                                   bar_w, max(4, int(5 * scale)))
+            theme.draw_progress(self.screen, bar_rect, lvl / 5.0,
+                                color=elem_colors.get(skill_type, theme.PRIMARY), scale=scale)
 
             # 描述摘要（两行内）
             desc_lines = player.get_skill_description(idx)
             summary = '；'.join(desc_lines[:2]) if desc_lines else skill.get('desc', '')
-            desc_area_w = rect.width - 16
-            desc_y = rect.y + 4 + (small_font.get_height() + 1) * 2
+            desc_y = info_y_pos + max(small_font.get_height(), tiny_font.get_height()) + int(3 * scale)
             max_desc_lines = 2
             if unlocked and lvl >= 5 and awakening is None:
                 max_desc_lines = 1
-            wrapped = wrap_text(summary, small_font, desc_area_w)[:max_desc_lines]
+            wrapped = wrap_text(summary, tiny_font, content_w)[:max_desc_lines]
             for li, line in enumerate(wrapped):
-                self.screen.blit(small_font.render(line, True, (175, 175, 195)),
-                                 (rect.x + 8, desc_y + li * (small_font.get_height() - 1)))
+                self.screen.blit(tiny_font.render(line, True, (168, 170, 192)),
+                                 (content_x, desc_y + li * (tiny_font.get_height() - 1)))
 
             # 底部按钮区
-            btn_y = rect.bottom - btn_h - 4
+            btn_y = rect.bottom - btn_h - int(5 * scale)
             if unlocked:
                 if lvl < 5:
                     can_up = skill_points > 0
-                    btn_rect = pygame.Rect(rect.x + 8, btn_y, min(140, rect.width - 16), btn_h)
-                    self._draw_skill_button(btn_rect, f"升级 (1点)", f'skill_manage_upgrade_{idx}',
-                                            small_font, enabled=can_up, color=(120, 220, 140))
+                    btn_rect = pygame.Rect(content_x, btn_y, min(int(120 * scale), content_w), btn_h)
+                    self._draw_skill_button(btn_rect, "升级 (1点)", f'skill_manage_upgrade_{idx}',
+                                            tiny_font, enabled=can_up, color=theme.SUCCESS,
+                                            variant='secondary')
                 elif awakening is None:
-                    half_w = (rect.width - 20) // 2
-                    r1 = pygame.Rect(rect.x + 8, btn_y, half_w, btn_h)
-                    r2 = pygame.Rect(r1.right + 4, btn_y, half_w, btn_h)
+                    half_w = (content_w - int(6 * scale)) // 2
+                    r1 = pygame.Rect(content_x, btn_y, half_w, btn_h)
+                    r2 = pygame.Rect(r1.right + int(6 * scale), btn_y, half_w, btn_h)
                     self._draw_skill_button(r1, "威力觉醒", f'skill_awaken_{idx}_power',
-                                            small_font, enabled=True, color=(255, 200, 100))
+                                            tiny_font, enabled=True, color=theme.WARNING, variant='secondary')
                     self._draw_skill_button(r2, "迅捷觉醒", f'skill_awaken_{idx}_swift',
-                                            small_font, enabled=True, color=(120, 210, 255))
+                                            tiny_font, enabled=True, color=theme.INFO, variant='secondary')
                 else:
-                    aw_surf = small_font.render(
-                        f"觉醒效果: {'技能倍率 +25%' if awakening == 'power' else '冷却-1, MP-20%'}",
-                        True, (130, 230, 180))
-                    self.screen.blit(aw_surf, (rect.x + 8, btn_y + max(0, (btn_h - aw_surf.get_height()) // 2)))
+                    aw_text = f"觉醒效果: {'技能倍率 +25%' if awakening == 'power' else '冷却-1, MP-20%'}"
+                    aw_surf = tiny_font.render(theme.truncate_text(aw_text, tiny_font, content_w),
+                                               True, theme.SUCCESS)
+                    self.screen.blit(aw_surf, (content_x, btn_y + max(0, (btn_h - aw_surf.get_height()) // 2)))
             else:
-                lock_surf = small_font.render(f"角色达到 {unlocked_at} 级后解锁", True, (150, 140, 120))
-                self.screen.blit(lock_surf, (rect.x + 8, btn_y + max(0, (btn_h - lock_surf.get_height()) // 2)))
+                lock_surf = tiny_font.render(f"角色达到 {unlocked_at} 级后解锁", True, (148, 136, 112))
+                self.screen.blit(lock_surf, (content_x, btn_y + max(0, (btn_h - lock_surf.get_height()) // 2)))
 
-            if rect.collidepoint(mouse_pos):
+            if hover:
                 hovered = (rect, idx, skill, lvl, unlocked, awakening, unlocked_at)
 
         # 悬停完整详情弹窗
         if hovered and getattr(game_state, 'settings', {}).get('show_tips', True):
             rect, idx, skill, lvl, unlocked, awakening, unlocked_at = hovered
             tip_lines = []
-            tip_lines.append((f"{skill.get('name', '技能')}  Lv.{lvl}/5", COLORS['GOLD']))
+            tip_lines.append((f"{skill.get('name', '技能')}  Lv.{lvl}/5", theme.GOLD))
             if not unlocked:
-                tip_lines.append((f"未解锁：角色达到 Lv.{unlocked_at} 解锁", (255, 130, 130)))
+                tip_lines.append((f"未解锁：角色达到 Lv.{unlocked_at} 解锁", theme.DESTRUCTIVE))
             elif awakening:
-                tip_lines.append((f"已觉醒：{awakening_names.get(awakening, awakening)}", (130, 230, 180)))
+                tip_lines.append((f"已觉醒：{awakening_names.get(awakening, awakening)}", theme.SUCCESS))
             elif lvl >= 5:
-                tip_lines.append(("已满级：可在卡片下方选择觉醒分支", (255, 210, 100)))
+                tip_lines.append(("已满级：可在卡片下方选择觉醒分支", theme.WARNING))
             else:
-                tip_lines.append((f"升级：消耗 1 技能点（当前可用 {skill_points} 点）", COLORS['LIGHT_GRAY']))
+                tip_lines.append((f"升级：消耗 1 技能点（当前可用 {skill_points} 点）", theme.MUTED_FG))
             for line in player.get_skill_description(idx):
-                tip_lines.append((line, COLORS['LIGHT_GRAY']))
+                tip_lines.append((line, theme.MUTED_FG))
             if unlocked and lvl < 5:
                 tip_lines.append(("满级后可选择：威力觉醒(+25%倍率) 或 迅捷觉醒(冷却-1/MP-20%)",
-                                  (170, 190, 255)))
+                                  theme.INFO))
             game_state.skill_tooltip_lines = [line for line, _ in tip_lines]
             tip_w = max(int(self.width * 0.26), min(int(self.width * 0.40), int(380 * scale)))
-            pad = int(8 * scale)
+            pad = int(10 * scale)
             line_h = small_font.get_height() + 2
             wrapped_tip = []
             for line, color in tip_lines:
@@ -220,10 +266,8 @@ class SkillUIMixin:
                 tip_y = mouse_pos[1] - tip_h - 16
             tip_x = max(4, min(tip_x, self.width - tip_w - 4))
             tip_y = max(4, min(tip_y, self.height - tip_h - 4))
-            tip_bg = pygame.Surface((tip_w, tip_h), pygame.SRCALPHA)
-            tip_bg.fill((18, 16, 28, 238))
-            self.screen.blit(tip_bg, (tip_x, tip_y))
-            pygame.draw.rect(self.screen, COLORS['GOLD'], (tip_x, tip_y, tip_w, tip_h), 2, border_radius=6)
+            tip_rect = pygame.Rect(tip_x, tip_y, tip_w, tip_h)
+            theme.draw_dialog(self.screen, tip_rect, accent=theme.GOLD, scale=scale)
             dy = tip_y + pad
             for wl, color in wrapped_tip:
                 self.screen.blit(small_font.render(wl, True, color), (tip_x + pad, dy))

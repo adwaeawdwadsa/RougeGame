@@ -6,6 +6,7 @@ from settings import *
 from utils import get_font, draw_health_bar, wrap_text, get_ui_scale
 from resources import resource_manager
 from . import get_char_image
+from . import theme
 
 
 def _render_outline_text(font, text, color, outline_color=(0, 0, 0)):
@@ -157,18 +158,25 @@ def get_stat_comparison(new_item, current_item):
 class InventoryUIMixin:
     def draw_shop_screen(self, game_state):
         from items import ITEM_TYPES, ITEM_RARITY, EQUIPMENT_SLOTS, CATEGORY_NAMES, SHOP_CATEGORY_GROUPS
-        if not game_state.shop_inventory:
+        if not game_state.shop_inventory and not (
+                getattr(game_state, 'mp_client', None) or getattr(game_state, 'mp_server', None)):
             game_state.refresh_shop()
-        self.overlay.set_alpha(220)
-        self.overlay.fill((24, 20, 18))
-        self.screen.blit(self.overlay, (0, 0))
+        scale = get_ui_scale()
+        theme.draw_page_backdrop(self.screen, self.overlay, self.width, self.height,
+                                 tint=(20, 17, 15), alpha=222, glow=(160, 120, 60), glow_alpha=32)
         title_font = get_font('TITLE')
         font = get_font('MEDIUM')
         small_font = get_font('SMALL')
-        title_surf = title_font.render("商店", True, COLORS['GOLD'])
-        self.screen.blit(title_surf, title_surf.get_rect(center=(self.width // 2, int(self.height * 0.06))))
-        gold_text = font.render(f"金币: {game_state.player.gold}", True, COLORS['GOLD'])
-        self.screen.blit(gold_text, (int(self.width * 0.02), int(self.height * 0.05)))
+        title_surf = title_font.render("商店", True, theme.FOREGROUND)
+        title_rect = title_surf.get_rect(center=(self.width // 2, int(self.height * 0.06)))
+        self.screen.blit(title_surf, title_rect)
+        line_w = max(int(54 * scale), title_rect.width // 3)
+        line_rect = pygame.Rect(0, 0, line_w, max(2, int(3 * scale)))
+        line_rect.center = (self.width // 2, title_rect.bottom + int(5 * scale))
+        pygame.draw.rect(self.screen, theme.GOLD, line_rect, border_radius=line_rect.height // 2)
+        theme.draw_badge(self.screen, (int(self.width * 0.02), int(self.height * 0.055)),
+                         f"金币: {game_state.player.gold}", variant='gold', font=font,
+                         anchor='midleft', padding=12)
 
         current_tab = getattr(game_state, 'shop_tab', 'normal')
         tab_y = int(self.height * 0.095)
@@ -176,16 +184,14 @@ class InventoryUIMixin:
         tab_h = int(self.height * 0.035)
         tab_x = int(self.width * 0.30)
         tab_labels = [('普通商店', 'normal'), ('拍卖行', 'auction'), ('黑市', 'blackmarket')]
+        mouse = pygame.mouse.get_pos()
         for label, tkey in tab_labels:
             trect = pygame.Rect(tab_x, tab_y, tab_w, tab_h)
             is_active = (current_tab == tkey)
-            bg = COLORS['GOLD'] if is_active else (30, 25, 22)
-            tc = COLORS['WHITE'] if is_active else (100, 90, 80)
-            border_c = (200, 170, 90) if is_active else (80, 70, 55)
-            pygame.draw.rect(self.screen, bg, trect)
-            pygame.draw.rect(self.screen, border_c, trect, 1)
-            ls = small_font.render(label, True, tc)
-            self.screen.blit(ls, ls.get_rect(center=trect.center))
+            theme.draw_button(self.screen, trect, label, small_font,
+                              variant='gold' if is_active else 'secondary',
+                              selected=is_active, hover=trect.collidepoint(mouse),
+                              radius_px=theme.RADIUS_MD)
             self.buttons.append({'action': f'shop_tab_{tkey}', 'rect': trect})
             tab_x += tab_w + int(self.width * 0.01)
 
@@ -205,12 +211,10 @@ class InventoryUIMixin:
         for fkey, fdata in SHOP_CATEGORY_GROUPS.items():
             frect = pygame.Rect(filter_x, filter_y, filter_btn_w, filter_btn_h)
             is_active = (game_state.shop_category_filter == fkey)
-            bg_color = COLORS['GOLD'] if is_active else (60, 50, 40)
-            txt_color = COLORS['WHITE'] if is_active else COLORS['LIGHT_GRAY']
-            pygame.draw.rect(self.screen, bg_color, frect)
-            pygame.draw.rect(self.screen, (180, 150, 80), frect, 1)
-            label_surf = small_font.render(fdata['label'], True, txt_color)
-            self.screen.blit(label_surf, label_surf.get_rect(center=frect.center))
+            theme.draw_button(self.screen, frect, fdata['label'], small_font,
+                              variant='default' if is_active else 'outline',
+                              selected=is_active, hover=frect.collidepoint(mouse),
+                              radius_px=theme.RADIUS_SM)
             self.buttons.append({'action': f'shop_filter_{fkey}', 'rect': frect})
             filter_x += filter_btn_w + filter_gap
 
@@ -236,25 +240,32 @@ class InventoryUIMixin:
             slot_x = grid_left + col * slot_size
             slot_y = grid_top + row * slot_size
             slot_rect = pygame.Rect(slot_x, slot_y, slot_size, slot_size)
-            pygame.draw.rect(self.screen, (55, 45, 35), slot_rect)
-            pygame.draw.rect(self.screen, (180, 150, 80), slot_rect, 2)
+            is_selected_slot = (slot_idx < len(page_items) and
+                                game_state.selected_shop_index == start_idx + slot_idx)
+            selected_rarity_color = None
+            if slot_idx < len(page_items):
+                selected_item = page_items[slot_idx]
+                selected_rarity_color = ITEM_RARITY.get(
+                    selected_item.get('rarity', 'common'), ITEM_RARITY['common'])['color']
+            theme.draw_card(self.screen, slot_rect, selected=is_selected_slot,
+                            hover=slot_rect.collidepoint(mouse),
+                            accent=selected_rarity_color if is_selected_slot else None,
+                            fill=(48, 40, 32), border=theme.GOLD if is_selected_slot else (120, 100, 66),
+                            radius_px=theme.RADIUS_SM, shadow=False)
             if slot_idx < len(page_items):
                 global_idx = start_idx + slot_idx
                 self.buttons.append({'action': f'shop_select_{global_idx}', 'rect': slot_rect})
                 item = page_items[slot_idx]
-                rarity_data = ITEM_RARITY.get(item.get('rarity', 'common'), ITEM_RARITY['common'])
-                if game_state.selected_shop_index == global_idx:
-                    pygame.draw.rect(self.screen, rarity_data['color'], slot_rect, 3)
                 icon_image = resource_manager.get_item_image(item.get('icon'), icon_size, icon_size) if item.get('icon_type') == 'image' else None
                 if icon_image:
                     self.screen.blit(icon_image, icon_image.get_rect(center=slot_rect.center))
-                price_surf = small_font.render(str(item.get('buy_price', 0)), True, COLORS['GOLD'])
+                price_surf = small_font.render(str(item.get('buy_price', 0)), True, theme.GOLD)
                 self.screen.blit(price_surf, (slot_x + 3, slot_y + slot_size - price_surf.get_height() - 4))
         detail_x = grid_left + cols * slot_size + int(self.width * 0.04)
         detail_y = grid_top
         detail_height = int(self.height * 0.55)
-        pygame.draw.rect(self.screen, (48, 42, 34), (detail_x, detail_y, detail_width, detail_height))
-        pygame.draw.rect(self.screen, (180, 150, 80), (detail_x, detail_y, detail_width, detail_height), 2)
+        theme.draw_card(self.screen, pygame.Rect(detail_x, detail_y, detail_width, detail_height),
+                        fill=(42, 36, 30), border=theme.GOLD, radius_px=theme.RADIUS_LG)
         if 0 <= game_state.selected_shop_index < total_items:
             item = game_state.shop_inventory[game_state.selected_shop_index]
             rarity_data = ITEM_RARITY.get(item.get('rarity', 'common'), ITEM_RARITY['common'])
@@ -364,13 +375,11 @@ class InventoryUIMixin:
                 current_y += desc_step
             buy_rect = pygame.Rect(detail_x + padding, buy_y, int(detail_width * 0.42), int(self.height * 0.05))
             self.buttons.append({'action': 'shop_buy', 'rect': buy_rect})
-            pygame.draw.rect(self.screen, COLORS['GOLD'], buy_rect)
-            pygame.draw.rect(self.screen, COLORS['WHITE'], buy_rect, 1)
-            buy_surf = font.render("购买", True, COLORS['WHITE'])
-            self.screen.blit(buy_surf, buy_surf.get_rect(center=buy_rect.center))
-        page_surf = small_font.render(f"第 {game_state.shop_page + 1}/{total_pages} 页", True, COLORS['WHITE'])
+            theme.draw_button(self.screen, buy_rect, "购买", font, variant='gold',
+                              hover=buy_rect.collidepoint(mouse), radius_px=theme.RADIUS_MD, shadow=True)
+        page_surf = small_font.render(f"第 {game_state.shop_page + 1}/{total_pages} 页", True, theme.MUTED_FG)
         self.screen.blit(page_surf, page_surf.get_rect(center=(grid_left + cols * slot_size // 2, grid_top + rows * slot_size + 28)))
-        hint_surf = small_font.render("[方向键] 选择  [Enter/1] 购买  [R] 刷新(500金)  [Tab] 切换  [ESC] 返回", True, COLORS['WHITE'])
+        hint_surf = small_font.render("[方向键] 选择  [Enter/1] 购买  [R] 刷新(500金)  [Tab] 切换  [ESC] 返回", True, theme.MUTED_FG)
         self.screen.blit(hint_surf, hint_surf.get_rect(center=(self.width // 2, self.height - int(self.height * 0.05))))
 
     def _draw_auction_tab(self, game_state, font, small_font):
@@ -378,13 +387,15 @@ class InventoryUIMixin:
         from auction import get_price_trend_text
         scale = get_ui_scale()
         title_font = get_font('TITLE')
-        title_surf = title_font.render("拍卖行", True, (255, 180, 50))
+        title_surf = title_font.render("拍卖行", True, theme.GOLD)
         self.screen.blit(title_surf, title_surf.get_rect(center=(self.width // 2, int(self.height * 0.16))))
 
         items = game_state.auction_items
         if not items:
-            hint = font.render("暂无拍卖物品，刷新商店后再来", True, COLORS['GRAY'])
-            self.screen.blit(hint, hint.get_rect(center=(self.width // 2, int(self.height * 0.4))))
+            theme.draw_empty_state(self.screen,
+                                   pygame.Rect(int(self.width * 0.15), int(self.height * 0.28),
+                                               int(self.width * 0.70), int(self.height * 0.30)),
+                                   "暂无拍卖物品", "刷新商店后再来", font, small_font, glyph='拍')
         else:
             list_y = int(self.height * 0.22)
             # 行高随字体缩放, 避免名称与词条两行重叠
@@ -397,10 +408,11 @@ class InventoryUIMixin:
 
                 row_rect = pygame.Rect(int(self.width * 0.08), y, int(self.width * 0.84), row_h - 4)
                 self.buttons.append({'action': f'auction_select_{i}', 'rect': row_rect})
-                bg = (60, 50, 30) if is_sel else (30, 30, 40)
-                pygame.draw.rect(self.screen, bg, row_rect)
-                if is_sel:
-                    pygame.draw.rect(self.screen, (255, 180, 50), row_rect, 2)
+                theme.draw_card(self.screen, row_rect, selected=is_sel,
+                                accent=theme.GOLD if is_sel else None,
+                                fill=(56, 46, 28) if is_sel else theme.CARD,
+                                border=theme.GOLD if is_sel else theme.BORDER,
+                                radius_px=theme.RADIUS_MD, shadow=False)
 
                 rc = ITEM_RARITY.get(item.get('rarity', 'common'), ITEM_RARITY['common'])['color']
                 from items import item_text_label
@@ -431,10 +443,9 @@ class InventoryUIMixin:
         if items:
             buy_rect = pygame.Rect(int(self.width * 0.42), self.height - int(self.height * 0.115), int(self.width * 0.16), int(self.height * 0.05))
             self.buttons.append({'action': 'auction_buy', 'rect': buy_rect})
-            pygame.draw.rect(self.screen, (180, 130, 30), buy_rect)
-            pygame.draw.rect(self.screen, (255, 180, 50), buy_rect, 2)
-            buy_surf = font.render("竞拍", True, COLORS['WHITE'])
-            self.screen.blit(buy_surf, buy_surf.get_rect(center=buy_rect.center))
+            theme.draw_button(self.screen, buy_rect, "竞拍", font, variant='gold',
+                              hover=buy_rect.collidepoint(pygame.mouse.get_pos()),
+                              radius_px=theme.RADIUS_MD, shadow=True)
             sel_idx = game_state.selected_auction_index
             if 0 <= sel_idx < len(items):
                 sellback = int(items[sel_idx].get('sellback_price', 0) or 0)
@@ -442,7 +453,7 @@ class InventoryUIMixin:
                     sb_surf = small_font.render(f"回收价: {sellback} G", True, COLORS['LIGHT_GRAY'])
                     self.screen.blit(sb_surf, sb_surf.get_rect(midleft=(buy_rect.right + 12, buy_rect.centery)))
 
-        hint = small_font.render("[上下/鼠标] 选择  [Enter/点击竞拍] 购买  [Tab] 切换  [ESC] 返回", True, COLORS['WHITE'])
+        hint = small_font.render("[上下/鼠标] 选择  [Enter/点击竞拍] 购买  [Tab] 切换  [ESC] 返回", True, theme.MUTED_FG)
         self.screen.blit(hint, hint.get_rect(center=(self.width // 2, self.height - int(self.height * 0.05))))
 
     def _draw_blackmarket_tab(self, game_state, font, small_font):
@@ -450,11 +461,12 @@ class InventoryUIMixin:
         from auction import get_black_market_items
         scale = get_ui_scale()
         title_font = get_font('TITLE')
-        title_surf = title_font.render("黑市商人", True, COLORS['RED'])
+        title_surf = title_font.render("黑市商人", True, theme.DESTRUCTIVE)
         self.screen.blit(title_surf, title_surf.get_rect(center=(self.width // 2, int(self.height * 0.16))))
 
-        warn = small_font.render("⚠ 与黑暗交易需付出HP或MP代价 ⚠", True, COLORS['ERROR_RED'])
-        self.screen.blit(warn, warn.get_rect(center=(self.width // 2, int(self.height * 0.21))))
+        theme.draw_badge(self.screen, (self.width // 2, int(self.height * 0.21)),
+                         "⚠ 与黑暗交易需付出HP或MP代价 ⚠", variant='destructive',
+                         font=small_font, anchor='center', padding=12)
 
         bm_items = get_black_market_items()
         list_y = int(self.height * 0.27)
@@ -466,10 +478,11 @@ class InventoryUIMixin:
 
             row_rect = pygame.Rect(int(self.width * 0.08), y, int(self.width * 0.84), row_h - 4)
             self.buttons.append({'action': f'bm_select_{i}', 'rect': row_rect})
-            bg = (50, 20, 20) if is_sel else (30, 25, 30)
-            pygame.draw.rect(self.screen, bg, row_rect)
-            if is_sel:
-                pygame.draw.rect(self.screen, (255, 80, 80), row_rect, 2)
+            theme.draw_card(self.screen, row_rect, selected=is_sel,
+                            accent=theme.DESTRUCTIVE if is_sel else None,
+                            fill=(48, 20, 24) if is_sel else theme.CARD,
+                            border=theme.DESTRUCTIVE if is_sel else theme.BORDER,
+                            radius_px=theme.RADIUS_MD, shadow=False)
 
             name_y = y + int(4 * scale)
             name_s = font.render(bmi['name'], True, (255, 120, 120))
@@ -490,12 +503,11 @@ class InventoryUIMixin:
 
         trade_rect = pygame.Rect(int(self.width * 0.72), self.height - int(self.height * 0.115), int(self.width * 0.16), int(self.height * 0.05))
         self.buttons.append({'action': 'bm_trade', 'rect': trade_rect})
-        pygame.draw.rect(self.screen, (120, 30, 30), trade_rect)
-        pygame.draw.rect(self.screen, (255, 80, 80), trade_rect, 2)
-        trade_surf = font.render("交易", True, COLORS['WHITE'])
-        self.screen.blit(trade_surf, trade_surf.get_rect(center=trade_rect.center))
+        theme.draw_button(self.screen, trade_rect, "交易", font, variant='destructive',
+                          hover=trade_rect.collidepoint(pygame.mouse.get_pos()),
+                          radius_px=theme.RADIUS_MD, shadow=True)
 
-        hint = small_font.render("[上下/鼠标] 选择  [Enter/点击交易] 确认  [Tab] 切换  [ESC] 返回", True, COLORS['WHITE'])
+        hint = small_font.render("[上下/鼠标] 选择  [Enter/点击交易] 确认  [Tab] 切换  [ESC] 返回", True, theme.MUTED_FG)
         self.screen.blit(hint, hint.get_rect(center=(self.width // 2, self.height - int(self.height * 0.03))))
 
     def _draw_set_bonus_overview(self, game_state, panel_x, panel_y, panel_w, panel_h):
@@ -587,10 +599,9 @@ class InventoryUIMixin:
     def draw_equipment_screen(self, game_state):
         # 卸下确认框打开时套装总览会隐藏, 先用不透明底色清屏, 避免上一帧的套装总览残留成"幽灵"
         if getattr(game_state, 'equip_confirm_dialog', None):
-            self.screen.fill((18, 16, 28))
-        self.overlay.set_alpha(200)
-        self.overlay.fill(COLORS['OVERLAY'])
-        self.screen.blit(self.overlay, (0, 0))
+            self.screen.fill(theme.BG)
+        theme.draw_page_backdrop(self.screen, self.overlay, self.width, self.height,
+                                 tint=(13, 12, 22), alpha=214, glow=(96, 78, 190), glow_alpha=30)
 
         bg_image = self.equip_bg
         slot_bg = self.equip_slot_bg
@@ -630,7 +641,8 @@ class InventoryUIMixin:
             bg_scaled = pygame.transform.scale(bg_image, (panel_width, panel_height))
             self.screen.blit(bg_scaled, (panel_x, panel_y))
         else:
-            pygame.draw.rect(self.screen, COLORS['PANEL_LIGHT'], (panel_x, panel_y, panel_width, panel_height))
+            theme.draw_card(self.screen, pygame.Rect(panel_x, panel_y, panel_width, panel_height),
+                            accent=theme.PRIMARY, radius_px=theme.RADIUS_LG)
 
         border_image = self.equip_border
         if border_image:
@@ -773,23 +785,19 @@ class InventoryUIMixin:
         tool_x = max(int(12 * k), min(self.width - total_tool_w - int(12 * k),
                                      content_center_x - total_tool_w // 2))
         tool_y = max(int(8 * k), panel_y - tool_h - int(10 * k))
-        tool_bg = pygame.Surface((total_tool_w, tool_h), pygame.SRCALPHA)
-        pygame.draw.rect(tool_bg, (18, 20, 32, 232), tool_bg.get_rect(), border_radius=10)
-        self.screen.blit(tool_bg, (tool_x, tool_y))
-        pygame.draw.rect(self.screen, (72, 78, 108),
-                         (tool_x, tool_y, total_tool_w, tool_h), 1, border_radius=10)
+        theme.draw_card(self.screen, pygame.Rect(tool_x, tool_y, total_tool_w, tool_h),
+                        fill=theme.CARD, border=theme.BORDER_STRONG,
+                        radius_px=theme.RADIUS_MD, shadow=False)
         mouse_pos = pygame.mouse.get_pos()
         tool_cx = tool_x + tool_pad_x
         tool_btn_y = tool_y + (tool_h - tool_btn_h) // 2
         for (label, action_name, bg_color, border_color), bw in zip(tool_defs, tool_btn_ws):
             btn_rect = pygame.Rect(tool_cx, tool_btn_y, bw, tool_btn_h)
             hovered = btn_rect.collidepoint(mouse_pos)
-            fill = _blend_color(bg_color, (255, 255, 255), 0.10) if hovered else bg_color
-            pygame.draw.rect(self.screen, fill, btn_rect, border_radius=6)
-            pygame.draw.rect(self.screen, border_color, btn_rect, 2 if hovered else 1, border_radius=6)
-            btn_label = _truncate_text(tool_font, label, bw - int(8 * k))
-            btn_surf = tool_font.render(btn_label, True, COLORS['WHITE'])
-            self.screen.blit(btn_surf, btn_surf.get_rect(center=btn_rect.center))
+            theme.draw_button(self.screen, btn_rect, label, tool_font,
+                              variant='gold' if action_name == 'equip_auto_best' else 'secondary',
+                              hover=hovered, accent=border_color,
+                              radius_px=theme.RADIUS_SM)
             self.buttons.append({'action': action_name, 'rect': btn_rect})
             tool_cx += bw + tool_gap
 
@@ -859,11 +867,9 @@ class InventoryUIMixin:
                 reforge_cost = get_item_reforge_cost(item, getattr(game_state, 'dungeon_floor', 1))
 
             # 卡片: 深色半透明面板 + 稀有度描边
-            card = pygame.Surface((dialog_width, dialog_height), pygame.SRCALPHA)
-            pygame.draw.rect(card, (22, 24, 36, 248), card.get_rect(), border_radius=12)
-            self.screen.blit(card, (dialog_x, dialog_y))
-            pygame.draw.rect(self.screen, accent_color,
-                             (dialog_x, dialog_y, dialog_width, dialog_height), 2, border_radius=12)
+            theme.draw_dialog(self.screen,
+                              pygame.Rect(dialog_x, dialog_y, dialog_width, dialog_height),
+                              accent=accent_color)
 
             pad_x = int(18 * k)
             text_left = dialog_x + pad_x
@@ -1090,12 +1096,11 @@ class InventoryUIMixin:
                 bx = start_btn_x + i * (btn_w + btn_gap_dlg)
                 btn_rect = pygame.Rect(bx, btn_y, btn_w, btn_h)
                 hovered = btn_rect.collidepoint(mouse_pos)
-                fill = _blend_color(bg_color, (255, 255, 255), 0.10) if hovered else bg_color
-                pygame.draw.rect(self.screen, fill, btn_rect, border_radius=8)
-                pygame.draw.rect(self.screen, border_color, btn_rect,
-                                 2 if hovered else 1, border_radius=8)
-                btn_surf = body_font.render(label, True, COLORS['WHITE'])
-                self.screen.blit(btn_surf, btn_surf.get_rect(center=btn_rect.center))
+                variant_name = 'destructive' if action_name == 'confirm_unequip' else (
+                    'gold' if action_name == 'equip_reforge' else 'secondary')
+                theme.draw_button(self.screen, btn_rect, label, body_font,
+                                  variant=variant_name, hover=hovered,
+                                  radius_px=theme.RADIUS_SM)
                 self.buttons.append({'action': action_name, 'rect': btn_rect})
 
             # 卸下确认框为模态，禁止底层装备槽和关闭按钮响应
@@ -1106,17 +1111,21 @@ class InventoryUIMixin:
         """绘制全屏背包界面"""
         from items import ITEM_TYPES, ITEM_RARITY, EQUIPMENT_SLOTS
 
-        self.overlay.set_alpha(220)
-        self.overlay.fill(COLORS['PANEL_DARK'])
-        self.screen.blit(self.overlay, (0, 0))
+        theme.draw_page_backdrop(self.screen, self.overlay, self.width, self.height,
+                                 tint=(11, 13, 24), alpha=222, glow=(96, 78, 190), glow_alpha=30)
 
         title_font = get_font('TITLE')
         font = get_font('MEDIUM')
         small_font = get_font('SMALL')
+        scale = get_ui_scale()
 
-        title_surf = title_font.render("背包", True, COLORS['GOLD'])
+        title_surf = title_font.render("背包", True, theme.FOREGROUND)
         title_rect = title_surf.get_rect(center=(self.width // 2, int(self.height * 0.06)))
         self.screen.blit(title_surf, title_rect)
+        line_w = max(int(54 * scale), title_rect.width // 3)
+        line_rect = pygame.Rect(0, 0, line_w, max(2, int(3 * scale)))
+        line_rect.center = (self.width // 2, title_rect.bottom + int(5 * scale))
+        pygame.draw.rect(self.screen, theme.PRIMARY, line_rect, border_radius=line_rect.height // 2)
 
         gold_x = int(self.width * 0.02)
         gold_y = int(self.height * 0.05)
@@ -1145,27 +1154,28 @@ class InventoryUIMixin:
         filter_spacing = int(self.width * 0.012)
 
         filter_bg = self.inv_filter_bg
+        mouse = pygame.mouse.get_pos()
 
         for idx, (text, key) in enumerate(filter_buttons):
             btn_x = filter_x + idx * (filter_width + filter_spacing)
             is_selected = (game_state.inventory_filter == key)
-            border_color = COLORS['GOLD'] if is_selected else (100, 100, 130)
+            filter_rect = pygame.Rect(btn_x, filter_y, filter_width, filter_height)
 
             if filter_bg:
                 filter_bg_scaled = pygame.transform.scale(filter_bg, (filter_width, filter_height))
                 self.screen.blit(filter_bg_scaled, (btn_x, filter_y))
+                border_color = COLORS['GOLD'] if is_selected else (100, 100, 130)
+                pygame.draw.rect(self.screen, border_color, filter_rect, 2)
+                text_surf = font.render(text, True, COLORS['WHITE'])
+                self.screen.blit(text_surf, text_surf.get_rect(center=filter_rect.center))
             else:
-                bg_color = (80, 80, 130) if is_selected else COLORS['PANEL_LIGHT']
-                pygame.draw.rect(self.screen, bg_color, (btn_x, filter_y, filter_width, filter_height))
-
-            pygame.draw.rect(self.screen, border_color, (btn_x, filter_y, filter_width, filter_height), 2)
-
-            text_surf = font.render(text, True, COLORS['WHITE'])
-            text_rect = text_surf.get_rect(center=(btn_x + filter_width // 2, filter_y + filter_height // 2))
-            self.screen.blit(text_surf, text_rect)
+                theme.draw_button(self.screen, filter_rect, text, font,
+                                  variant='default' if is_selected else 'secondary',
+                                  selected=is_selected, hover=filter_rect.collidepoint(mouse),
+                                  radius_px=theme.RADIUS_MD)
             self.buttons.append({
                 'action': f'inventory_filter_{key}',
-                'rect': pygame.Rect(btn_x, filter_y, filter_width, filter_height),
+                'rect': filter_rect,
             })
 
         # 排序按钮（点击在 默认→稀有度→类型→价格 之间循环）
@@ -1178,13 +1188,11 @@ class InventoryUIMixin:
         sort_mode = getattr(game_state, 'inventory_sort', 'default')
         sort_text = sort_labels.get(sort_mode, sort_labels['default'])
         sort_btn_x = filter_x + len(filter_buttons) * (filter_width + filter_spacing)
-        sort_bg_color = (70, 90, 120)
-        pygame.draw.rect(self.screen, sort_bg_color, (sort_btn_x, filter_y, filter_width, filter_height))
-        pygame.draw.rect(self.screen, (120, 150, 200), (sort_btn_x, filter_y, filter_width, filter_height), 2)
-        sort_surf = font.render(sort_text, True, COLORS['WHITE'])
-        sort_rect = sort_surf.get_rect(center=(sort_btn_x + filter_width // 2, filter_y + filter_height // 2))
-        self.screen.blit(sort_surf, sort_rect)
-        self.buttons.append({'action': 'inventory_sort_cycle', 'rect': pygame.Rect(sort_btn_x, filter_y, filter_width, filter_height)})
+        sort_rect_box = pygame.Rect(sort_btn_x, filter_y, filter_width, filter_height)
+        theme.draw_button(self.screen, sort_rect_box, sort_text, font, variant='outline',
+                          hover=sort_rect_box.collidepoint(mouse), accent=theme.INFO,
+                          radius_px=theme.RADIUS_MD)
+        self.buttons.append({'action': 'inventory_sort_cycle', 'rect': sort_rect_box})
 
         # 筛选+排序必须与操作处理器共用同一套逻辑，否则索引错位
         filtered_inventory = game_state.get_display_inventory()
@@ -1217,8 +1225,9 @@ class InventoryUIMixin:
         grid_left = int(self.width * 0.02)
         grid_top = int(self.height * 0.2)
 
-        pygame.draw.rect(self.screen, COLORS['SLOT_BG_ALT'], (grid_left, grid_top, grid_width, grid_height))
-        pygame.draw.rect(self.screen, COLORS['DARK_GRAY'], (grid_left, grid_top, grid_width, grid_height), 2)
+        theme.draw_card(self.screen, pygame.Rect(grid_left, grid_top, grid_width, grid_height),
+                        fill=theme.MUTED, border=theme.BORDER_STRONG,
+                        radius_px=theme.RADIUS_MD, shadow=False)
 
         total_slots = cols * rows
 
@@ -1243,14 +1252,12 @@ class InventoryUIMixin:
                 slot_scaled = pygame.transform.scale(slot_bg, (item_width, item_height))
                 self.screen.blit(slot_scaled, (slot_x, slot_y))
             else:
-                pygame.draw.rect(self.screen, (55, 50, 45), (slot_x, slot_y, item_width, item_height))
-                border_width = 2
-                pygame.draw.rect(self.screen, (180, 160, 100), (slot_x, slot_y, item_width, border_width))
-                pygame.draw.rect(self.screen, (180, 160, 100), (slot_x, slot_y, border_width, item_height))
-                pygame.draw.rect(self.screen, (180, 160, 100), (slot_x, slot_y + item_height - border_width, item_width, border_width))
-                pygame.draw.rect(self.screen, (180, 160, 100), (slot_x + item_width - border_width, slot_y, border_width, item_height))
-                pygame.draw.rect(self.screen, (220, 200, 140), (slot_x + 1, slot_y + 1, item_width - 2, border_width))
-                pygame.draw.rect(self.screen, (220, 200, 140), (slot_x + 1, slot_y + 1, border_width, item_height - 2))
+                is_sel_slot = (slot_idx < len(page_items) and
+                               game_state.selected_item_index == start_idx + slot_idx)
+                theme.draw_card(self.screen, slot_rect, selected=is_sel_slot,
+                                hover=slot_rect.collidepoint(mouse),
+                                fill=(44, 40, 54), border=(132, 118, 90),
+                                radius_px=theme.RADIUS_SM, shadow=False)
 
             if slot_idx < len(page_items):
                 item = page_items[slot_idx]
@@ -1286,33 +1293,26 @@ class InventoryUIMixin:
                     self.screen.blit(qty_surf, qty_rect)
 
         if total_items == 0:
-            empty_font = get_font('MEDIUM')
-            empty_surf = empty_font.render("背包空空如也，去探索获取装备吧！", True, COLORS['LIGHT_GRAY'])
-            empty_rect = empty_surf.get_rect(center=(grid_left + grid_width // 2, grid_top + grid_height // 2))
-            self.screen.blit(empty_surf, empty_rect)
+            theme.draw_empty_state(self.screen,
+                                   pygame.Rect(grid_left, grid_top, grid_width, grid_height),
+                                   "背包空空如也", "去探索获取装备吧！", font, small_font, glyph='空')
 
         if total_pages > 1:
-            page_info_surf = small_font.render(f"第 {game_state.inventory_page + 1}/{total_pages} 页", True, COLORS['WHITE'])
+            page_info_surf = small_font.render(f"第 {game_state.inventory_page + 1}/{total_pages} 页", True, theme.MUTED_FG)
             page_info_rect = page_info_surf.get_rect(center=(grid_left + grid_width // 2, grid_top + grid_height + int(self.height * 0.015)))
             self.screen.blit(page_info_surf, page_info_rect)
 
             prev_btn = pygame.Rect(grid_left + grid_width // 2 - int(self.width * 0.08), grid_top + grid_height + int(self.height * 0.015) + 20, int(self.width * 0.06), int(self.height * 0.04))
             next_btn = pygame.Rect(grid_left + grid_width // 2 + int(self.width * 0.02), grid_top + grid_height + int(self.height * 0.015) + 20, int(self.width * 0.06), int(self.height * 0.04))
 
-            pygame.draw.rect(self.screen, (60, 60, 90), prev_btn)
-            pygame.draw.rect(self.screen, COLORS['WHITE'], prev_btn, 1)
-            prev_surf = small_font.render("上一页", True, COLORS['WHITE'])
-            self.screen.blit(prev_surf, prev_surf.get_rect(center=prev_btn.center))
-
-            pygame.draw.rect(self.screen, (60, 60, 90), next_btn)
-            pygame.draw.rect(self.screen, COLORS['WHITE'], next_btn, 1)
-            next_surf = small_font.render("下一页", True, COLORS['WHITE'])
-            self.screen.blit(next_surf, next_surf.get_rect(center=next_btn.center))
+            theme.draw_button(self.screen, prev_btn, "上一页", small_font, variant='secondary',
+                              hover=prev_btn.collidepoint(mouse), radius_px=theme.RADIUS_SM)
+            theme.draw_button(self.screen, next_btn, "下一页", small_font, variant='secondary',
+                              hover=next_btn.collidepoint(mouse), radius_px=theme.RADIUS_SM)
             self.buttons.append({'action': 'inventory_page_prev', 'rect': prev_btn})
             self.buttons.append({'action': 'inventory_page_next', 'rect': next_btn})
 
         # ===== 批量出售/分解普通、精良装备（与当前筛选列表一致） =====
-        scale = get_ui_scale()
         bulk_w = max(int(84 * scale), small_font.size("批量出售")[0] + int(14 * scale))
         bulk_h = max(int(24 * scale), small_font.get_height() + int(6 * scale))
         bulk_gap = max(4, int(8 * scale))
@@ -1321,22 +1321,16 @@ class InventoryUIMixin:
         bulk_targets = game_state.get_bulk_equipment_targets()
         bulk_enabled = bool(bulk_targets)
         bulk_defs = [
-            ("批量出售", 'inventory_bulk_sell', (95, 72, 40), (230, 190, 110)),
-            ("批量分解", 'inventory_bulk_dismantle', (72, 52, 95), (190, 140, 255)),
+            ("批量出售", 'inventory_bulk_sell', 'gold', theme.GOLD),
+            ("批量分解", 'inventory_bulk_dismantle', 'secondary', theme.PURPLE),
         ]
-        for i, (label, action_name, bg_color, border_color) in enumerate(bulk_defs):
+        for i, (label, action_name, variant_name, accent_color) in enumerate(bulk_defs):
             bulk_x = grid_left + i * (bulk_w + bulk_gap)
             bulk_rect = pygame.Rect(bulk_x, bulk_y, bulk_w, bulk_h)
-            if bulk_enabled:
-                pygame.draw.rect(self.screen, bg_color, bulk_rect)
-                pygame.draw.rect(self.screen, border_color, bulk_rect, 2)
-                bulk_text_color = COLORS['WHITE']
-            else:
-                pygame.draw.rect(self.screen, (40, 40, 52), bulk_rect)
-                pygame.draw.rect(self.screen, (85, 85, 100), bulk_rect, 2)
-                bulk_text_color = (120, 120, 135)
-            bulk_surf = small_font.render(label, True, bulk_text_color)
-            self.screen.blit(bulk_surf, bulk_surf.get_rect(center=bulk_rect.center))
+            theme.draw_button(self.screen, bulk_rect, label, small_font,
+                              variant=variant_name if bulk_enabled else 'secondary',
+                              enabled=bulk_enabled, hover=bulk_rect.collidepoint(mouse),
+                              accent=accent_color, radius_px=theme.RADIUS_SM)
             self.buttons.append({'action': action_name, 'rect': bulk_rect})
 
         detail_width = int(self.width * 0.30)
@@ -1350,8 +1344,8 @@ class InventoryUIMixin:
             detail_bg_scaled = pygame.transform.scale(detail_bg, (detail_width, detail_height))
             self.screen.blit(detail_bg_scaled, (detail_x, detail_y))
         else:
-            pygame.draw.rect(self.screen, COLORS['PANEL_LIGHT'], (detail_x, detail_y, detail_width, detail_height))
-            pygame.draw.rect(self.screen, COLORS['DARK_GRAY'], (detail_x, detail_y, detail_width, detail_height), 2)
+            theme.draw_card(self.screen, pygame.Rect(detail_x, detail_y, detail_width, detail_height),
+                            accent=theme.PRIMARY, radius_px=theme.RADIUS_LG)
 
         if game_state.selected_item_index >= 0 and game_state.selected_item_index < len(filtered_inventory):
             item = filtered_inventory[game_state.selected_item_index]
@@ -1541,6 +1535,17 @@ class InventoryUIMixin:
             btn_left_bg = self.inv_btn_left
             btn_right_bg = self.inv_btn_right
 
+            # 联机时装备可赠送给队友
+            if item.get('type') == 'equipment' and len(getattr(game_state, 'players', {}) or {}) > 1:
+                gift_w = int(detail_width * 0.34)
+                gift_h = btn_height
+                gift_rect = pygame.Rect(detail_x + detail_width - gift_w,
+                                        btn_y - gift_h - int(8 * scale), gift_w, gift_h)
+                self.buttons.append({'action': 'inventory_gift_open', 'rect': gift_rect})
+                theme.draw_button(self.screen, gift_rect, "赠送队友 [T]", small_font,
+                                  variant='secondary', hover=gift_rect.collidepoint(mouse),
+                                  accent=theme.INFO, radius_px=theme.RADIUS_SM)
+
             btn_idx = 0
 
             if item.get('type') == 'consumable':
@@ -1553,11 +1558,12 @@ class InventoryUIMixin:
                 if btn_left_bg:
                     btn_left_scaled = pygame.transform.scale(btn_left_bg, (btn_width, btn_height))
                     self.screen.blit(btn_left_scaled, (use_rect.x, btn_y))
+                    pygame.draw.rect(self.screen, COLORS['WHITE'], use_rect, 1)
+                    use_surf = font.render("使用", True, COLORS['WHITE'])
+                    self.screen.blit(use_surf, use_surf.get_rect(center=use_rect.center))
                 else:
-                    pygame.draw.rect(self.screen, COLORS['HP_GREEN'], use_rect)
-                pygame.draw.rect(self.screen, COLORS['WHITE'], use_rect, 1)
-                use_surf = font.render("使用", True, COLORS['WHITE'])
-                self.screen.blit(use_surf, use_surf.get_rect(center=use_rect.center))
+                    theme.draw_button(self.screen, use_rect, "使用", font, variant='default',
+                                      hover=use_rect.collidepoint(mouse), radius_px=theme.RADIUS_SM)
 
             if item.get('type') == 'equipment':
                 can_class, _ = can_equip_by_class(game_state.player, item)
@@ -1570,17 +1576,15 @@ class InventoryUIMixin:
                 if can_class and btn_left_bg:
                     btn_left_scaled = pygame.transform.scale(btn_left_bg, (btn_width, btn_height))
                     self.screen.blit(btn_left_scaled, (equip_rect.x, btn_y))
-                elif can_class:
-                    pygame.draw.rect(self.screen, COLORS['BLUE'], equip_rect)
+                    pygame.draw.rect(self.screen, COLORS['WHITE'], equip_rect, 1)
+                    equip_surf = font.render("装备", True, COLORS['WHITE'])
+                    self.screen.blit(equip_surf, equip_surf.get_rect(center=equip_rect.center))
                 else:
-                    # 职业不符: 按钮变暗, 点击后仍会给出失败原因
-                    pygame.draw.rect(self.screen, (70, 50, 50), equip_rect)
-                border_color = COLORS['WHITE'] if can_class else COLORS['ERROR_RED']
-                pygame.draw.rect(self.screen, border_color, equip_rect, 1)
-                equip_text = "装备" if can_class else "职业不符"
-                equip_color = COLORS['WHITE'] if can_class else (255, 170, 170)
-                equip_surf = font.render(equip_text, True, equip_color)
-                self.screen.blit(equip_surf, equip_surf.get_rect(center=equip_rect.center))
+                    equip_text = "装备" if can_class else "职业不符"
+                    theme.draw_button(self.screen, equip_rect, equip_text, font,
+                                      variant='default' if can_class else 'destructive',
+                                      hover=equip_rect.collidepoint(mouse),
+                                      radius_px=theme.RADIUS_SM)
 
             if can_dismantle:
                 dismantle_rect = pygame.Rect(btn_start_x + btn_idx * (btn_width + btn_spacing), btn_y, btn_width, btn_height)
@@ -1592,11 +1596,13 @@ class InventoryUIMixin:
                 if btn_left_bg:
                     btn_left_scaled = pygame.transform.scale(btn_left_bg, (btn_width, btn_height))
                     self.screen.blit(btn_left_scaled, (dismantle_rect.x, btn_y))
+                    pygame.draw.rect(self.screen, COLORS['WHITE'], dismantle_rect, 1)
+                    dismantle_surf = font.render("分解", True, COLORS['WHITE'])
+                    self.screen.blit(dismantle_surf, dismantle_surf.get_rect(center=dismantle_rect.center))
                 else:
-                    pygame.draw.rect(self.screen, COLORS['GOLD'], dismantle_rect)
-                pygame.draw.rect(self.screen, COLORS['WHITE'], dismantle_rect, 1)
-                dismantle_surf = font.render("分解", True, COLORS['WHITE'])
-                self.screen.blit(dismantle_surf, dismantle_surf.get_rect(center=dismantle_rect.center))
+                    theme.draw_button(self.screen, dismantle_rect, "分解", font, variant='gold',
+                                      hover=dismantle_rect.collidepoint(mouse),
+                                      radius_px=theme.RADIUS_SM)
 
             sell_rect = pygame.Rect(btn_start_x + btn_idx * (btn_width + btn_spacing), btn_y, btn_width, btn_height)
             btn_idx += 1
@@ -1607,11 +1613,13 @@ class InventoryUIMixin:
             if btn_left_bg:
                 sell_bg_scaled = pygame.transform.scale(btn_left_bg, (btn_width, btn_height))
                 self.screen.blit(sell_bg_scaled, (sell_rect.x, btn_y))
+                pygame.draw.rect(self.screen, COLORS['WHITE'], sell_rect, 1)
+                sell_surf = font.render("出售", True, COLORS['WHITE'])
+                self.screen.blit(sell_surf, sell_surf.get_rect(center=sell_rect.center))
             else:
-                pygame.draw.rect(self.screen, COLORS['GOLD'], sell_rect)
-            pygame.draw.rect(self.screen, COLORS['WHITE'], sell_rect, 1)
-            sell_surf = font.render("出售", True, COLORS['WHITE'])
-            self.screen.blit(sell_surf, sell_surf.get_rect(center=sell_rect.center))
+                theme.draw_button(self.screen, sell_rect, "出售", font, variant='gold',
+                                  hover=sell_rect.collidepoint(mouse),
+                                  radius_px=theme.RADIUS_SM)
 
             discard_rect = pygame.Rect(btn_start_x + btn_idx * (btn_width + btn_spacing), btn_y, btn_width, btn_height)
             self.buttons.append({
@@ -1621,22 +1629,28 @@ class InventoryUIMixin:
             if btn_right_bg:
                 btn_right_scaled = pygame.transform.scale(btn_right_bg, (btn_width, btn_height))
                 self.screen.blit(btn_right_scaled, (discard_rect.x, btn_y))
+                pygame.draw.rect(self.screen, COLORS['WHITE'], discard_rect, 1)
+                discard_surf = font.render("丢弃", True, COLORS['WHITE'])
+                self.screen.blit(discard_surf, discard_surf.get_rect(center=discard_rect.center))
             else:
-                pygame.draw.rect(self.screen, COLORS['RED'], discard_rect)
-            pygame.draw.rect(self.screen, COLORS['WHITE'], discard_rect, 1)
-            discard_surf = font.render("丢弃", True, COLORS['WHITE'])
-            self.screen.blit(discard_surf, discard_surf.get_rect(center=discard_rect.center))
+                theme.draw_button(self.screen, discard_rect, "丢弃", font, variant='destructive',
+                                  hover=discard_rect.collidepoint(mouse),
+                                  radius_px=theme.RADIUS_SM)
         else:
-            empty_surf = font.render("请选择物品", True, COLORS['GRAY'])
-            empty_rect = empty_surf.get_rect(center=(detail_x + detail_width // 2, detail_y + detail_height // 2))
-            self.screen.blit(empty_surf, empty_rect)
+            theme.draw_empty_state(self.screen,
+                                   pygame.Rect(detail_x, detail_y, detail_width, detail_height),
+                                   "请选择物品", "点击左侧物品查看详情", font, small_font, glyph='选')
 
         if total_items == 0:
-            empty_surf = font.render("背包为空", True, COLORS['GRAY'])
-            empty_rect = empty_surf.get_rect(center=(grid_left + grid_width // 2, grid_top + grid_height // 2))
-            self.screen.blit(empty_surf, empty_rect)
+            theme.draw_empty_state(self.screen,
+                                   pygame.Rect(grid_left, grid_top, grid_width, grid_height),
+                                   "背包为空", "去探索获取装备吧！", font, small_font, glyph='空')
 
-        hint_surf = small_font.render("[↑↓←→] 选择  [1] 使用/装备  [G] 分解  [D] 丢弃  [F] 筛选  [ESC] 返回", True, COLORS['WHITE'])
+        if len(getattr(game_state, 'players', {}) or {}) > 1:
+            hint_text = "[↑↓←→] 选择 [1] 使用/装备 [G] 分解 [D] 丢弃 [T] 赠送 [F] 筛选 [ESC] 返回"
+        else:
+            hint_text = "[↑↓←→] 选择  [1] 使用/装备  [G] 分解  [D] 丢弃  [F] 筛选  [ESC] 返回"
+        hint_surf = small_font.render(hint_text, True, theme.MUTED_FG)
         hint_rect = hint_surf.get_rect(center=(self.width // 2, self.height - int(self.height * 0.05)))
         self.screen.blit(hint_surf, hint_rect)
 
@@ -1666,8 +1680,8 @@ class InventoryUIMixin:
             dlg_h = int(self.height * 0.30)
             dlg_x = (self.width - dlg_w) // 2
             dlg_y = (self.height - dlg_h) // 2
-            pygame.draw.rect(self.screen, (24, 22, 38), (dlg_x, dlg_y, dlg_w, dlg_h))
-            pygame.draw.rect(self.screen, title_color, (dlg_x, dlg_y, dlg_w, dlg_h), 2)
+            theme.draw_dialog(self.screen, pygame.Rect(dlg_x, dlg_y, dlg_w, dlg_h),
+                              accent=theme.GOLD if bulk_confirm == 'sell' else theme.PURPLE)
 
             dlg_title_surf = font.render(title_text, True, title_color)
             self.screen.blit(dlg_title_surf, dlg_title_surf.get_rect(
@@ -1684,17 +1698,88 @@ class InventoryUIMixin:
             cbtn_y = dlg_y + dlg_h - cbtn_h - int(dlg_h * 0.12)
             yes_rect = pygame.Rect(self.width // 2 - cbtn_w - int(self.width * 0.015), cbtn_y, cbtn_w, cbtn_h)
             no_rect = pygame.Rect(self.width // 2 + int(self.width * 0.015), cbtn_y, cbtn_w, cbtn_h)
-            for rect, label, action_name, bg_color, border_color in (
-                (yes_rect, "确认", 'inventory_bulk_confirm_yes', (60, 95, 65), (130, 220, 150)),
-                (no_rect, "取消", 'inventory_bulk_confirm_cancel', (70, 60, 85), (180, 170, 210)),
+            for rect, label, action_name, variant_name in (
+                (yes_rect, "确认", 'inventory_bulk_confirm_yes', 'default'),
+                (no_rect, "取消", 'inventory_bulk_confirm_cancel', 'secondary'),
             ):
-                pygame.draw.rect(self.screen, bg_color, rect)
-                pygame.draw.rect(self.screen, border_color, rect, 2)
-                label_surf = small_font.render(label, True, COLORS['WHITE'])
-                self.screen.blit(label_surf, label_surf.get_rect(center=rect.center))
+                theme.draw_button(self.screen, rect, label, small_font, variant=variant_name,
+                                  hover=rect.collidepoint(mouse), radius_px=theme.RADIUS_SM)
                 self.buttons.append({'action': action_name, 'rect': rect})
 
             # 确认框为模态，禁止底层按钮响应
             self.buttons = [b for b in self.buttons
                             if b['action'] in ('inventory_bulk_confirm_yes',
                                                'inventory_bulk_confirm_cancel')]
+
+        # ===== 联机赠送装备: 选择目标队友(模态) =====
+        if getattr(game_state, 'active_menu', None) == 'gift_target':
+            targets = game_state.get_gift_targets()
+            if not targets:
+                game_state.active_menu = None
+                game_state.gift_pending_index = -1
+            else:
+                from items import item_text_label
+                display = game_state.get_display_inventory()
+                pending_idx = getattr(game_state, 'gift_pending_index', -1)
+                pending_item = display[pending_idx] if 0 <= pending_idx < len(display) else None
+                sel_idx = max(0, min(int(getattr(game_state, 'gift_target_index', 0) or 0),
+                                     len(targets) - 1))
+                dlg_w = int(self.width * 0.52)
+                row_h = max(int(34 * scale), small_font.get_height() + int(12 * scale))
+                dlg_h = min(int(self.height * 0.24) + row_h * len(targets), int(self.height * 0.82))
+                dlg_x = (self.width - dlg_w) // 2
+                dlg_y = (self.height - dlg_h) // 2
+                dim = pygame.Surface((self.width, self.height), pygame.SRCALPHA)
+                dim.fill((0, 0, 0, 160))
+                self.screen.blit(dim, (0, 0))
+                theme.draw_dialog(self.screen, pygame.Rect(dlg_x, dlg_y, dlg_w, dlg_h),
+                                  accent=theme.INFO)
+                title_surf = font.render("赠送装备给队友", True, theme.INFO)
+                self.screen.blit(title_surf, title_surf.get_rect(
+                    center=(self.width // 2, dlg_y + int(22 * scale))))
+                if pending_item is not None:
+                    item_surf = small_font.render(f"将赠送：{item_text_label(pending_item)}",
+                                                  True, COLORS['WHITE'])
+                    self.screen.blit(item_surf, item_surf.get_rect(
+                        center=(self.width // 2, dlg_y + int(48 * scale))))
+                list_top = dlg_y + int(68 * scale)
+                row_w = dlg_w - int(28 * scale)
+                row_x = dlg_x + int(14 * scale)
+                for ti, (tid, member) in enumerate(targets):
+                    r_rect = pygame.Rect(row_x, list_top + ti * row_h, row_w,
+                                         row_h - int(4 * scale))
+                    selected = (ti == sel_idx)
+                    theme.draw_card(self.screen, r_rect, selected=selected,
+                                    fill=(45, 70, 95) if selected else (34, 32, 54),
+                                    accent=theme.INFO, radius_px=theme.RADIUS_SM, shadow=False)
+                    name = getattr(member, 'name', '队友')
+                    text = (f"{ti + 1}. {name}  HP {member.hp}/{member.max_hp}"
+                            f"  MP {member.mp}/{member.max_mp}")
+                    t_color = COLORS['WHITE'] if selected else COLORS['LIGHT_GRAY']
+                    max_w = r_rect.width - int(16 * scale)
+                    t_surf = small_font.render(text, True, t_color)
+                    if t_surf.get_width() > max_w:
+                        short = text
+                        while short and small_font.size(short + "…")[0] > max_w:
+                            short = short[:-1]
+                        t_surf = small_font.render((short + "…") if short else "…", True, t_color)
+                    self.screen.blit(t_surf, t_surf.get_rect(
+                        midleft=(r_rect.x + int(8 * scale), r_rect.centery)))
+                    self.buttons.append({'action': f'gift_target_select_{ti}', 'rect': r_rect})
+                cbtn_w = int(self.width * 0.13)
+                cbtn_h = max(int(30 * scale), small_font.get_height() + int(10 * scale))
+                cbtn_y = dlg_y + dlg_h - cbtn_h - int(10 * scale)
+                yes_rect = pygame.Rect(self.width // 2 - cbtn_w - int(self.width * 0.015),
+                                       cbtn_y, cbtn_w, cbtn_h)
+                no_rect = pygame.Rect(self.width // 2 + int(self.width * 0.015),
+                                      cbtn_y, cbtn_w, cbtn_h)
+                for rect, label, action_name, variant_name in (
+                    (yes_rect, "赠送", 'gift_target_confirm', 'default'),
+                    (no_rect, "取消", 'gift_target_cancel', 'secondary'),
+                ):
+                    theme.draw_button(self.screen, rect, label, small_font, variant=variant_name,
+                                      hover=rect.collidepoint(mouse), radius_px=theme.RADIUS_SM)
+                    self.buttons.append({'action': action_name, 'rect': rect})
+                allowed = {f'gift_target_select_{i}' for i in range(len(targets))}
+                allowed.update(('gift_target_confirm', 'gift_target_cancel'))
+                self.buttons = [b for b in self.buttons if b['action'] in allowed]

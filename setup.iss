@@ -2,7 +2,7 @@
 ; Compile with Inno Setup 6
 
 #define MyAppName "肉鸽RPG"
-#define MyAppVersion "1.0.0"
+#define MyAppVersion "1.3.0"
 #define MyAppPublisher "RoguelikeStudio"
 #define MyAppExeName "肉鸽RPG.exe"
 
@@ -12,6 +12,11 @@ AppName={#MyAppName}
 AppVersion={#MyAppVersion}
 AppVerName={#MyAppName} v{#MyAppVersion}
 AppPublisher={#MyAppPublisher}
+VersionInfoVersion={#MyAppVersion}
+VersionInfoCompany={#MyAppPublisher}
+VersionInfoDescription={#MyAppName} 安装程序
+VersionInfoProductName={#MyAppName}
+VersionInfoProductVersion={#MyAppVersion}
 DefaultDirName={autopf}\{#MyAppName}
 DefaultGroupName={#MyAppName}
 AllowNoIcons=yes
@@ -34,7 +39,6 @@ Name: "startmenuicon"; Description: "Create start menu shortcut"; GroupDescripti
 [Files]
 Source: "dist\肉鸽RPG\肉鸽RPG.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "dist\肉鸽RPG\_internal\*"; DestDir: "{app}\_internal"; Flags: recursesubdirs createallsubdirs ignoreversion
-Source: "config\*"; DestDir: "{app}\config"; Flags: ignoreversion
 
 [Dirs]
 Name: "{app}\saves"; Flags: uninsneveruninstall

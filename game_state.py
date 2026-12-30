@@ -1,8 +1,9 @@
 # game_state.py
-import pygame
 import copy
+import time
 from character import Player, get_random_enemy, get_boss_enemy, DIFFICULTY_MODIFIERS
 from events import EventType, EventSystem
+from game_clock import now_ms
 import random
 
 
@@ -10,7 +11,11 @@ SAVE_SLOT_COUNT = 3
 
 
 class GameState:
-    """游戏全局状态"""
+    """游戏全局状态。
+
+    支持多实例：可注入独立的 EventSystem 与随机源，便于联机/服务器按房间隔离。
+    未注入时沿用全局 EventSystem.get() 与标准 random 模块，保持单机兼容。
+    """
     _instance = None
     
     @classmethod
@@ -19,9 +24,59 @@ class GameState:
             return None
         return cls._instance
     
-    def __init__(self):
+    def __init__(self, event_system=None, rng=None):
         GameState._instance = self
+        # 每个 GameState 可拥有独立事件总线与随机源（默认走兼容单例）
+        self.event_system = event_system if event_system is not None else EventSystem.get()
+        self.rng = rng if rng is not None else random
         self.player = None
+        # 多人模式：actor_id -> Player；单机时仅包含 'player'
+        self.players = {}
+        self.local_player_id = 'player'
+        self.turn_order = []
+        self.current_actor_id = 'player'
+        self.multiplayer_role = None  # None / 'host' / 'client'
+        self.mp_server = None
+        self.mp_client = None
+        self.mp_players = []
+        self.mp_room_code = ''
+        self.mp_notice_text = ''
+        self.mp_notice_color = (255, 255, 255)
+        self.mp_host_address = '127.0.0.1'
+        self.mp_port = '7777'
+        self.mp_room_input = ''
+        self.mp_room_password_input = ''
+        self.mp_room_password = ''
+        self.mp_room_has_password = False
+        self.mp_password_modal_active = False
+        self.mp_password_input = ''
+        self.mp_password_ime_text = ''
+        self.mp_password_last_textinput_ts = 0
+        self.mp_latency_ms = None
+        # 联机战斗回合倒计时（由权威服务端设置 deadline）
+        self.mp_turn_time_limit = 30.0
+        self.mp_turn_deadline = 0.0
+        self.mp_turn_actor_id = ''
+        self.mp_server_time_offset = 0.0
+        self.mp_turn_timeout_counts = {}
+        # 客户端断线自动重连（本地状态）
+        self.mp_reconnecting = False
+        self.mp_reconnect_deadline = 0.0
+        self.mp_reconnect_remaining = 0.0
+        self.mp_reconnect_attempt = 0
+        self.mp_reconnect_next_attempt = 0.0
+        self.mp_reconnect_thread_running = False
+        self.mp_player_name = '冒险者'
+        self.mp_is_room_owner = False
+        self.mp_dedicated = False
+        # 无头专用服务端上的联机存档槽位信息（由服务端快照下发）
+        self.mp_save_slots = []
+        # 本地保存过的联机服务器信息（用于快速加入/表单自动填充）
+        self.mp_saved_servers = []
+        self.mp_join_field = 0
+        self.mp_join_ime_text = ''
+        self.mp_join_last_textinput_ts = 0
+        self.multiplayer_pending_role = None
         self.current_enemy = None
         self.battle_active = False
         self.player_turn = True
@@ -31,6 +86,10 @@ class GameState:
         self.running = True
         self.battle_floating_texts = []  # 战斗伤害飘字(每场战斗清空)
         self.battle_effects = []  # 战斗特效动画队列(每场战斗清空)
+        # 联机治疗目标选择状态（本地UI使用）
+        self.heal_target_choices = []
+        self.heal_target_index = 0
+        self.heal_pending_skill_index = None
         
         # 游戏状态
         self.state = 'main_menu'  # main_menu, class_select, game, pause_menu, settings, save_load, achievements
@@ -70,8 +129,22 @@ class GameState:
         self.inventory_page = 0
         self.items_per_page = 60
         self.inventory_bulk_confirm = None  # 批量出售/分解二次确认: 'sell' / 'dismantle' / None
+        # 联机互赠(装备/金币) UI 状态
+        self.gift_pending_index = -1      # 背包中待赠送装备的显示索引
+        self.gift_target_index = 0        # 赠送目标选择框当前索引
+        self.gift_target_actor_id = None  # 玩家列表选中的赠送目标
+        self.gift_gold_amount = 100       # 玩家列表赠送金币数量
+        # 联机聊天
+        self.chat_messages = []           # 权威聊天记录(随快照同步): [{'sender','name','text','time'}]
+        self.chat_input_active = False    # 本地: 聊天输入框是否打开
+        self.chat_input_text = ''         # 本地: 输入中的文本
+        self.chat_ime_text = ''           # 本地: 输入法组合中的临时文本
+        self.chat_ime_active = False      # 本地: 输入法是否正在组合
+        self.chat_last_textinput_ts = 0   # 本地: 最近一次提交文本的时间(用于避免回车误发送)
         # 符文界面状态
         self.rune_page = 0
+        self.rune_gift_pending_index = -1  # 联机赠送符文: 待赠送符文的背包索引
+        self.rune_gift_target_index = 0    # 联机赠送符文: 目标选择索引
         self.rune_notice_text = ''
         self.rune_notice_color = (255, 255, 255)
         # 装备界面提示
@@ -231,12 +304,19 @@ class GameState:
             return False, f"悬赏尚未完成（{kills}/{target}）", 0, 0
         gold = int(q.get('reward_gold', 0) or 0)
         shards = int(q.get('reward_shards', 0) or 0)
-        if self.player is not None:
-            self.player.gold += gold
-            self.player.rune_shards = int(getattr(self.player, 'rune_shards', 0) or 0) + shards
-        self.total_gold += gold
+        # 悬赏进度为全队共享, 联机时奖励发放给所有存活队员
+        recipients = self.get_alive_players() if len(getattr(self, 'players', {}) or {}) > 1 else []
+        if not recipients and self.player is not None:
+            recipients = [self.player]
+        for recipient in recipients:
+            recipient.gold += gold
+            recipient.rune_shards = int(getattr(recipient, 'rune_shards', 0) or 0) + shards
+        self.total_gold += gold * max(1, len(recipients))
         self.village_quest = self._make_village_quest()
-        msg = f"完成悬赏：获得 {gold} 金币、{shards} 符文碎片"
+        if len(recipients) > 1:
+            msg = f"完成悬赏：全队各获得 {gold} 金币、{shards} 符文碎片"
+        else:
+            msg = f"完成悬赏：获得 {gold} 金币、{shards} 符文碎片"
         return True, msg, gold, shards
 
     def get_village_rest_cost(self):
@@ -244,6 +324,13 @@ class GameState:
 
     def reset_to_main_menu(self):
         """原地重置整局进度并返回主菜单，保留当前设置、转生进度和战斗循环引用。"""
+        # 联机中返回主菜单/重新开始: 先关闭主机或客户端连接, 避免残留线程与队友掉线异常
+        if getattr(self, 'mp_server', None) is not None or getattr(self, 'mp_client', None) is not None:
+            try:
+                from multiplayer_session import stop_session
+                stop_session(self)
+            except Exception:
+                pass
         # 返回主菜单前记录当前模式成绩(已记录过的对局会自动跳过)
         self.record_mode_result()
         settings = self.settings
@@ -286,10 +373,191 @@ class GameState:
     def get_difficulty_mod(self):
         return DIFFICULTY_MODIFIERS.get(self.get_difficulty(), DIFFICULTY_MODIFIERS['normal'])
     
+    def _bind_player(self, player, actor_id='player', make_local=True):
+        """绑定玩家到当前 GameState 与事件总线；支持多玩家 actor_id 隔离。"""
+        if player is None:
+            if make_local:
+                self.player = None
+            return
+        actor_id = actor_id or 'player'
+        self.players[actor_id] = player
+        player.actor_id = actor_id
+        player.game_state = self
+        player.event_bus = self.event_system
+        if make_local or actor_id == getattr(self, 'local_player_id', 'player') or self.player is None:
+            self.player = player
+            if make_local:
+                self.local_player_id = actor_id
+
+    def get_player(self, actor_id=None):
+        if actor_id is None:
+            return self.player
+        if actor_id in self.players:
+            return self.players[actor_id]
+        if actor_id in ('player', 'local') and self.player is not None:
+            return self.player
+        return None
+
+    def add_player(self, actor_id, char_class='warrior', name=None, make_local=False):
+        """为联机房间创建独立角色（自带初始装备与药水，不影响其他玩家）。"""
+        actor_id = actor_id or 'player'
+        existing = self.players.get(actor_id)
+        if existing is not None:
+            return existing
+        from character import CLASSES, Player
+        from items import (equip_item, generate_starter_consumables,
+                           generate_starter_equipment)
+        if char_class not in CLASSES:
+            char_class = 'warrior'
+        player = Player(char_class=char_class)
+        player.equipment = {}
+        if name:
+            player.name = str(name)[:24]
+        hp_potion, mp_potion = generate_starter_consumables()
+        player.inventory.append(hp_potion)
+        player.inventory.append(mp_potion)
+        for gear in generate_starter_equipment(char_class):
+            player.inventory.append(gear)
+            ok, _ = equip_item(player, gear)
+            if ok and gear in player.inventory:
+                player.inventory.remove(gear)
+        self._bind_player(player, actor_id=actor_id, make_local=make_local)
+        if len(self.players) > 1:
+            self.add_log(f"{player.name}（{CLASSES[char_class]['name']}）加入了队伍！", (120, 220, 255))
+        return player
+
+    def remove_player(self, actor_id):
+        # 专用服务端没有本地主机角色，任何会话角色（含读档后成为 local_player_id 的房主）都应可移除
+        if actor_id == 'player':
+            return False
+        if not getattr(self, 'mp_dedicated', False) \
+                and actor_id == getattr(self, 'local_player_id', 'player'):
+            return False
+        player = self.players.pop(actor_id, None)
+        if player is None:
+            return False
+        if actor_id in self.turn_order:
+            self.turn_order = [pid for pid in self.turn_order if pid != actor_id]
+        if self.current_actor_id == actor_id:
+            self.current_actor_id = self.turn_order[0] if self.turn_order else 'player'
+        if getattr(self, 'local_player_id', 'player') == actor_id:
+            self.local_player_id = next(iter(self.players), 'player')
+        if getattr(self, 'player', None) is player:
+            self.player = next(iter(self.players.values()), None)
+        self.add_log(f"{getattr(player, 'name', actor_id)} 离开了队伍", (200, 200, 200))
+        return True
+
+    def get_alive_players(self):
+        players = self.players if self.players else ({'player': self.player} if self.player else {})
+        return [p for p in players.values() if p is not None and not p.is_dead()]
+
+    def all_players_dead(self):
+        return len(self.get_alive_players()) == 0
+
+    def is_coop_battle(self):
+        return bool(self.battle_active and (
+            len(self.players) > 1 or getattr(self, 'mp_dedicated', False)))
+
+    def get_turn_time_left(self):
+        """联机合作战斗当前行动者剩余时间（秒）；非联机战斗返回 None。"""
+        if not self.is_coop_battle():
+            return None
+        deadline = float(getattr(self, 'mp_turn_deadline', 0.0) or 0.0)
+        if deadline <= 0:
+            return None
+        offset = float(getattr(self, 'mp_server_time_offset', 0.0) or 0.0)
+        return max(0.0, deadline - (time.time() + offset))
+
+    def _init_coop_turn_order(self):
+        if self.players:
+            alive_ids = [pid for pid, p in self.players.items()
+                         if p is not None and not p.is_dead()]
+            if self.local_player_id in alive_ids:
+                alive_ids.remove(self.local_player_id)
+                alive_ids.insert(0, self.local_player_id)
+            self.turn_order = alive_ids
+            self.current_actor_id = alive_ids[0] if alive_ids else self.local_player_id
+        else:
+            self.turn_order = [self.local_player_id]
+            self.current_actor_id = self.local_player_id
+
+    def get_enemy_target(self):
+        if len(self.players) > 1:
+            alive = self.get_alive_players()
+            if alive:
+                return min(alive, key=lambda p: p.hp / max(1, p.max_hp))
+        return self.player
+
+    def can_actor_act(self, actor_id):
+        if not self.is_coop_battle():
+            return True
+        return actor_id == self.current_actor_id
+
+    def advance_coop_turn(self, actor_id=None):
+        """推进多人回合；返回 True 表示所有存活玩家已行动，应由敌人行动。"""
+        if not self.is_coop_battle():
+            return True
+        actor_id = actor_id or getattr(self.player, 'actor_id', self.current_actor_id)
+        alive_ids = [pid for pid, p in self.players.items()
+                     if p is not None and not p.is_dead()]
+        if not alive_ids:
+            self.turn_order = []
+            return True
+        if actor_id in alive_ids:
+            idx = alive_ids.index(actor_id)
+            next_idx = idx + 1
+        else:
+            next_idx = 0
+        if next_idx >= len(alive_ids):
+            self.turn_order = alive_ids
+            self.current_actor_id = alive_ids[0]
+            return True
+        self.turn_order = alive_ids
+        self.current_actor_id = alive_ids[next_idx]
+        return False
+
+    def ensure_alive_current_actor(self):
+        """联机合作战斗中若当前行动者已倒下，把回合交给下一名存活玩家；返回是否发生切换。"""
+        if not self.is_coop_battle():
+            return False
+        players = self.players or {}
+        current = players.get(getattr(self, 'current_actor_id', None))
+        if current is not None and not current.is_dead():
+            return False
+        alive_ids = [pid for pid, p in players.items() if p is not None and not p.is_dead()]
+        if not alive_ids:
+            return False
+        ordered = [pid for pid in (getattr(self, 'turn_order', None) or []) if pid in alive_ids]
+        ordered += [pid for pid in alive_ids if pid not in ordered]
+        self.turn_order = ordered
+        self.current_actor_id = ordered[0]
+        return True
+
+    def revive_fallen_allies(self, hp_percent=0.3):
+        """战斗结束后扶起倒下的队友：恢复一定比例生命并清除负面状态，返回被扶起的角色列表。"""
+        revived = []
+        pct = max(0.05, min(1.0, float(hp_percent or 0.3)))
+        negative_types = ('poison', 'stun', 'burn', 'bleed', 'atk_down', 'def_down')
+        for member in (self.players or {}).values():
+            if member is None or not member.is_dead():
+                continue
+            max_hp = max(1, int(getattr(member, 'max_hp', 1) or 1))
+            member.hp = max(1, min(max_hp, int(max_hp * pct)))
+            if hasattr(member, 'is_alive'):
+                member.is_alive = True
+            buffs = getattr(member, 'buffs', None)
+            if isinstance(buffs, list):
+                member.buffs = [b for b in buffs if b.get('type') not in negative_types]
+            if hasattr(member, 'stunned'):
+                member.stunned = False
+            revived.append(member)
+        return revived
+
     def trigger_event(self, event_type, data=None):
-        """发送事件到 EventSystem，附带当前玩家引用（用于成就检查）"""
+        """发送事件到本实例的 EventSystem，附带当前玩家引用（用于成就检查）"""
         try:
-            EventSystem.get().trigger_event(event_type, data, self.player)
+            bus = getattr(self, 'event_system', None) or EventSystem.get()
+            bus.trigger_event(event_type, data, self.player)
         except Exception:
             pass
     
@@ -314,7 +582,11 @@ class GameState:
                 AchievementManager.get().reset()
             except Exception:
                 pass
-            self.player = Player(char_class=class_key)
+            self.players = {}
+            self.local_player_id = 'player'
+            self.turn_order = []
+            self.current_actor_id = 'player'
+            self._bind_player(Player(char_class=class_key), actor_id='player', make_local=True)
             self.player.equipment = {}
             self._run_recorded = False
             
@@ -483,16 +755,23 @@ class GameState:
                 self.get_difficulty(),
                 self.player,
                 getattr(self, 'consecutive_defeats', 0),
+                party=getattr(self, 'players', None),
             )
             if not injected:
                 self._apply_region_effects_to_enemy(self.current_enemy)
+            if self.current_enemy is not None:
+                self.current_enemy.game_state = self
             self.battle_active = True
+            self._init_coop_turn_order()
             self.player_turn = True
             self.turn_count = 0
             self.in_battle = True
             self.active_menu = 'action'
             self.selected_action = 0
             self.battle_effects = []  # 清空上一场战斗残留特效
+            self.heal_target_choices = []
+            self.heal_target_index = 0
+            self.heal_pending_skill_index = None
             # 重置连击状态，防止跨战斗延续（技能冷却跨战斗保留，不在此重置）
             self.current_combo = 0
             self.combo_timer = 0
@@ -508,6 +787,7 @@ class GameState:
                 self.current_enemy.choose_intent()
             self.add_log(f"遭遇了 {self.current_enemy.name}！", (255, 200, 100))
             self.add_log(f"等级 {self.current_enemy.level} 的敌人")
+            self._log_power_evaluation()
             if getattr(self.current_enemy, 'is_elite', False):
                 trait_name = getattr(self.current_enemy, 'elite_trait_name', '')
                 if trait_name:
@@ -516,24 +796,45 @@ class GameState:
             if self._combat_loop:
                 self._combat_loop.reset()
 
+    def _log_power_evaluation(self):
+        """战斗开始时根据战力评估结果输出提示，让玩家了解敌人强度调整原因。"""
+        try:
+            from character import get_power_rating
+            rating = get_power_rating(self.player, self.dungeon_floor, party=getattr(self, 'players', None))
+            scale = float(rating.get('scale', 1.0) or 1.0)
+            if abs(scale - 1.0) < 0.05:
+                return
+            direction = '强化' if scale > 1.0 else '削弱'
+            self.add_log(
+                f"【战力评估】战力 {rating['power']}（{self.dungeon_floor}层预期 {rating['expected']}，{rating['label']}）：敌人属性已{direction} ×{scale:.2f}",
+                (200, 180, 255))
+        except Exception:
+            pass
+
     def start_elite_battle(self):
         """开始精英战斗（敌人属性更强，奖励更高）"""
         if not self.battle_active:
             # 传入玩家与连败次数, 与普通战斗一致享受连败保底(apply_fallback_modifier)
             enemy = get_random_enemy(self.dungeon_floor, self.get_difficulty(),
-                                     self.player, getattr(self, 'consecutive_defeats', 0))
+                                     self.player, getattr(self, 'consecutive_defeats', 0),
+                                     party=getattr(self, 'players', None))
             # 地区属性修正后再精英化（地区效果不叠加额外精英概率）
             self._apply_region_effects_to_enemy(enemy, allow_elite_roll=False)
             # 精英化：属性大幅提升
             self._upgrade_enemy_to_elite(enemy)
+            enemy.game_state = self
             self.current_enemy = enemy
             self.battle_active = True
+            self._init_coop_turn_order()
             self.player_turn = True
             self.turn_count = 0
             self.in_battle = True
             self.active_menu = 'action'
             self.selected_action = 0
             self.battle_effects = []
+            self.heal_target_choices = []
+            self.heal_target_index = 0
+            self.heal_pending_skill_index = None
             # 重置连击状态（技能冷却跨战斗保留）
             self.current_combo = 0
             self.combo_timer = 0
@@ -549,6 +850,7 @@ class GameState:
                 self.current_enemy.choose_intent()
             self.add_log(f"遭遇了 {self.current_enemy.name}！", (255, 100, 100))
             self.add_log(f"等级 {self.current_enemy.level} 的精英敌人")
+            self._log_power_evaluation()
             trait_name = getattr(self.current_enemy, 'elite_trait_name', '')
             if trait_name:
                 self.add_log(f"精英特性：{trait_name}", (255, 180, 80))
@@ -650,9 +952,12 @@ class GameState:
                 self.add_log("BOSS战前整顿：HP/MP已完全恢复！", (100, 255, 150))
             # 生成BOSS并开始战斗
             self.current_enemy = get_boss_enemy(self.dungeon_floor, self.get_difficulty(),
-                                                self.player, getattr(self, 'consecutive_defeats', 0))
+                                                self.player, getattr(self, 'consecutive_defeats', 0),
+                                                party=getattr(self, 'players', None))
             if self.current_enemy:
+                self.current_enemy.game_state = self
                 self.battle_active = True
+                self._init_coop_turn_order()
                 self.in_battle = True
                 self.active_menu = 'action'
                 self.player_turn = True
@@ -669,6 +974,7 @@ class GameState:
                 if hasattr(self.current_enemy, 'choose_intent'):
                     self.current_enemy.choose_intent()
                 self.add_log(f"⚠ BOSS出现！{self.current_enemy.name}！⚠", (255, 0, 0))
+                self._log_power_evaluation()
                 boss_type_name = getattr(self.current_enemy, 'boss_archetype_name', '')
                 boss_hint = getattr(self.current_enemy, 'boss_archetype_hint', '')
                 if boss_type_name:
@@ -715,7 +1021,8 @@ class GameState:
                 self._arena_reward_mult = getattr(self, '_arena_reward_mult', 1.5)
             
             if room.room_type == 'boss_chamber':
-                self.start_battle(get_boss_enemy(self.dungeon_floor, self.get_difficulty(), self.player))
+                self.start_battle(get_boss_enemy(self.dungeon_floor, self.get_difficulty(), self.player,
+                                                 party=getattr(self, 'players', None)))
             elif is_elite:
                 self.start_elite_battle()
             else:
@@ -732,7 +1039,7 @@ class GameState:
             y -= 0.04
         self.battle_floating_texts.append({
             'text': text, 'x': x, 'y': y, 'color': color, 'big': big,
-            'start_time': pygame.time.get_ticks(),
+            'start_time': now_ms(),
         })
         if effect:
             try:
@@ -740,6 +1047,53 @@ class GameState:
                 effects.spawn_battle_effect(self, effect, x, y + 0.08)
             except Exception:
                 pass
+
+    def _loot_recipients(self):
+        """当前可获得战利品的队员：优先存活角色，全灭时回退本地玩家。"""
+        alive = self.get_alive_players()
+        if alive:
+            return alive
+        return [self.player] if self.player is not None else []
+
+    def _next_loot_recipient(self):
+        """轮询选择物品/符文归属者，保证多人掉落分配公平且可复现。"""
+        recipients = self._loot_recipients()
+        if not recipients:
+            return None
+        if len(recipients) == 1:
+            return recipients[0]
+        ordered = [p for p in self.players.values() if p in recipients]
+        idx = int(getattr(self, '_loot_rr_index', 0)) % len(ordered)
+        self._loot_rr_index = idx + 1
+        return ordered[idx]
+
+    def _grant_item_to_party(self, item, prefix):
+        """把一件掉落物分配给轮到的队员并写入日志/成就事件。"""
+        recipient = self._next_loot_recipient()
+        if recipient is None or item is None:
+            return None
+        from items import ITEM_RARITY, item_text_label
+        merged = False
+        if item.get('type') == 'material':
+            for existing in recipient.inventory:
+                if existing.get('id') == item.get('id') and existing.get('type') == 'material':
+                    existing['quantity'] = int(existing.get('quantity', 1)) + int(item.get('quantity', 1))
+                    merged = True
+                    break
+        if not merged:
+            recipient.inventory.append(item)
+        rarity = item.get('rarity', 'common')
+        rarity_color = ITEM_RARITY.get(rarity, {}).get('color', (100, 200, 255))
+        if len(self.players) > 1:
+            self.add_log(f"{prefix}：{item_text_label(item)} → {recipient.name}", rarity_color)
+        else:
+            self.add_log(f"{prefix}：{item_text_label(item)}", rarity_color)
+        self.trigger_event(EventType.ITEM_PICKUP, {
+            'name': item.get('name'), 'rarity': rarity,
+            'icon': item.get('icon'), 'icon_type': item.get('icon_type'),
+            'recipient': getattr(recipient, 'actor_id', 'player'),
+        })
+        return recipient
 
     def _try_drop_rune(self, is_boss=False, is_elite=False, bonus_chance=0.0):
         """战斗胜利后的符文掉落结算：普通怪低概率，精英较高，BOSS 高概率。"""
@@ -751,9 +1105,10 @@ class GameState:
             return None
         if not rune:
             return None
-        if not hasattr(self.player, 'runes') or self.player.runes is None:
-            self.player.runes = []
-        self.player.runes.append(rune)
+        recipient = self._next_loot_recipient() or self.player
+        if not hasattr(recipient, 'runes') or recipient.runes is None:
+            recipient.runes = []
+        recipient.runes.append(rune)
         try:
             from items import ITEM_RARITY
             color = ITEM_RARITY.get(rune.get('rarity', 'common'), {}).get('color', (255, 255, 255))
@@ -761,17 +1116,19 @@ class GameState:
             color = (190, 140, 255)
         self.trigger_event(EventType.RUNE_OBTAINED, {
             'rune_type': rune.get('rune_type'), 'rarity': rune.get('rarity', 'common'),
+            'recipient': getattr(recipient, 'actor_id', 'player'),
         })
         display_name = get_rune_display_name(rune)
+        suffix = f" → {recipient.name}" if len(self.players) > 1 else ""
         if is_boss:
-            self.add_log(f"★ BOSS掉落符文：{display_name}", color)
+            self.add_log(f"★ BOSS掉落符文：{display_name}{suffix}", color)
         elif is_elite:
-            self.add_log(f"★ 精英掉落符文：{display_name}", color)
+            self.add_log(f"★ 精英掉落符文：{display_name}{suffix}", color)
         else:
-            self.add_log(f"获得符文：{display_name}", color)
+            self.add_log(f"获得符文：{display_name}{suffix}", color)
         # 3 枚同名同品阶自动合成更高品阶
         try:
-            for line in merge_duplicate_runes(self.player):
+            for line in merge_duplicate_runes(recipient):
                 self.add_log(f"[符文合成] {line}", (190, 140, 255))
         except Exception:
             pass
@@ -795,6 +1152,11 @@ class GameState:
                 sounds.play('victory')
             except Exception:
                 pass
+            # 战斗胜利后扶起倒下的队友（恢复 30% 生命），避免阵亡角色无法继续后续冒险
+            for member in self.revive_fallen_allies(0.3):
+                self.add_log(
+                    f"✦ {getattr(member, 'name', '队友')} 被队友扶起，恢复 {member.hp} HP，可以继续冒险！",
+                    (120, 255, 150))
             enemy = self.current_enemy
             battle_floor = self.dungeon_floor  # 记录战斗所在层(层数推进前)
             diff_mod = self.get_difficulty_mod()
@@ -838,8 +1200,10 @@ class GameState:
                 self.no_hit_streak = 0
             
             # 无伤经验计入总量后一次性发放，避免只写日志不加经验
-            self.player.gain_exp(actual_exp)
-            self.player.gold += actual_gold
+            recipients = self._loot_recipients()
+            for member in recipients:
+                member.gain_exp(actual_exp)
+                member.gold += actual_gold
             self.total_kills += 1
             self.total_gold += actual_gold
             self.record_village_quest_kill()
@@ -873,8 +1237,9 @@ class GameState:
                 arena_bonus_gold = int(actual_gold * (arena_mult - 1))
                 actual_exp += arena_bonus_exp
                 actual_gold += arena_bonus_gold
-                self.player.gain_exp(arena_bonus_exp)
-                self.player.gold += arena_bonus_gold
+                for member in recipients:
+                    member.gain_exp(arena_bonus_exp)
+                    member.gold += arena_bonus_gold
                 self.total_gold += arena_bonus_gold
                 reward_parts.append(f"竞技场 x{arena_mult:.1f}")
                 self.add_log(f"★ 竞技场奖励：额外 {arena_bonus_exp} 经验和 {arena_bonus_gold} 金币！", (255, 150, 50))
@@ -887,7 +1252,8 @@ class GameState:
                 else:
                     self.add_log(f"竞技场还有 {self._arena_battle_count} 场战斗！", (255, 180, 50))
             
-            self.add_log(f"胜利！获得 {'、'.join(reward_parts)}", (100, 255, 100))
+            party_prefix = f"全队{len(recipients)}人各" if len(recipients) > 1 else ""
+            self.add_log(f"胜利！{party_prefix}获得 {'、'.join(reward_parts)}", (100, 255, 100))
             
             if self.get_difficulty() != 'normal':
                 diff_label = {'easy': '简单', 'hard': '困难'}.get(self.get_difficulty(), self.get_difficulty())
@@ -906,7 +1272,7 @@ class GameState:
             if is_boss:
                 self.trigger_event(EventType.BOSS_DEFEATED, {'enemy_name': enemy.name, 'floor': self.dungeon_floor})
             
-            from items import drop_random_item, roll_rarity, get_random_item_by_rarity, create_item_instance, ITEM_RARITY, generate_boss_drop, item_text_label
+            from items import drop_random_item, ITEM_RARITY, generate_boss_drop, item_text_label
             player_class = getattr(self.player, 'char_class', None)
             
             if hasattr(enemy, 'is_boss') and enemy.is_boss:
@@ -914,18 +1280,21 @@ class GameState:
                 # 连击加成应用于BOSS奖励
                 if combo_mult > 1.0:
                     boss_bonus_gold = int(boss_bonus_gold * combo_mult)
-                self.player.gold += boss_bonus_gold
+                for member in recipients:
+                    member.gold += boss_bonus_gold
                 self.total_gold += boss_bonus_gold
                 self.add_log(f"★ BOSS奖励：额外获得 {boss_bonus_gold} 金币！", (255, 215, 0))
                 self.trigger_event(EventType.GOLD_GAINED, {'amount': boss_bonus_gold, 'source': 'boss_bonus'})
                 
-                self.player.heal(self.player.max_hp)
-                self.player.restore_mp(self.player.max_mp)
-                self.add_log("★ 完全恢复了HP和MP！", (100, 255, 150))
+                for member in recipients:
+                    member.heal(member.max_hp)
+                    member.restore_mp(member.max_mp)
+                self.add_log("★ 全队完全恢复了HP和MP！" if len(recipients) > 1 else "★ 完全恢复了HP和MP！", (100, 255, 150))
 
                 # BOSS天赋点奖励
                 tp_reward = 1 + (self.dungeon_floor // 15)  # 15层后BOSS奖励2点
-                self.player.talent_points += tp_reward
+                for member in recipients:
+                    member.talent_points += tp_reward
                 self.add_log(f"◆ BOSS奖励：获得 {tp_reward} 天赋点！", (150, 200, 255))
                 
                 # 连胜奖励额外物品
@@ -933,20 +1302,12 @@ class GameState:
                     from items import drop_random_item
                     bonus_item = drop_random_item(self.dungeon_floor + 2, player_class=player_class)
                     if bonus_item:
-                        self.player.inventory.append(bonus_item)
-                        self.add_log(f"★ 连胜奖励：{item_text_label(bonus_item)}", (255, 180, 50))
+                        self._grant_item_to_party(bonus_item, "★ 连胜奖励")
                 
                 # BOSS专属掉落
                 boss_drops = generate_boss_drop(self.dungeon_floor, player_class=player_class)
                 for dropped_item in boss_drops:
-                    self.player.inventory.append(dropped_item)
-                    rarity = dropped_item.get('rarity', 'common')
-                    rarity_color = ITEM_RARITY.get(rarity, {}).get('color', (255, 255, 255))
-                    self.add_log(f"★ BOSS掉落：{item_text_label(dropped_item)}", rarity_color)
-                    self.trigger_event(EventType.ITEM_PICKUP, {
-                        'name': dropped_item.get('name'), 'rarity': rarity,
-                        'icon': dropped_item.get('icon'), 'icon_type': dropped_item.get('icon_type'),
-                    })
+                    self._grant_item_to_party(dropped_item, "★ BOSS掉落")
                 # BOSS 高概率掉落符文
                 self._try_drop_rune(is_boss=True, bonus_chance=region.get('rune_drop_bonus', 0.0) if in_region else 0.0)
             else:
@@ -958,13 +1319,8 @@ class GameState:
                     rarity_bonus=region.get('rarity_bonus', 0.0) if in_region else 0.0,
                 )
                 if dropped_item:
-                    self.player.inventory.append(dropped_item)
                     drop_prefix = "精英掉落" if is_elite_enemy else "获得物品"
-                    self.add_log(f"{drop_prefix}：{item_text_label(dropped_item)}", (100, 200, 255))
-                    self.trigger_event(EventType.ITEM_PICKUP, {
-                        'name': dropped_item.get('name'), 'rarity': dropped_item.get('rarity', 'common'),
-                        'icon': dropped_item.get('icon'), 'icon_type': dropped_item.get('icon_type'),
-                    })
+                    self._grant_item_to_party(dropped_item, drop_prefix)
                 # 普通怪/精英低概率掉落符文（地区可提供额外掉率）
                 self._try_drop_rune(is_elite=is_elite_enemy,
                                     bonus_chance=region.get('rune_drop_bonus', 0.0) if in_region else 0.0)
@@ -974,7 +1330,8 @@ class GameState:
                 base_re = int(region.get('rune_exp_per_kill', 0) or 0)
                 if base_re > 0:
                     bonus_re = max(1, int(base_re * (1 + self.dungeon_floor * 0.05)))
-                    self.player.rune_exp = int(getattr(self.player, 'rune_exp', 0) or 0) + bonus_re
+                    for member in recipients:
+                        member.rune_exp = int(getattr(member, 'rune_exp', 0) or 0) + bonus_re
                     self.add_log(f"【{region.get('name', '地区')}】击杀奖励：符文经验 +{bonus_re}", (190, 140, 255))
                 # 地区击杀里程碑：每5击杀发放金币+符文经验，每10击杀额外必掉符文
                 if not is_boss:
@@ -990,8 +1347,9 @@ class GameState:
             if getattr(self, '_boss_chamber_active', False):
                 chamber_bonus_exp = actual_exp
                 chamber_bonus_gold = actual_gold + (boss_bonus_gold if is_boss else 0)
-                self.player.gain_exp(chamber_bonus_exp)
-                self.player.gold += chamber_bonus_gold
+                for member in recipients:
+                    member.gain_exp(chamber_bonus_exp)
+                    member.gold += chamber_bonus_gold
                 self.total_gold += chamber_bonus_gold
                 self.add_log(f"★ BOSS密室双倍奖励：额外 {chamber_bonus_exp} 经验、{chamber_bonus_gold} 金币！", (255, 180, 60))
                 self.trigger_event(EventType.EXP_GAINED, {'amount': chamber_bonus_exp, 'source': 'boss_chamber'})
@@ -1002,13 +1360,14 @@ class GameState:
             self._combo_finisher_mult = 1.0
 
             # 星轨占卜祝福：本场战斗已享受加成，胜利后消耗 1 场
-            try:
-                if hasattr(self.player, 'tick_npc_blessing'):
-                    blessing_msg = self.player.tick_npc_blessing()
-                    if blessing_msg:
-                        self.add_log(f"【星辉】{blessing_msg}", (200, 170, 255))
-            except Exception:
-                pass
+            for member in recipients:
+                try:
+                    if hasattr(member, 'tick_npc_blessing'):
+                        blessing_msg = member.tick_npc_blessing()
+                        if blessing_msg:
+                            self.add_log(f"【星辉】{blessing_msg}", (200, 170, 255))
+                except Exception:
+                    pass
 
             # 拍卖行限时: 每次战斗胜利后推进倒计时, 到期物品下架
             try:
@@ -1034,7 +1393,8 @@ class GameState:
                     pass
                 # 奖励
                 bonus_gold = int(20 * self.dungeon_floor * diff_mod.get('player_gold', 1.0))
-                self.player.gold += bonus_gold
+                for member in recipients:
+                    member.gold += bonus_gold
                 self.total_gold += bonus_gold
                 self.add_log(f"层数奖励：{bonus_gold} 金币", (255, 215, 0))
                 self.trigger_event(EventType.GOLD_GAINED, {'amount': bonus_gold, 'source': 'floor_reward'})
@@ -1113,6 +1473,10 @@ class GameState:
                 self.current_combo = 0
                 self.combo_timer = 0
                 self._player_hit_this_battle = False
+                for member in self.revive_fallen_allies(0.3):
+                    self.add_log(
+                        f"✦ {getattr(member, 'name', '队友')} 被扶起，恢复 {member.hp} HP",
+                        (120, 255, 150))
                 return True
             else:
                 self.add_log("逃离失败！", (255, 100, 100))
@@ -1140,6 +1504,23 @@ class GameState:
             elif sort_mode == 'price':
                 items.sort(key=lambda i: i.get('sell_price', 0), reverse=True)
         return items
+
+    def get_gift_targets(self):
+        """联机合作时可赠送的队友列表 [(actor_id, player), ...]（排除自己和已倒下玩家）。"""
+        players = getattr(self, 'players', None) or {}
+        if len(players) <= 1:
+            return []
+        local_id = getattr(self, 'local_player_id', None)
+        if not local_id and self.player is not None:
+            local_id = getattr(self.player, 'actor_id', 'player')
+        result = []
+        for aid, member in players.items():
+            if member is None or aid == local_id:
+                continue
+            if hasattr(member, 'is_dead') and member.is_dead():
+                continue
+            result.append((aid, member))
+        return result
 
     def get_bulk_equipment_targets(self):
         """返回当前筛选下可批量出售/分解的普通/精良装备。"""

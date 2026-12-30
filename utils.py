@@ -1,9 +1,12 @@
 # utils.py
-import pygame
+try:
+    import pygame
+except ImportError:  # 无头/服务端环境允许仅使用核心工具函数
+    pygame = None
 import random
 import json
 import os
-from settings import COLORS, FONT_SIZES, GAME_SETTINGS, SETTINGS_FILE, PATHS
+from settings import COLORS, FONT_SIZES, GAME_SETTINGS, SETTINGS_FILE, PATHS, SCREEN_SIZES
 
 _font_cache = {}
 _font_path_cache = None
@@ -13,6 +16,96 @@ _pixel_font_path_cache = None
 # 标题与战斗数字使用的内置中文像素字体（fusion-pixel-font, MIT/OFL）
 PIXEL_FONT_FILENAME = 'fusion-pixel-12px-proportional-zh_hans.ttf'
 PIXEL_FONT_BASE_PX = 12
+
+
+def get_settings_scroll_metrics(height, item_count):
+    """返回设置界面列表的统一布局与滚动参数，供绘制、滚轮和键盘共用。"""
+    item_height = int(height * 0.06)
+    item_spacing = int(height * 0.02)
+    start_y = int(height * 0.18)
+    visible_bottom = height - int(height * 0.25)
+    visible_height = max(1, visible_bottom - start_y)
+    content_height = item_count * (item_height + item_spacing)
+    max_scroll = max(0, content_height - visible_height)
+    return {
+        'item_height': item_height,
+        'item_spacing': item_spacing,
+        'start_y': start_y,
+        'visible_bottom': visible_bottom,
+        'visible_height': visible_height,
+        'content_height': content_height,
+        'max_scroll': max_scroll,
+    }
+
+
+def center_window(target_width=None, target_height=None):
+    """将当前游戏窗口移动到主屏幕中央（Windows 平台，全屏时跳过）。
+
+    切换分辨率后窗口可能尚未完成尺寸更新，因此优先按目标分辨率 + 窗口边框
+    尺寸计算居中位置，避免按旧窗口尺寸居中导致窗口偏右下角。
+    """
+    if pygame is None or os.name != 'nt':
+        return
+    try:
+        surface = pygame.display.get_surface()
+        if surface is None:
+            return
+        if surface.get_flags() & pygame.FULLSCREEN:
+            return
+        hwnd = (pygame.display.get_wm_info() or {}).get('window')
+        if not hwnd:
+            return
+        import ctypes
+        from ctypes import wintypes
+        user32 = ctypes.windll.user32
+        # 显式声明参数类型，避免 64 位下句柄/坐标被截断导致移动窗口失败
+        user32.GetWindowRect.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.RECT)]
+        user32.GetWindowRect.restype = wintypes.BOOL
+        user32.GetClientRect.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.RECT)]
+        user32.GetClientRect.restype = wintypes.BOOL
+        user32.GetSystemMetrics.argtypes = [ctypes.c_int]
+        user32.GetSystemMetrics.restype = ctypes.c_int
+        user32.SetWindowPos.argtypes = [wintypes.HWND, wintypes.HWND, ctypes.c_int, ctypes.c_int,
+                                        ctypes.c_int, ctypes.c_int, ctypes.c_uint]
+        user32.SetWindowPos.restype = wintypes.BOOL
+        rect = wintypes.RECT()
+        if not user32.GetWindowRect(hwnd, ctypes.byref(rect)):
+            return
+        client_rect = wintypes.RECT()
+        if not user32.GetClientRect(hwnd, ctypes.byref(client_rect)):
+            return
+        outer_w = rect.right - rect.left
+        outer_h = rect.bottom - rect.top
+        client_w = client_rect.right - client_rect.left
+        client_h = client_rect.bottom - client_rect.top
+        if target_width is None or target_height is None:
+            target_width, target_height = surface.get_size()
+        if target_width <= 0 or target_height <= 0:
+            target_width, target_height = client_w, client_h
+        border_w = max(0, outer_w - client_w)
+        border_h = max(0, outer_h - client_h)
+        win_w = target_width + border_w
+        win_h = target_height + border_h
+        screen_w = user32.GetSystemMetrics(0)
+        screen_h = user32.GetSystemMetrics(1)
+        if win_w <= 0 or win_h <= 0 or screen_w <= 0 or screen_h <= 0:
+            return
+        x = max(0, (screen_w - win_w) // 2)
+        y = max(0, (screen_h - win_h) // 2)
+        swp_no_size = 0x0001
+        swp_no_zorder = 0x0004
+        swp_no_activate = 0x0010
+        moved = user32.SetWindowPos(hwnd, None, x, y, 0, 0,
+                                    swp_no_size | swp_no_zorder | swp_no_activate)
+        if not moved:
+            try:
+                from pygame._sdl2.video import Window
+                sdl_window = Window.from_display_module()
+                sdl_window.position = (x + (outer_w - client_w) // 2, y + (outer_h - client_h))
+            except Exception:
+                pass
+    except Exception:
+        pass
 
 
 def get_ui_scale():
@@ -296,6 +389,7 @@ def _sanitize_settings(settings):
     """确保设置值的类型和范围正确"""
     sanitize_map = {
         'sound_volume': (0, 100),
+        'music_volume': (0, 100),
     }
     for key, (lo, hi) in sanitize_map.items():
         val = settings.get(key)
@@ -303,7 +397,12 @@ def _sanitize_settings(settings):
             settings[key] = max(lo, min(hi, int(val)))
         except (ValueError, TypeError):
             settings[key] = GAME_SETTINGS.get(key, (lo + hi) // 2)
-    
+
+    if settings.get('music_source') not in ('bgm', 'off', 'local', 'external'):
+        settings['music_source'] = GAME_SETTINGS.get('music_source', 'bgm')
+    if not isinstance(settings.get('music_folder'), str):
+        settings['music_folder'] = ''
+
     text_speed_values = ['slow', 'normal', 'fast']
     if settings.get('text_speed') not in text_speed_values:
         settings['text_speed'] = 'normal'
@@ -313,10 +412,10 @@ def _sanitize_settings(settings):
         settings['difficulty'] = 'normal'
     
     try:
-        sz = int(settings.get('screen_size', 1))
-        settings['screen_size'] = max(0, min(3, sz))
+        sz = int(settings.get('screen_size', 0))
+        settings['screen_size'] = max(0, min(len(SCREEN_SIZES) - 1, sz))
     except (ValueError, TypeError):
-        settings['screen_size'] = 1
+        settings['screen_size'] = 0
     
     for key in ('show_fps', 'battle_animation', 'auto_save', 'show_tips'):
         if not isinstance(settings.get(key), bool):
@@ -325,3 +424,37 @@ def _sanitize_settings(settings):
 def reset_settings():
     """重置为默认设置"""
     return GAME_SETTINGS.copy()
+
+
+def start_ime_input(rect=None):
+    """开启 SDL 文本输入并设置输入法候选框位置，支持中文输入法组合输入。"""
+    if pygame is None:
+        return
+    try:
+        # 确保显示系统输入法候选栏
+        os.environ.setdefault('SDL_IME_SHOW_UI', '1')
+        pygame.key.start_text_input()
+        if rect is not None:
+            pygame.key.set_text_input_rect(rect)
+    except Exception:
+        pass
+
+
+def set_ime_input_rect(rect):
+    """更新输入法候选框位置（不重复开启文本输入）。"""
+    if pygame is None or rect is None:
+        return
+    try:
+        pygame.key.set_text_input_rect(rect)
+    except Exception:
+        pass
+
+
+def stop_ime_input():
+    """关闭 SDL 文本输入。"""
+    if pygame is None:
+        return
+    try:
+        pygame.key.stop_text_input()
+    except Exception:
+        pass

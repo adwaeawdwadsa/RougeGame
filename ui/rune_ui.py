@@ -4,6 +4,7 @@ import pygame
 from settings import COLORS
 from utils import get_font, get_ui_scale, wrap_text
 from resources import resource_manager
+from . import theme
 
 RUNES_PER_PAGE = 12
 RUNE_GRID_COLS = 6
@@ -18,17 +19,17 @@ class RuneUIMixin:
 
         content_rect = pygame.Rect(rect.x, rect.y, rect.width, rect.height - reserve_bottom)
         if rune is None:
-            pygame.draw.rect(self.screen, (24, 22, 38), rect)
-            pygame.draw.rect(self.screen, (80, 80, 110), rect, 2)
-            empty_surf = small_font.render(empty_text, True, (140, 140, 160))
+            theme.draw_card(self.screen, rect, fill=(24, 22, 38), border=theme.BORDER_STRONG,
+                            radius_px=theme.RADIUS_MD, shadow=False)
+            empty_surf = small_font.render(empty_text, True, theme.MUTED_FG)
             self.screen.blit(empty_surf, empty_surf.get_rect(center=content_rect.center))
             return
 
         rarity_key = rune.get('rarity', 'common')
         rarity_info = ITEM_RARITY.get(rarity_key, ITEM_RARITY['common'])
         border = rarity_info['color']
-        pygame.draw.rect(self.screen, (38, 32, 60), rect)
-        pygame.draw.rect(self.screen, border, rect, 2)
+        theme.draw_card(self.screen, rect, fill=(38, 32, 60), border=border,
+                        radius_px=theme.RADIUS_MD, shadow=False)
 
         icon_img = resource_manager.get_item_image(rune.get('icon'), icon_size, icon_size)
         icon_x = rect.x + (rect.width - icon_size) // 2
@@ -36,7 +37,8 @@ class RuneUIMixin:
         if icon_img:
             self.screen.blit(icon_img, icon_img.get_rect(center=(icon_x + icon_size // 2, icon_y + icon_size // 2)))
         else:
-            pygame.draw.rect(self.screen, (60, 50, 90), (icon_x, icon_y, icon_size, icon_size))
+            pygame.draw.rect(self.screen, (60, 50, 90), (icon_x, icon_y, icon_size, icon_size),
+                             border_radius=theme.radius(theme.RADIUS_SM))
 
         # 左上角强化等级标记
         level_surf = small_font.render(f"Lv.{get_rune_level(rune)}", True, (255, 220, 130))
@@ -64,13 +66,10 @@ class RuneUIMixin:
     def _draw_rune_small_button(self, rect, label, action, small_font,
                                 enabled=True, color=(190, 140, 255)):
         """绘制符文卡片底部的小按钮，并注册点击动作。"""
-        bg = (52, 44, 84) if enabled else (34, 32, 46)
-        fg = COLORS['WHITE'] if enabled else (110, 110, 125)
-        border = color if enabled else (78, 78, 98)
-        pygame.draw.rect(self.screen, bg, rect)
-        pygame.draw.rect(self.screen, border, rect, 1)
-        label_surf = small_font.render(label, True, fg)
-        self.screen.blit(label_surf, label_surf.get_rect(center=rect.center))
+        hover = enabled and rect.collidepoint(pygame.mouse.get_pos())
+        theme.draw_button(self.screen, rect, label, small_font, variant='secondary',
+                          hover=hover, enabled=enabled, accent=color,
+                          radius_px=theme.RADIUS_SM)
         if enabled:
             self.buttons.append({'action': action, 'rect': rect})
 
@@ -79,18 +78,23 @@ class RuneUIMixin:
         from runes import (RUNE_SLOTS, RUNE_SET_BONUSES, RUNE_SET_DESCS,
                            RUNE_SAME_DESCS, RUNE_TEMPLATES,
                            get_equipped_distinct_types, get_equipped_type_counts)
-        pygame.draw.rect(self.screen, (26, 24, 44), rect)
-        pygame.draw.rect(self.screen, (90, 80, 130), rect, 1)
+        theme.draw_card(self.screen, rect, fill=(26, 24, 44), border=theme.BORDER_STRONG,
+                        radius_px=theme.RADIUS_MD, shadow=False)
 
         distinct = len(get_equipped_distinct_types(equipped))
         counts = get_equipped_type_counts(equipped)
         pad = 8
         col_gap = 10
         inner_w = rect.width - pad * 2 - col_gap * 2
-        col_w = inner_w // 3
-        col_xs = [rect.x + pad + i * (col_w + col_gap) for i in range(3)]
+        # 左列内容最多，分配更宽空间，避免长描述频繁换行与重叠
+        col1_w = int(inner_w * 0.42)
+        col2_w = (inner_w - col1_w) // 2
+        col3_w = inner_w - col1_w - col2_w
+        col_ws = [col1_w, col2_w, col3_w]
+        col_xs = [rect.x + pad, rect.x + pad + col1_w + col_gap,
+                  rect.x + pad + col1_w + col_gap + col2_w + col_gap]
         for i in range(1, 3):
-            line_x = rect.x + pad + i * (col_w + col_gap) - col_gap // 2
+            line_x = col_xs[i] - col_gap // 2
             pygame.draw.line(self.screen, (70, 64, 100),
                              (line_x, rect.y + 6), (line_x, rect.bottom - 6), 1)
 
@@ -122,30 +126,34 @@ class RuneUIMixin:
         if not col3_items:
             col3_items = [("装备4枚同名符文激活进阶独特效果", (140, 140, 160))]
 
-        def _count_lines(items, font):
+        def _count_lines(items, font, width):
             total = 1
             for text, _ in items:
-                total += max(1, len(wrap_text(text, font, col_w)))
+                total += max(1, len(wrap_text(text, font, width)))
             return total
+
+        def _line_height(font):
+            return font.get_height() + max(3, int(4 * get_ui_scale()))
 
         tiny_font = get_font('TINY')
         font = small_font
-        line_h = font.get_height() + 1
-        avail_h = rect.height - 8
-        if max(_count_lines(col1_items, small_font), _count_lines(col2_items, small_font),
-               _count_lines(col3_items, small_font)) * line_h > avail_h:
+        line_h = _line_height(font)
+        avail_h = rect.height - 10
+        if max(_count_lines(col1_items, small_font, col1_w),
+               _count_lines(col2_items, small_font, col2_w),
+               _count_lines(col3_items, small_font, col3_w)) * line_h > avail_h:
             font = tiny_font
-            line_h = font.get_height() + 1
+            line_h = _line_height(font)
         bottom = rect.bottom - 3
 
-        def draw_lines(items, x, y):
+        def draw_lines(items, x, y, width):
             for text, color in items:
-                for seg in wrap_text(text, font, col_w):
+                for seg in wrap_text(text, font, width):
                     if y + line_h > bottom:
                         # 空间仍不足时在最后一行补省略号, 明确提示还有未展示内容
                         if y - line_h >= rect.y + 4:
                             ell = font.render('…', True, color)
-                            self.screen.blit(ell, (x + col_w - ell.get_width(), y - line_h))
+                            self.screen.blit(ell, (x + width - ell.get_width(), y - line_h))
                         return y
                     surf = font.render(seg, True, color)
                     self.screen.blit(surf, (x, y))
@@ -157,19 +165,19 @@ class RuneUIMixin:
         self.screen.blit(font.render(
             f"符文共鸣  不同符文 {distinct}/{RUNE_SLOTS}", True, COLORS['GOLD']), (col_xs[0], y))
         y += line_h + 1
-        draw_lines(col1_items, col_xs[0], y)
+        draw_lines(col1_items, col_xs[0], y, col1_w)
 
         # 第2列: 同名2件共鸣
         y = rect.y + 5
         self.screen.blit(font.render("同名2件共鸣", True, COLORS['GOLD']), (col_xs[1], y))
         y += line_h + 1
-        draw_lines(col2_items, col_xs[1], y)
+        draw_lines(col2_items, col_xs[1], y, col2_w)
 
         # 第3列: 同名4件共鸣
         y = rect.y + 5
         self.screen.blit(font.render("同名4件共鸣", True, COLORS['GOLD']), (col_xs[2], y))
         y += line_h + 1
-        draw_lines(col3_items, col_xs[2], y)
+        draw_lines(col3_items, col_xs[2], y, col3_w)
 
     def _build_rune_tooltip_lines(self, rune, max_text_width, small_font):
         """构建符文悬浮弹窗内容: 返回 [(文本, 颜色)]，颜色为 None 表示分隔线。"""
@@ -299,8 +307,9 @@ class RuneUIMixin:
         from items import ITEM_RARITY
         rarity_info = ITEM_RARITY.get(rune.get('rarity', 'common'), ITEM_RARITY['common'])
         tip_surf = pygame.Surface((tip_w, tip_h), pygame.SRCALPHA)
-        tip_surf.fill((26, 22, 40, 245))
-        pygame.draw.rect(tip_surf, rarity_info['color'], (0, 0, tip_w - 1, tip_h - 1), 2)
+        tip_surf.fill((*theme.POPOVER, 248))
+        pygame.draw.rect(tip_surf, rarity_info['color'], (0, 0, tip_w - 1, tip_h - 1), 2,
+                         border_radius=theme.radius(theme.RADIUS_MD))
         y = pad_y
         for text, color in lines:
             if color is None:
@@ -328,9 +337,8 @@ class RuneUIMixin:
         hover_cards = []
 
         scale = get_ui_scale()
-        self.overlay.set_alpha(205)
-        self.overlay.fill((14, 12, 26))
-        self.screen.blit(self.overlay, (0, 0))
+        theme.draw_page_backdrop(self.screen, self.overlay, self.width, self.height,
+                                 tint=(14, 12, 26), alpha=214, glow=(120, 84, 190), glow_alpha=34)
 
         title_font = get_font('TITLE')
         med_font = get_font('MEDIUM')
@@ -344,26 +352,34 @@ class RuneUIMixin:
         rune_exp = int(getattr(player, 'rune_exp', 0) or 0)
         rune_shards = int(getattr(player, 'rune_shards', 0) or 0)
 
-        title_surf = title_font.render("符文系统", True, (190, 140, 255))
-        title_rect = title_surf.get_rect(center=(self.width // 2, int(self.height * 0.06)))
+        title_surf = title_font.render("符文系统", True, theme.FOREGROUND)
+        title_rect = title_surf.get_rect(center=(self.width // 2, int(self.height * 0.058)))
         self.screen.blit(title_surf, title_rect)
+        line_w = max(int(54 * scale), title_rect.width // 3)
+        line_rect = pygame.Rect(0, 0, line_w, max(2, int(3 * scale)))
+        line_rect.center = (self.width // 2, title_rect.bottom + int(6 * scale))
+        pygame.draw.rect(self.screen, theme.PURPLE, line_rect, border_radius=line_rect.height // 2)
 
         distinct = len(get_equipped_distinct_types(equipped))
-        info_surf = med_font.render(
+        status_rect = theme.draw_badge(
+            self.screen,
+            (self.width // 2, line_rect.bottom + int(10 * scale) + (med_font.get_height() + int(6 * scale)) // 2),
             f"已装备符文 {len(equipped)}/{RUNE_SLOTS}    不同符文 {distinct}    符文经验 {rune_exp}    符文碎片 {rune_shards}    背包 {len(runes)}",
-            True, COLORS['LIGHT_GRAY'])
-        self.screen.blit(info_surf, info_surf.get_rect(center=(self.width // 2, int(self.height * 0.115))))
+            variant='secondary', font=med_font, anchor='center', padding=12)
 
+        header_bottom = status_rect.bottom
         notice = getattr(game_state, 'rune_notice_text', '')
         if notice:
             notice_color = getattr(game_state, 'rune_notice_color', COLORS['WHITE'])
-            notice_surf = small_font.render(notice, True, notice_color)
-            self.screen.blit(notice_surf, notice_surf.get_rect(
-                center=(self.width // 2, int(self.height * 0.153))))
+            variant = 'success' if notice_color[1] > notice_color[0] else 'warning'
+            notice_rect = theme.draw_badge(self.screen, (self.width // 2, status_rect.bottom + int(18 * scale)),
+                                           notice, variant=variant, font=small_font,
+                                           anchor='center', padding=11)
+            header_bottom = notice_rect.bottom
 
         # ===== 符文预设（左上角紧凑工具栏 2x2：保存/切换两套符文配装） =====
-        preset_btn_w = max(int(68 * scale), small_font.size("存预设1")[0] + int(14 * scale))
-        preset_btn_h = max(int(20 * scale), small_font.get_height() + int(4 * scale))
+        preset_btn_w = max(int(72 * scale), small_font.size("存预设1")[0] + int(26 * scale))
+        preset_btn_h = max(int(22 * scale), small_font.get_height() + int(6 * scale))
         preset_gap = max(4, int(5 * scale))
         preset_pad = max(4, int(5 * scale))
         preset_x0 = max(int(10 * scale), int(self.width * 0.018))
@@ -376,11 +392,9 @@ class RuneUIMixin:
         ]
         tool_w = preset_btn_w * 2 + preset_gap + preset_pad * 2
         tool_h = preset_btn_h * 2 + preset_gap + preset_pad * 2
-        tool_bg = pygame.Surface((tool_w, tool_h), pygame.SRCALPHA)
-        pygame.draw.rect(tool_bg, (18, 20, 32, 232), tool_bg.get_rect(), border_radius=8)
-        self.screen.blit(tool_bg, (preset_x0, preset_y0))
-        pygame.draw.rect(self.screen, (72, 78, 108),
-                         (preset_x0, preset_y0, tool_w, tool_h), 1, border_radius=8)
+        theme.draw_card(self.screen, pygame.Rect(preset_x0, preset_y0, tool_w, tool_h),
+                        fill=(18, 20, 32), border=theme.BORDER,
+                        radius_px=theme.RADIUS_MD, shadow=False)
         mouse_pos = pygame.mouse.get_pos()
         for idx, (label, action_name, bg_color, border_color) in enumerate(preset_defs):
             row, col = divmod(idx, 2)
@@ -388,12 +402,9 @@ class RuneUIMixin:
                 preset_x0 + preset_pad + col * (preset_btn_w + preset_gap),
                 preset_y0 + preset_pad + row * (preset_btn_h + preset_gap),
                 preset_btn_w, preset_btn_h)
-            hovered = rect.collidepoint(mouse_pos)
-            fill = tuple(min(255, c + 18) for c in bg_color) if hovered else bg_color
-            pygame.draw.rect(self.screen, fill, rect, border_radius=5)
-            pygame.draw.rect(self.screen, border_color, rect, 2 if hovered else 1, border_radius=5)
-            label_surf = small_font.render(label, True, COLORS['WHITE'])
-            self.screen.blit(label_surf, label_surf.get_rect(center=rect.center))
+            theme.draw_button(self.screen, rect, label, small_font, variant='secondary',
+                              hover=rect.collidepoint(mouse_pos), accent=border_color,
+                              radius_px=theme.RADIUS_SM)
             self.buttons.append({'action': action_name, 'rect': rect})
 
         # ===== 已装备符文槽（6 槽单行） =====
@@ -402,7 +413,7 @@ class RuneUIMixin:
         gap = int(self.width * 0.012)
         total_w = RUNE_SLOTS * card_w + (RUNE_SLOTS - 1) * gap
         start_x = max(int(self.width * 0.02), (self.width - total_w) // 2)
-        card_y = int(self.height * 0.178)
+        card_y = max(int(self.height * 0.178), header_bottom + int(10 * scale))
         icon_size = int(min(card_w, card_h) * 0.30)
 
         btn_h = max(int(small_font.get_height() * 0.95), int(18 * scale))
@@ -460,10 +471,9 @@ class RuneUIMixin:
         merge_w = int(self.width * 0.105)
         merge_rect = pygame.Rect(int(self.width * 0.05) + inv_title.get_width() + int(16 * scale),
                                  inv_title_y, merge_w, pager_h)
-        pygame.draw.rect(self.screen, (60, 46, 96), merge_rect)
-        pygame.draw.rect(self.screen, (180, 140, 255), merge_rect, 2)
-        merge_surf = small_font.render("合成升阶", True, COLORS['WHITE'])
-        self.screen.blit(merge_surf, merge_surf.get_rect(center=merge_rect.center))
+        theme.draw_button(self.screen, merge_rect, "合成升阶", small_font, variant='default',
+                          hover=merge_rect.collidepoint(mouse_pos),
+                          radius_px=theme.RADIUS_MD)
         self.buttons.append({'action': 'rune_merge_all', 'rect': merge_rect})
 
         # 碎片合成按钮
@@ -471,13 +481,10 @@ class RuneUIMixin:
         synth_rect = pygame.Rect(merge_rect.right + int(8 * scale),
                                  inv_title_y, synth_w, pager_h)
         synth_enabled = rune_shards >= RUNE_SYNTHESIS_COST
-        pygame.draw.rect(self.screen, (52, 44, 84) if synth_enabled else (34, 32, 46), synth_rect)
-        pygame.draw.rect(self.screen, (120, 200, 230) if synth_enabled else (78, 78, 98),
-                         synth_rect, 2)
-        synth_surf = small_font.render(
-            f"碎片合成({RUNE_SYNTHESIS_COST})", True,
-            COLORS['WHITE'] if synth_enabled else (110, 110, 125))
-        self.screen.blit(synth_surf, synth_surf.get_rect(center=synth_rect.center))
+        theme.draw_button(self.screen, synth_rect, f"碎片合成({RUNE_SYNTHESIS_COST})", small_font,
+                          variant='secondary', enabled=synth_enabled,
+                          hover=synth_rect.collidepoint(mouse_pos), accent=theme.INFO,
+                          radius_px=theme.RADIUS_MD)
         if synth_enabled:
             self.buttons.append({'action': 'rune_synthesize', 'rect': synth_rect})
 
@@ -492,12 +499,9 @@ class RuneUIMixin:
                 (prev_rect, "上一页", 'rune_page_prev', page > 0),
                 (next_rect, "下一页", 'rune_page_next', page < total_pages - 1),
             ):
-                bg = (60, 50, 90) if enabled else (36, 34, 48)
-                fg = COLORS['WHITE'] if enabled else (110, 110, 125)
-                pygame.draw.rect(self.screen, bg, rect)
-                pygame.draw.rect(self.screen, (150, 120, 220) if enabled else (80, 80, 100), rect, 2)
-                label_surf = small_font.render(label, True, fg)
-                self.screen.blit(label_surf, label_surf.get_rect(center=rect.center))
+                theme.draw_button(self.screen, rect, label, small_font, variant='secondary',
+                                  enabled=enabled, hover=rect.collidepoint(mouse_pos),
+                                  accent=theme.PURPLE, radius_px=theme.RADIUS_SM)
                 if enabled:
                     self.buttons.append({'action': action, 'rect': rect})
 
@@ -519,11 +523,13 @@ class RuneUIMixin:
         )
         page_items = indexed[page * RUNES_PER_PAGE:(page + 1) * RUNES_PER_PAGE]
         if not page_items:
-            empty_surf = med_font.render("暂无符文，击败普通怪物或 BOSS 有几率掉落", True, COLORS['LIGHT_GRAY'])
-            self.screen.blit(empty_surf, empty_surf.get_rect(
-                center=(self.width // 2, (grid_top + grid_bottom) // 2)))
+            theme.draw_empty_state(self.screen, pygame.Rect(grid_x, grid_top, grid_w, max(40, grid_bottom - grid_top)),
+                                   "暂无符文", "击败普通怪物或 BOSS 有几率掉落", med_font, small_font,
+                                   glyph='符', accent=theme.PURPLE)
         else:
             cell_icon = int(min(cell_w, cell_h) * 0.28)
+            coop = len(getattr(game_state, 'players', {}) or {}) > 1
+            bag_btn_count = 4 if coop else 3
             for local_idx, (orig_idx, rune) in enumerate(page_items):
                 row, col = divmod(local_idx, RUNE_GRID_COLS)
                 x = grid_x + col * (cell_w + cell_gap_x)
@@ -538,7 +544,7 @@ class RuneUIMixin:
                 self.buttons.append({'action': f'rune_equip_{orig_idx}', 'rect': body_rect})
 
                 strip_y = rect.bottom - btn_h - 2
-                third_w = (rect.width - 8 - btn_gap * 2) // 3
+                third_w = (rect.width - 8 - btn_gap * (bag_btn_count - 1)) // bag_btn_count
                 up_rect = pygame.Rect(rect.x + 4, strip_y, third_w, btn_h)
                 rr_rect = pygame.Rect(up_rect.right + btn_gap, strip_y, third_w, btn_h)
                 sal_rect = pygame.Rect(rr_rect.right + btn_gap, strip_y, third_w, btn_h)
@@ -554,8 +560,87 @@ class RuneUIMixin:
                 self._draw_rune_small_button(
                     sal_rect, "分解", f'rune_salvage_{orig_idx}', small_font,
                     enabled=True, color=(220, 130, 130))
+                if coop:
+                    gift_rect = pygame.Rect(sal_rect.right + btn_gap, strip_y, third_w, btn_h)
+                    self._draw_rune_small_button(
+                        gift_rect, "赠送", f'rune_gift_bag_{orig_idx}', small_font,
+                        enabled=True, color=(120, 210, 255))
 
-        self.draw_footer_hint("[鼠标] 装备/卸下/悬停查看加成  [强化/重铸/分解] 符文操作  [预设] 保存/切换配装  [R/ESC] 关闭",
-                              COLORS['WHITE'])
+        coop = len(getattr(game_state, 'players', {}) or {}) > 1
+        hint = ("[鼠标] 装备/卸下/悬停查看加成  [强化/重铸/分解/赠送] 符文操作  [预设] 保存/切换配装  [R/ESC] 关闭"
+                if coop else
+                "[鼠标] 装备/卸下/悬停查看加成  [强化/重铸/分解] 符文操作  [预设] 保存/切换配装  [R/ESC] 关闭")
+        self.draw_footer_hint(hint, theme.MUTED_FG)
         self.draw_close_button('close_runes')
         self._draw_rune_tooltip(hover_cards, game_state, small_font)
+
+        # ===== 联机赠送符文: 选择目标队友(模态) =====
+        pending_gift = getattr(game_state, 'rune_gift_pending_index', -1)
+        if pending_gift >= 0:
+            targets = game_state.get_gift_targets()
+            if not targets or pending_gift >= len(runes):
+                game_state.rune_gift_pending_index = -1
+            else:
+                from runes import get_rune_display_name
+                rune = runes[pending_gift]
+                sel_idx = max(0, min(int(getattr(game_state, 'rune_gift_target_index', 0) or 0),
+                                     len(targets) - 1))
+                dlg_w = int(self.width * 0.52)
+                row_h = max(int(34 * scale), small_font.get_height() + int(12 * scale))
+                dlg_h = min(int(self.height * 0.24) + row_h * len(targets), int(self.height * 0.82))
+                dlg_x = (self.width - dlg_w) // 2
+                dlg_y = (self.height - dlg_h) // 2
+                dim = pygame.Surface((self.width, self.height), pygame.SRCALPHA)
+                dim.fill((0, 0, 0, 160))
+                self.screen.blit(dim, (0, 0))
+                theme.draw_dialog(self.screen, pygame.Rect(dlg_x, dlg_y, dlg_w, dlg_h),
+                                  accent=theme.PURPLE)
+                title_surf = med_font.render("赠送符文给队友", True, theme.PURPLE)
+                self.screen.blit(title_surf, title_surf.get_rect(
+                    center=(self.width // 2, dlg_y + int(22 * scale))))
+                item_surf = small_font.render(f"将赠送：{get_rune_display_name(rune)}",
+                                              True, COLORS['WHITE'])
+                self.screen.blit(item_surf, item_surf.get_rect(
+                    center=(self.width // 2, dlg_y + int(48 * scale))))
+                list_top = dlg_y + int(68 * scale)
+                row_w = dlg_w - int(28 * scale)
+                row_x = dlg_x + int(14 * scale)
+                for ti, (tid, member) in enumerate(targets):
+                    r_rect = pygame.Rect(row_x, list_top + ti * row_h, row_w,
+                                         row_h - int(4 * scale))
+                    selected = (ti == sel_idx)
+                    theme.draw_card(self.screen, r_rect, selected=selected,
+                                    fill=(45, 70, 95) if selected else (34, 32, 54),
+                                    accent=theme.INFO, radius_px=theme.RADIUS_SM, shadow=False)
+                    name = getattr(member, 'name', '队友')
+                    text = (f"{ti + 1}. {name}  HP {member.hp}/{member.max_hp}"
+                            f"  MP {member.mp}/{member.max_mp}")
+                    t_color = COLORS['WHITE'] if selected else COLORS['LIGHT_GRAY']
+                    max_w = r_rect.width - int(16 * scale)
+                    t_surf = small_font.render(text, True, t_color)
+                    if t_surf.get_width() > max_w:
+                        short = text
+                        while short and small_font.size(short + "…")[0] > max_w:
+                            short = short[:-1]
+                        t_surf = small_font.render((short + "…") if short else "…", True, t_color)
+                    self.screen.blit(t_surf, t_surf.get_rect(
+                        midleft=(r_rect.x + int(8 * scale), r_rect.centery)))
+                    self.buttons.append({'action': f'rune_gift_select_{ti}', 'rect': r_rect})
+                cbtn_w = int(self.width * 0.13)
+                cbtn_h = max(int(30 * scale), small_font.get_height() + int(10 * scale))
+                cbtn_y = dlg_y + dlg_h - cbtn_h - int(10 * scale)
+                yes_rect = pygame.Rect(self.width // 2 - cbtn_w - int(self.width * 0.015),
+                                       cbtn_y, cbtn_w, cbtn_h)
+                no_rect = pygame.Rect(self.width // 2 + int(self.width * 0.015),
+                                      cbtn_y, cbtn_w, cbtn_h)
+                for rect, label, action_name, variant_name, accent_color in (
+                    (yes_rect, "赠送", 'rune_gift_confirm', 'default', theme.INFO),
+                    (no_rect, "取消", 'rune_gift_cancel', 'secondary', None),
+                ):
+                    theme.draw_button(self.screen, rect, label, small_font, variant=variant_name,
+                                      hover=rect.collidepoint(mouse_pos), accent=accent_color,
+                                      radius_px=theme.RADIUS_MD)
+                    self.buttons.append({'action': action_name, 'rect': rect})
+                allowed = {f'rune_gift_select_{i}' for i in range(len(targets))}
+                allowed.update(('rune_gift_confirm', 'rune_gift_cancel'))
+                self.buttons = [b for b in self.buttons if b['action'] in allowed]

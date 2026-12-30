@@ -40,69 +40,137 @@ def _notify_item(game_state, item, source='random_event'):
         'source': source,
     })
 
+
+def _party_players(player, game_state):
+    """联机合作时返回 (所有存活队员, True)，单机返回 ([当前玩家], False)。"""
+    players = getattr(game_state, 'players', None) or {}
+    if len(players) > 1 and hasattr(game_state, 'get_alive_players'):
+        alive = game_state.get_alive_players()
+        if alive:
+            return alive, True
+    return [player], False
+
 def _effect_gold_find(player, game_state):
-    amount = random.randint(30, 80) + game_state.dungeon_floor * 10
-    player.gold += amount
-    game_state.total_gold += amount
-    _notify_gold(game_state, amount)
-    return f"你在草丛中发现了一个旧布袋，里面有 {amount} 金币！"
+    recipients, coop = _party_players(player, game_state)
+    parts = []
+    for recipient in recipients:
+        amount = random.randint(30, 80) + game_state.dungeon_floor * 10
+        recipient.gold += amount
+        game_state.total_gold += amount
+        _notify_gold(game_state, amount)
+        if coop:
+            parts.append(f"{getattr(recipient, 'name', '队员')} 获得 {amount} 金币")
+        else:
+            return f"你在草丛中发现了一个旧布袋，里面有 {amount} 金币！"
+    return f"队伍在草丛中发现了旧布袋：{'；'.join(parts)}！"
 
 def _effect_gold_loss(player, game_state):
-    amount = min(player.gold, random.randint(20, 50) + game_state.dungeon_floor * 5)
-    if amount <= 0:
-        return "怪物在你身上翻了半天，一枚金币也没找到，悻悻地逃走了。"
-    player.gold -= amount
-    return f"一只突然窜出的怪物抢走了你 {amount} 金币！"
+    recipients, coop = _party_players(player, game_state)
+    parts = []
+    for recipient in recipients:
+        amount = min(recipient.gold, random.randint(20, 50) + game_state.dungeon_floor * 5)
+        if amount <= 0:
+            continue
+        recipient.gold -= amount
+        if coop:
+            parts.append(f"{getattr(recipient, 'name', '队员')} 被抢走 {amount} 金币")
+        else:
+            return f"一只突然窜出的怪物抢走了你 {amount} 金币！"
+    if coop:
+        if not parts:
+            return "怪物在队伍身上翻了半天，一枚金币也没找到，悻悻地逃走了。"
+        return f"一只突然窜出的怪物抢走了金币：{'；'.join(parts)}！"
+    return "怪物在你身上翻了半天，一枚金币也没找到，悻悻地逃走了。"
 
 def _effect_heal(player, game_state):
-    hp_before, mp_before = player.hp, player.mp
-    player.heal(int(player.max_hp * random.uniform(0.3, 0.5)))
-    player.restore_mp(int(player.max_mp * random.uniform(0.2, 0.4)))
-    healed = max(0, player.hp - hp_before)
-    restored = max(0, player.mp - mp_before)
-    return f"你发现了一处清泉，恢复了 {healed} HP 和 {restored} MP！"
+    recipients, coop = _party_players(player, game_state)
+    parts = []
+    for recipient in recipients:
+        hp_before, mp_before = recipient.hp, recipient.mp
+        recipient.heal(int(recipient.max_hp * random.uniform(0.3, 0.5)))
+        recipient.restore_mp(int(recipient.max_mp * random.uniform(0.2, 0.4)))
+        healed = max(0, recipient.hp - hp_before)
+        restored = max(0, recipient.mp - mp_before)
+        if coop:
+            parts.append(f"{getattr(recipient, 'name', '队员')} 恢复 {healed} HP、{restored} MP")
+        else:
+            return f"你发现了一处清泉，恢复了 {healed} HP 和 {restored} MP！"
+    return f"队伍发现了一处清泉：{'；'.join(parts)}！"
 
 def _effect_trap(player, game_state):
-    dmg = max(1, int(player.max_hp * random.uniform(0.1, 0.2)))
-    player.hp = max(1, player.hp - dmg)
-    return f"你踩到了一个陷阱！受到 {dmg} 点伤害（HP不会归零）。"
+    recipients, coop = _party_players(player, game_state)
+    parts = []
+    for recipient in recipients:
+        dmg = max(1, int(recipient.max_hp * random.uniform(0.1, 0.2)))
+        recipient.hp = max(1, recipient.hp - dmg)
+        if coop:
+            parts.append(f"{getattr(recipient, 'name', '队员')} 受到 {dmg} 点伤害")
+        else:
+            return f"你踩到了一个陷阱！受到 {dmg} 点伤害（HP不会归零）。"
+    return f"队伍踩到了陷阱！{'；'.join(parts)}（HP不会归零）。"
 
 def _effect_item_find(player, game_state):
     from items import drop_random_item, item_text_label
-    item = drop_random_item(game_state.dungeon_floor, player_class=getattr(player, 'char_class', None))
-    if item:
-        player.inventory.append(item)
-        _notify_item(game_state, item)
-        return f"你在废墟中找到了 {item_text_label(item)}！"
+    recipients, coop = _party_players(player, game_state)
+    parts = []
+    for recipient in recipients:
+        item = drop_random_item(game_state.dungeon_floor,
+                                player_class=getattr(recipient, 'char_class', None))
+        if item:
+            recipient.inventory.append(item)
+            _notify_item(game_state, item)
+            if coop:
+                parts.append(f"{getattr(recipient, 'name', '队员')} 获得 {item_text_label(item)}")
+            else:
+                return f"你在废墟中找到了 {item_text_label(item)}！"
+    if coop:
+        if not parts:
+            return "队伍搜索了半天，什么也没找到..."
+        return f"队伍在废墟中找到了：{'；'.join(parts)}！"
     return "你搜索了半天，什么也没找到..."
 
 def _effect_exp(player, game_state):
-    exp = random.randint(30, 60) + game_state.dungeon_floor * 8
-    player.gain_exp(exp)
-    _notify_exp(game_state, exp)
-    return f"你阅读了一本古老的卷轴，获得 {exp} 点经验！"
+    recipients, coop = _party_players(player, game_state)
+    parts = []
+    for recipient in recipients:
+        exp = random.randint(30, 60) + game_state.dungeon_floor * 8
+        recipient.gain_exp(exp)
+        _notify_exp(game_state, exp)
+        if coop:
+            parts.append(f"{getattr(recipient, 'name', '队员')} 获得 {exp} 经验")
+        else:
+            return f"你阅读了一本古老的卷轴，获得 {exp} 点经验！"
+    return f"队伍阅读了一本古老的卷轴：{'；'.join(parts)}！"
 
 def _effect_shrine_buff(player, game_state):
-    """神龛增益：随机一个永久小幅属性提升"""
-    stat = random.choice(['attack', 'defense', 'max_hp', 'max_mp', 'speed'])
-    val = random.randint(2, 5)
-    if stat == 'max_hp':
-        player.max_hp += val * 10
-        player.hp += val * 10
-        return f"神龛之力涌入体内！最大HP +{val * 10}！"
-    elif stat == 'max_mp':
-        player.max_mp += val * 5
-        player.mp += val * 5
-        return f"神龛之力涌入体内！最大MP +{val * 5}！"
-    elif stat == 'attack':
-        player.attack += val
-        return f"神龛之力涌入体内！攻击力 +{val}！"
-    elif stat == 'defense':
-        player.defense += val
-        return f"神龛之力涌入体内！防御力 +{val}！"
-    else:
-        player.speed += val
-        return f"神龛之力涌入体内！速度 +{val}！"
+    """神龛增益：随机一个永久小幅属性提升（联机时全队各自获得）"""
+    recipients, coop = _party_players(player, game_state)
+    parts = []
+    for recipient in recipients:
+        stat = random.choice(['attack', 'defense', 'max_hp', 'max_mp', 'speed'])
+        val = random.randint(2, 5)
+        if stat == 'max_hp':
+            recipient.max_hp += val * 10
+            recipient.hp += val * 10
+            desc = f"最大HP +{val * 10}"
+        elif stat == 'max_mp':
+            recipient.max_mp += val * 5
+            recipient.mp += val * 5
+            desc = f"最大MP +{val * 5}"
+        elif stat == 'attack':
+            recipient.attack += val
+            desc = f"攻击力 +{val}"
+        elif stat == 'defense':
+            recipient.defense += val
+            desc = f"防御力 +{val}"
+        else:
+            recipient.speed += val
+            desc = f"速度 +{val}"
+        if coop:
+            parts.append(f"{getattr(recipient, 'name', '队员')} {desc}")
+        else:
+            return f"神龛之力涌入体内！{desc}！"
+    return f"神龛之力涌入队伍体内：{'；'.join(parts)}！"
 
 def _effect_shrine_ignore(player, game_state):
     return "你决定不触碰神龛，谨慎地离开了。"
@@ -125,58 +193,100 @@ def _effect_merchant_decline(player, game_state):
     return "你摇了摇头，商人消失在迷雾中。"
 
 def _effect_cursed_chest_open(player, game_state):
-    """诅咒宝箱：有概率出好东西，也有概率受伤"""
+    """诅咒宝箱：有概率出好东西，也有概率受伤（联机合作时全队共同结算）"""
+    from items import (drop_random_item, get_random_item_by_rarity, create_item_instance,
+                       item_text_label, CLASS_ELEMENT_PREFERENCE)
+    recipients, coop = _party_players(player, game_state)
     roll = random.random()
     if roll < 0.55:
-        from items import (drop_random_item, get_random_item_by_rarity, create_item_instance,
-                           item_text_label, CLASS_ELEMENT_PREFERENCE)
-        # 提升稀有度(按当前职业限制过滤不可用装备)
+        # 提升稀有度(按各自职业限制过滤不可用装备)
         rarity = random.choice(['rare', 'epic', 'legendary'])
-        player_class = getattr(player, 'char_class', None)
-        item_id = get_random_item_by_rarity(
-            rarity, player_class=player_class, class_bias=3.0)
-        if item_id:
-            item = create_item_instance(item_id, preferred_element=CLASS_ELEMENT_PREFERENCE.get(player_class))
-            if item:
-                player.inventory.append(item)
-                _notify_item(game_state, item)
-                return f"诅咒宝箱里竟是一件 {item_text_label(item)}！运气真好！"
-        item = drop_random_item(game_state.dungeon_floor, player_class=getattr(player, 'char_class', None))
-        if item:
-            player.inventory.append(item)
+        parts = []
+        for recipient in recipients:
+            player_class = getattr(recipient, 'char_class', None)
+            item = None
+            item_id = get_random_item_by_rarity(
+                rarity, player_class=player_class, class_bias=3.0)
+            if item_id:
+                item = create_item_instance(item_id,
+                                            preferred_element=CLASS_ELEMENT_PREFERENCE.get(player_class))
+            if item is None:
+                item = drop_random_item(game_state.dungeon_floor, player_class=player_class)
+            if not item:
+                continue
+            recipient.inventory.append(item)
             _notify_item(game_state, item)
-            return f"诅咒宝箱里是 {item_text_label(item)}。"
+            if coop:
+                parts.append(f"{getattr(recipient, 'name', '队员')} 获得 {item_text_label(item)}")
+            else:
+                parts.append(item_text_label(item))
+        if coop:
+            if not parts:
+                return "诅咒宝箱里空空如也，不过好在诅咒没有发作。"
+            return f"诅咒宝箱里藏着宝物！{'；'.join(parts)}。"
+        if parts:
+            return f"诅咒宝箱里竟是一件 {parts[0]}！运气真好！"
         return "诅咒宝箱里空空如也，不过好在诅咒没有发作。"
     else:
-        dmg = max(1, int(player.max_hp * random.uniform(0.15, 0.3)))
-        player.hp = max(1, player.hp - dmg)
-        return f"诅咒宝箱爆发了黑暗能量！你受到 {dmg} 点伤害！"
+        parts = []
+        for recipient in recipients:
+            dmg = max(1, int(recipient.max_hp * random.uniform(0.15, 0.3)))
+            recipient.hp = max(1, recipient.hp - dmg)
+            if coop:
+                parts.append(f"{getattr(recipient, 'name', '队员')} 受到 {dmg} 点伤害")
+            else:
+                parts.append(f"你受到 {dmg} 点伤害")
+        if coop:
+            return f"诅咒宝箱爆发了黑暗能量！{'，'.join(parts)}！"
+        return f"诅咒宝箱爆发了黑暗能量！{parts[0]}！"
 
 def _effect_cursed_chest_leave(player, game_state):
     return "你明智地离开了被诅咒的宝箱。"
 
 def _effect_wounded_traveler_help(player, game_state):
-    """受伤的旅行者：帮助他获得感谢"""
-    exp = random.randint(20, 40) + game_state.dungeon_floor * 5
-    gold = random.randint(15, 30) + game_state.dungeon_floor * 3
-    player.gain_exp(exp)
-    player.gold += gold
-    game_state.total_gold += gold
-    _notify_exp(game_state, exp)
-    _notify_gold(game_state, gold)
-    return f"旅行者感激涕零，给了你 {gold} 金币和 {exp} 经验。"
+    """受伤的旅行者：帮助他获得感谢（联机时全队获得）"""
+    recipients, coop = _party_players(player, game_state)
+    parts = []
+    for recipient in recipients:
+        exp = random.randint(20, 40) + game_state.dungeon_floor * 5
+        gold = random.randint(15, 30) + game_state.dungeon_floor * 3
+        recipient.gain_exp(exp)
+        recipient.gold += gold
+        game_state.total_gold += gold
+        _notify_exp(game_state, exp)
+        _notify_gold(game_state, gold)
+        if coop:
+            parts.append(f"{getattr(recipient, 'name', '队员')} 获得 {gold} 金币和 {exp} 经验")
+        else:
+            return f"旅行者感激涕零，给了你 {gold} 金币和 {exp} 经验。"
+    return f"旅行者感激涕零：{'；'.join(parts)}。"
 
 def _effect_wounded_traveler_rob(player, game_state):
-    gold = random.randint(40, 80) + game_state.dungeon_floor * 8
-    player.gold += gold
-    game_state.total_gold += gold
-    _notify_gold(game_state, gold)
-    # 50% 概率遭到报复
+    recipients, coop = _party_players(player, game_state)
+    parts = []
+    total = 0
+    for recipient in recipients:
+        gold = random.randint(40, 80) + game_state.dungeon_floor * 8
+        recipient.gold += gold
+        game_state.total_gold += gold
+        _notify_gold(game_state, gold)
+        total += gold
+        if coop:
+            parts.append(f"{getattr(recipient, 'name', '队员')} 抢到 {gold} 金币")
+    # 50% 概率遭到报复（全队共同承担）
     if random.random() < 0.5:
-        dmg = max(1, int(player.max_hp * 0.1))
-        player.hp = max(1, player.hp - dmg)
-        return f"你抢到了 {gold} 金币，但旅行者反击造成 {dmg} 伤害！"
-    return f"你冷酷地抢走了 {gold} 金币。没有人看到。"
+        dmg_parts = []
+        for recipient in recipients:
+            dmg = max(1, int(recipient.max_hp * 0.1))
+            recipient.hp = max(1, recipient.hp - dmg)
+            if coop:
+                dmg_parts.append(f"{getattr(recipient, 'name', '队员')} 受到 {dmg} 伤害")
+            else:
+                return f"你抢到了 {total} 金币，但旅行者反击造成 {dmg} 伤害！"
+        return f"队伍抢到金币（{'；'.join(parts)}），但旅行者反击：{'，'.join(dmg_parts)}！"
+    if coop:
+        return f"队伍冷酷地抢走了金币：{'；'.join(parts)}。没有人看到。"
+    return f"你冷酷地抢走了 {total} 金币。没有人看到。"
 
 def _effect_wounded_traveler_ignore(player, game_state):
     return "你匆匆走过，假装没有看到。"
@@ -238,12 +348,19 @@ def _effect_gamble_join(player, game_state):
     return f"× 骰子点数不利，你输掉了 {bet} 金币。"
 
 def _effect_gamble_watch(player, game_state):
-    """旁观: 零风险, 小概率从观摩中获得经验"""
+    """旁观: 零风险, 小概率从观摩中获得经验（联机时全队共享）"""
     if random.random() < 0.3:
-        exp = random.randint(10, 20) + game_state.dungeon_floor * 2
-        player.gain_exp(exp)
-        _notify_exp(game_state, exp)
-        return f"你在一旁默默观察，从赌徒们的心理博弈中悟出些心得，获得 {exp} 经验。"
+        recipients, coop = _party_players(player, game_state)
+        parts = []
+        for recipient in recipients:
+            exp = random.randint(10, 20) + game_state.dungeon_floor * 2
+            recipient.gain_exp(exp)
+            _notify_exp(game_state, exp)
+            if coop:
+                parts.append(f"{getattr(recipient, 'name', '队员')} 获得 {exp} 经验")
+            else:
+                return f"你在一旁默默观察，从赌徒们的心理博弈中悟出些心得，获得 {exp} 经验。"
+        return f"队伍在一旁默默观察，悟出些心得：{'；'.join(parts)}。"
     return "你在旁观战了一会儿，见好就收，平静地离开了。"
 
 def _effect_training_pay(player, game_state):
@@ -258,11 +375,18 @@ def _effect_training_pay(player, game_state):
     return f"你花费 {cost} 金币进行训练，获得 {exp} 经验！"
 
 def _effect_training_free(player, game_state):
-    """免费训练"""
-    exp = random.randint(15, 30) + game_state.dungeon_floor * 3
-    player.gain_exp(exp)
-    _notify_exp(game_state, exp)
-    return f"你在一旁观摩学习，获得 {exp} 经验。"
+    """免费训练（联机时全队共享）"""
+    recipients, coop = _party_players(player, game_state)
+    parts = []
+    for recipient in recipients:
+        exp = random.randint(15, 30) + game_state.dungeon_floor * 3
+        recipient.gain_exp(exp)
+        _notify_exp(game_state, exp)
+        if coop:
+            parts.append(f"{getattr(recipient, 'name', '队员')} 获得 {exp} 经验")
+        else:
+            return f"你在一旁观摩学习，获得 {exp} 经验。"
+    return f"队伍在一旁观摩学习：{'；'.join(parts)}。"
 
 def _effect_hp_trade(player, game_state):
     """用HP换金币"""
@@ -280,15 +404,27 @@ def _effect_refuse_trade(player, game_state):
     return "你拒绝了这个危险的交易。"
 
 def _effect_sharpen_weapon(player, game_state):
-    """磨刀石：短暂提升攻击力"""
-    player.add_status('atk_up', 30, 5, '锋利')
+    """磨刀石：短暂提升攻击力（联机时全队共享）"""
+    recipients, coop = _party_players(player, game_state)
+    for recipient in recipients:
+        recipient.add_status('atk_up', 30, 5, '锋利')
+    if coop:
+        return "队伍找到了一块磨刀石！全体攻击力提升 30%，持续 5 回合。"
     return "你找到了一块磨刀石！攻击力提升 30%，持续 5 回合。"
 
 def _effect_old_man_talk(player, game_state):
-    """神秘老人 - 搭话有风险: 65% 祝福, 35% 诅咒"""
-    if random.random() < 0.65:
-        return _effect_old_mand_buff(player, game_state)
-    return _effect_old_mand_curse(player, game_state)
+    """神秘老人 - 搭话有风险: 65% 祝福, 35% 诅咒（联机时全队共同承担）"""
+    recipients, coop = _party_players(player, game_state)
+    is_bless = random.random() < 0.65
+    parts = []
+    for recipient in recipients:
+        fn = _effect_old_mand_buff if is_bless else _effect_old_mand_curse
+        text = fn(recipient, game_state)
+        if coop:
+            parts.append(f"{getattr(recipient, 'name', '队员')}：{text}")
+        else:
+            return text
+    return '；'.join(parts)
 
 def _effect_old_mand_buff(player, game_state):
     """神秘老人 - 祝福"""
@@ -316,49 +452,88 @@ def _effect_old_mand_curse(player, game_state):
         return f"老人诅咒了你！你受到 {dmg} 伤害。"
 
 def _effect_treasure_map_search(player, game_state):
-    """藏宝图 - 按图索骥: 70% 找到宝物, 30% 遭遇假图陷阱"""
+    """藏宝图 - 按图索骥: 70% 找到宝物, 30% 遭遇假图陷阱（联机合作时全队共同结算）"""
     from items import (get_random_item_by_rarity, create_item_instance, item_text_label,
                        CLASS_ELEMENT_PREFERENCE)
+    recipients, coop = _party_players(player, game_state)
     if random.random() < 0.7:
         rarity = random.choice(['rare', 'epic'])
-        player_class = getattr(player, 'char_class', None)
-        item_id = get_random_item_by_rarity(
-            rarity, player_class=player_class, class_bias=3.0)
-        if item_id:
-            item = create_item_instance(item_id, preferred_element=CLASS_ELEMENT_PREFERENCE.get(player_class))
+        parts = []
+        for recipient in recipients:
+            player_class = getattr(recipient, 'char_class', None)
+            item = None
+            item_id = get_random_item_by_rarity(
+                rarity, player_class=player_class, class_bias=3.0)
+            if item_id:
+                item = create_item_instance(item_id,
+                                            preferred_element=CLASS_ELEMENT_PREFERENCE.get(player_class))
             if item:
-                player.inventory.append(item)
+                recipient.inventory.append(item)
                 _notify_item(game_state, item)
-                return f"藏宝图指引你找到了 {item_text_label(item)}！"
-        gold = random.randint(80, 150) + game_state.dungeon_floor * 15
-        player.gold += gold
-        game_state.total_gold += gold
-        _notify_gold(game_state, gold)
-        return f"藏宝图指引你找到了 {gold} 金币！"
-    dmg = max(1, int(player.max_hp * 0.1))
-    player.hp = max(1, player.hp - dmg)
-    return f"藏宝图是假的！你落入陷阱，受到 {dmg} 伤害。"
+                if coop:
+                    parts.append(f"{getattr(recipient, 'name', '队员')} 获得 {item_text_label(item)}")
+                else:
+                    parts.append(f"藏宝图指引你找到了 {item_text_label(item)}！")
+            else:
+                gold = random.randint(80, 150) + game_state.dungeon_floor * 15
+                recipient.gold += gold
+                game_state.total_gold += gold
+                _notify_gold(game_state, gold)
+                if coop:
+                    parts.append(f"{getattr(recipient, 'name', '队员')} 获得 {gold} 金币")
+                else:
+                    parts.append(f"藏宝图指引你找到了 {gold} 金币！")
+        if coop:
+            if not parts:
+                return "藏宝图指引的方向什么也没有……"
+            return f"藏宝图指引队伍找到了宝藏：{'；'.join(parts)}！"
+        return parts[0] if parts else "藏宝图指引的方向什么也没有……"
+    parts = []
+    for recipient in recipients:
+        dmg = max(1, int(recipient.max_hp * 0.1))
+        recipient.hp = max(1, recipient.hp - dmg)
+        if coop:
+            parts.append(f"{getattr(recipient, 'name', '队员')} 受到 {dmg} 点伤害")
+        else:
+            parts.append(f"你落入陷阱，受到 {dmg} 点伤害")
+    if coop:
+        return f"藏宝图是假的！队伍落入陷阱：{'，'.join(parts)}！"
+    return f"藏宝图是假的！{parts[0]}。"
 
 def _effect_treasure_map_discard(player, game_state):
     """藏宝图 - 丢弃(安全)"""
     return "你觉得这张地图来路不明，把它丢在一旁继续前进。"
 
 def _effect_fountain_blessing(player, game_state):
-    """祝福之泉"""
-    hp_before, mp_before = player.hp, player.mp
-    player.heal(int(player.max_hp * 0.4))
-    player.restore_mp(int(player.max_mp * 0.4))
-    healed = max(0, player.hp - hp_before)
-    restored = max(0, player.mp - mp_before)
-    player.add_status('def_up', 20, 3, '泉水祝福')
-    return f"祝福之泉涌出！恢复 {healed} HP、{restored} MP，并提升防御！"
+    """祝福之泉（联机时全队共享）"""
+    recipients, coop = _party_players(player, game_state)
+    parts = []
+    for recipient in recipients:
+        hp_before, mp_before = recipient.hp, recipient.mp
+        recipient.heal(int(recipient.max_hp * 0.4))
+        recipient.restore_mp(int(recipient.max_mp * 0.4))
+        healed = max(0, recipient.hp - hp_before)
+        restored = max(0, recipient.mp - mp_before)
+        recipient.add_status('def_up', 20, 3, '泉水祝福')
+        if coop:
+            parts.append(f"{getattr(recipient, 'name', '队员')} 恢复 {healed} HP、{restored} MP 并提升防御")
+        else:
+            return f"祝福之泉涌出！恢复 {healed} HP、{restored} MP，并提升防御！"
+    return f"祝福之泉涌出：{'；'.join(parts)}！"
 
 def _effect_fountain_curse(player, game_state):
-    """诅咒之泉"""
-    dmg = max(1, int(player.max_hp * 0.2))
-    player.hp = max(1, player.hp - dmg)
-    player.add_status('atk_down', 15, 2, '诅咒')
-    return f"泉水被污染了！受到 {dmg} 伤害，攻击力下降！"
+    """诅咒之泉（联机时全队共同承担）"""
+    recipients, coop = _party_players(player, game_state)
+    parts = []
+    for recipient in recipients:
+        dmg = max(1, int(recipient.max_hp * 0.2))
+        recipient.hp = max(1, recipient.hp - dmg)
+        recipient.add_status('atk_down', 15, 2, '诅咒')
+        if coop:
+            parts.append(f"{getattr(recipient, 'name', '队员')} 受到 {dmg} 伤害且攻击力下降")
+        else:
+            return f"泉水被污染了！受到 {dmg} 伤害，攻击力下降！"
+    return f"泉水被污染了：{'；'.join(parts)}！"
 
 def _effect_merchant_sell(player, game_state):
     """商人收购物品: 随机挑选一件, 以不低于其卖价的价格收购(小幅溢价)"""

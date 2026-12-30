@@ -2,6 +2,7 @@
 import random
 import sounds
 from game_state import GameState
+from data.classes import ALLY_TARGET_SKILL_TYPES
 
 # 连击终结技阈值与倍率(唯一事实源,降序)
 COMBO_THRESHOLDS = [(15, 2.0), (10, 1.7), (5, 1.4), (3, 1.2)]
@@ -99,7 +100,14 @@ class CombatSystem:
         """执行完整普攻: 连击增伤、暴击、斩杀、元素、连击几率、生命汲取"""
         combo_count = game_state.current_combo
         combo_mult = CombatSystem._get_combo_multiplier(combo_count)
-        total_dmg, elem_dmg, is_crit, is_double = player.calculate_attack(enemy, combo_mult=combo_mult)
+        try:
+            total_dmg, elem_dmg, is_crit, is_double = player.calculate_attack(
+                enemy, combo_mult=combo_mult, game_state=game_state)
+        except TypeError as exc:
+            if 'game_state' not in str(exc):
+                raise
+            total_dmg, elem_dmg, is_crit, is_double = player.calculate_attack(
+                enemy, combo_mult=combo_mult)
 
         if total_dmg > 0:
             game_state.current_combo += 1
@@ -130,7 +138,7 @@ class CombatSystem:
         return {'damage': total_dmg, 'crit': is_crit, 'double': is_double, 'combo': game_state.current_combo}
 
     @staticmethod
-    def process_player_action(game_state, action_type, skill_index=0):
+    def process_player_action(game_state, action_type, skill_index=0, target_actor_id=None):
         """处理玩家行动"""
         if not game_state.battle_active:
             return
@@ -140,6 +148,19 @@ class CombatSystem:
         
         if enemy is None or not enemy.is_alive:
             return
+        
+        # 治疗/护盾/增益类技能在多人联机下可指定友方目标(默认自身)
+        ally_target = None
+        if action_type == 'skill' and target_actor_id:
+            try:
+                skill_type = player.skills[skill_index].get('type', '')
+            except (AttributeError, IndexError, TypeError):
+                skill_type = ''
+            if skill_type in ALLY_TARGET_SKILL_TYPES:
+                candidate = game_state.get_player(target_actor_id) if hasattr(game_state, 'get_player') else None
+                if candidate is not None and candidate is not player and \
+                        not candidate.is_dead() and getattr(candidate, 'hp', 1) > 0:
+                    ally_target = candidate
         
         result = None
 
@@ -162,9 +183,17 @@ class CombatSystem:
             if player.is_dead():
                 game_state.add_log(f"{player.name} 被击败了...", (255, 50, 50))
                 game_state.current_combo = 0
+                if hasattr(game_state, 'is_coop_battle') and game_state.is_coop_battle() and not game_state.all_players_dead():
+                    if game_state.advance_coop_turn() and game_state.battle_active and enemy.is_alive:
+                        return CombatSystem.process_enemy_turn(game_state)
+                    return result
                 game_state.end_battle(victory=False)
                 return 'defeat'
             if game_state.battle_active and enemy.is_alive:
+                if hasattr(game_state, 'is_coop_battle') and game_state.is_coop_battle():
+                    if game_state.advance_coop_turn():
+                        return CombatSystem.process_enemy_turn(game_state)
+                    return result
                 return CombatSystem.process_enemy_turn(game_state)
             return result
 
@@ -194,7 +223,8 @@ class CombatSystem:
             
         elif action_type == 'skill':
             # 使用技能
-            skill_result, message = player.use_skill(skill_index, enemy)
+            skill_result, message = player.use_skill(
+                skill_index, enemy, ally_target=ally_target, game_state=game_state)
             if skill_result is not None and hasattr(player, 'start_skill_cooldown'):
                 player.start_skill_cooldown(skill_index)
                 cd = player.get_skill_cooldown_remaining(skill_index)
@@ -221,7 +251,12 @@ class CombatSystem:
                     if healed > 0:
                         game_state.add_log(f"{player.name} 生命汲取回复 {healed} HP", (120, 255, 120))
             if skill_result and skill_result.get('heal', 0) > 0:
-                game_state.add_floating_text(f"+{skill_result['heal']}", _PLAYER_FX_X, _FX_Y, (120, 255, 120), effect='heal')
+                heal_text = f"+{skill_result['heal']}"
+                target_actor = skill_result.get('target_actor_id')
+                if target_actor and target_actor != getattr(player, 'actor_id', 'player') \
+                        and skill_result.get('target_name'):
+                    heal_text = f"{skill_result['target_name']} +{skill_result['heal']}"
+                game_state.add_floating_text(heal_text, _PLAYER_FX_X, _FX_Y, (120, 255, 120), effect='heal')
                 fx_spawned = True
             elif skill_result and skill_result.get('drain', 0) > 0:
                 game_state.add_floating_text(f"+{skill_result['drain']}", _PLAYER_FX_X, _FX_Y, (120, 255, 120), effect='heal')
@@ -281,6 +316,10 @@ class CombatSystem:
         if player.is_dead():
             game_state.add_log(f"{player.name} 被击败了...", (255, 50, 50))
             game_state.current_combo = 0
+            if hasattr(game_state, 'is_coop_battle') and game_state.is_coop_battle() and not game_state.all_players_dead():
+                if game_state.advance_coop_turn() and game_state.battle_active and enemy.is_alive:
+                    return CombatSystem.process_enemy_turn(game_state)
+                return result
             game_state.end_battle(victory=False)
             return 'defeat'
 
@@ -299,6 +338,11 @@ class CombatSystem:
         
         # 敌人回合（如果战斗仍在进行且未逃跑）
         if game_state.battle_active and enemy.is_alive:
+            if hasattr(game_state, 'is_coop_battle') and game_state.is_coop_battle():
+                # 多人合作：所有存活玩家行动完毕后敌人才行动
+                if game_state.advance_coop_turn():
+                    return CombatSystem.process_enemy_turn(game_state)
+                return result
             return CombatSystem.process_enemy_turn(game_state)
         
         return result
@@ -307,7 +351,7 @@ class CombatSystem:
     def process_enemy_turn(game_state):
         """处理敌人回合"""
         enemy = game_state.current_enemy
-        player = game_state.player
+        player = game_state.get_enemy_target() if hasattr(game_state, 'get_enemy_target') else game_state.player
         
         if enemy is None or not enemy.is_alive:
             return
@@ -337,6 +381,9 @@ class CombatSystem:
                 return 'victory'
             if hasattr(enemy, 'choose_intent'):
                 enemy.choose_intent()
+            # 敌人回合结束后若当前行动者已倒下，把回合交给存活玩家，避免整队卡死
+            if hasattr(game_state, 'ensure_alive_current_actor'):
+                game_state.ensure_alive_current_actor()
             return {'enemy_action': 'stunned'}
         
         # 敌人AI
@@ -378,11 +425,14 @@ class CombatSystem:
             game_state.current_combo = 0
             game_state._player_hit_this_battle = True
         
-        # 玩家若已被敌人行动击败，立即判负；避免双方同亡时后续毒伤把结果改成胜利
+        # 玩家若已被敌人行动击败：多人时队友仍存活则继续战斗，否则判负
         if player.is_dead():
             game_state.add_log(f"{player.name} 被击败了...", (255, 50, 50))
-            game_state.end_battle(victory=False)
-            return 'defeat'
+            if hasattr(game_state, 'is_coop_battle') and game_state.is_coop_battle() and not game_state.all_players_dead():
+                game_state.current_combo = 0
+            else:
+                game_state.end_battle(victory=False)
+                return 'defeat'
 
         # 敌人回合结束：结算敌人状态效果(毒伤已在回合开始前结算)
         enemy.tick_statuses(log=lambda msg: game_state.add_log(msg, (180, 180, 220)), skip_poison=True)
@@ -396,7 +446,11 @@ class CombatSystem:
         # 为下一回合生成敌方意图预告
         if enemy.is_alive and hasattr(enemy, 'choose_intent'):
             enemy.choose_intent()
-        
+
+        # 敌人回合可能击杀下一回合的行动者：若当前行动者已倒下，立即把回合交给存活玩家
+        if hasattr(game_state, 'ensure_alive_current_actor'):
+            game_state.ensure_alive_current_actor()
+
         return {'enemy_action': action_type, 'data': data}
     
     @staticmethod
@@ -424,21 +478,30 @@ class CombatSystem:
         if player.is_dead():
             game_state.add_log(f"{player.name} 被击败了...", (255, 50, 50))
             game_state.current_combo = 0
+            if hasattr(game_state, 'is_coop_battle') and game_state.is_coop_battle() and not game_state.all_players_dead():
+                if game_state.advance_coop_turn() and game_state.battle_active and enemy.is_alive:
+                    return CombatSystem.process_enemy_turn(game_state)
+                return {'item_action': True}
             game_state.end_battle(victory=False)
             return 'defeat'
 
         if game_state.battle_active and enemy.is_alive:
+            if hasattr(game_state, 'is_coop_battle') and game_state.is_coop_battle():
+                if game_state.advance_coop_turn():
+                    return CombatSystem.process_enemy_turn(game_state)
+                return {'item_action': True}
             return CombatSystem.process_enemy_turn(game_state)
         return {'item_action': True}
 
     @staticmethod
-    def perform_turn(game_state, action_type, skill_index=0):
+    def perform_turn(game_state, action_type, skill_index=0, target_actor_id=None):
         """执行完整回合"""
         if not game_state.battle_active:
             return
         
         # 玩家行动
-        result = CombatSystem.process_player_action(game_state, action_type, skill_index)
+        result = CombatSystem.process_player_action(game_state, action_type, skill_index,
+                                                    target_actor_id=target_actor_id)
         
         # 如果战斗结束或玩家死亡，返回
         if result == 'victory' or result == 'defeat' or result == 'escaped':

@@ -2,6 +2,7 @@
 import random
 from utils import random_range, clamp
 from data import CLASSES, ENEMY_NAME_MAP, get_advanced_class_info
+from data.classes import ALLY_TARGET_SKILL_TYPES
 from data.enemies import TYPE_KEYWORDS, PREFIX_MAP
 
 class Character:
@@ -351,8 +352,8 @@ class Character:
             pass
         # 发送升级事件（成就系统）
         try:
-            from events import EventType, EventSystem
-            EventSystem.get().trigger_event(EventType.LEVEL_UP, {
+            from events import EventType
+            self._get_event_bus().trigger_event(EventType.LEVEL_UP, {
                 'new_level': self.level,
             }, self)
         except Exception:
@@ -415,6 +416,9 @@ class Player(Character):
         self.class_advanced = False
         # NPC 星轨占卜祝福: {'id','name','desc','battles_left','bonuses'}
         self.npc_blessing = None
+        # 所属对局与事件总线（由 GameState._bind_player 注入，解除全局单例依赖）
+        self.game_state = None
+        self.event_bus = None
         # 职业被动(如刺客的高暴击/高闪避), 走 _class_ 修饰符由 get_talent_stat 汇总
         for stat_name, value in class_data.get('passive', {}).items():
             setattr(self, f'_class_{stat_name}', value)
@@ -440,6 +444,22 @@ class Player(Character):
         self.element_dmg = {'fire': 0, 'ice': 0, 'lightning': 0, 'poison': 0, 'shadow': 0}
         # 元素抗性
         self.element_resist = {'fire': 0, 'ice': 0, 'lightning': 0, 'poison': 0, 'shadow': 0}
+
+    # ===== 上下文访问（多实例/服务端兼容） =====
+
+    def _get_event_bus(self):
+        bus = getattr(self, 'event_bus', None)
+        if bus is not None:
+            return bus
+        from events import EventSystem
+        return EventSystem.get()
+
+    def _get_game_state(self):
+        gs = getattr(self, 'game_state', None)
+        if gs is not None:
+            return gs
+        from game_state import GameState
+        return GameState.get_instance()
 
     # ===== NPC 星辉祝福 =====
 
@@ -579,8 +599,8 @@ class Player(Character):
         if tp > 0:
             self.talent_points = int(getattr(self, 'talent_points', 0) or 0) + tp
         try:
-            from events import EventType, EventSystem
-            EventSystem.get().trigger_event(EventType.CLASS_ADVANCED, {
+            from events import EventType
+            self._get_event_bus().trigger_event(EventType.CLASS_ADVANCED, {
                 'base_class': self.char_class,
                 'base_name': status['base_name'],
                 'advanced_name': status['advanced_name'],
@@ -665,9 +685,9 @@ class Player(Character):
         self.skill_points -= 1
         # 发送技能升级事件
         try:
-            from events import EventType, EventSystem
+            from events import EventType
             skill = self.skills[skill_index]
-            EventSystem.get().trigger_event(EventType.SKILL_UPGRADED, {
+            self._get_event_bus().trigger_event(EventType.SKILL_UPGRADED, {
                 'skill_index': skill_index,
                 'skill_name': skill.get('name'),
                 'new_level': self.skill_levels[skill_index],
@@ -856,8 +876,8 @@ class Player(Character):
         self._apply_talent_stat(talent, new_lvl, current_lvl)
         # 发送天赋学习事件
         try:
-            from events import EventType, EventSystem
-            EventSystem.get().trigger_event(EventType.TALENT_LEARNED, {
+            from events import EventType
+            self._get_event_bus().trigger_event(EventType.TALENT_LEARNED, {
                 'talent_id': talent_id,
                 'talent_name': talent.get('name'),
                 'new_level': new_lvl,
@@ -976,8 +996,7 @@ class Player(Character):
         self.hp = max(1, int(self.max_hp * pct / 100.0))
         self.is_alive = True
         try:
-            from game_state import GameState
-            gs = GameState.get_instance()
+            gs = self._get_game_state()
             if gs:
                 gs.add_log(f"✦ 神品护腿【不朽意志】触发！{self.name} 免于死亡并恢复 {self.hp} HP",
                            (255, 120, 120))
@@ -996,8 +1015,7 @@ class Player(Character):
         if mp_gain > 0:
             self.restore_mp(mp_gain)
         try:
-            from game_state import GameState
-            gs = GameState.get_instance()
+            gs = self._get_game_state()
             if gs:
                 gs.add_log(f"✦ 神品靴子【神行】触发！{self.name} 闪避后恢复 {healed} HP、{mp_gain} MP",
                            (150, 255, 255))
@@ -1104,6 +1122,7 @@ class Player(Character):
 
         basic = [
             ('等级', str(self.level)),
+            ('战力评估', str(calculate_player_combat_power(self))),
             ('生命', f"{self.hp}/{self.max_hp}"),
             ('魔力', f"{self.mp}/{self.max_mp}"),
             ('护盾', flat(getattr(self, 'shield', 0))),
@@ -1211,18 +1230,25 @@ class Player(Character):
                 notes.append((react_name, actual))
                 if game_state is None:
                     try:
-                        from game_state import GameState
-                        game_state = GameState.get_instance()
+                        game_state = self._get_game_state()
                     except Exception:
                         game_state = None
                 if game_state:
+                    reaction_details = {
+                        '爆燃': '火 + 中毒：消耗中毒并引爆毒伤',
+                        '融化': '火 + 冰冻/降攻：消耗降攻',
+                        '超导': '雷 + 冰冻/降攻：消耗降攻并附加降防',
+                        '暗蚀': '暗影 + 负面状态',
+                    }
+                    detail = reaction_details.get(react_name, '')
+                    detail_str = f"{detail}，" if detail else ''
                     game_state.add_log(
-                        f"元素反应【{react_name}】！对 {target.name} 造成额外 {actual} 点伤害",
+                        f"元素反应【{react_name}】！{detail_str}对 {target.name} 造成额外 {actual} 点伤害",
                         (255, 180, 80))
                     game_state.add_floating_text(f"{react_name} -{actual}", 0.85, 0.30, (255, 180, 80))
         return extra_total, notes
 
-    def _skill_reaction_bonus(self, target, skill_type, skill, base_damage):
+    def _skill_reaction_bonus(self, target, skill_type, skill, base_damage, game_state=None):
         """技能命中后的元素反应额外伤害(支持技能主元素与附加 element 字段)。"""
         hits = {}
         if skill_type in ('fire', 'ice', 'lightning', 'shadow'):
@@ -1232,10 +1258,10 @@ class Player(Character):
             hits[extra_elem] = max(0, int(base_damage))
         if not hits:
             return 0
-        bonus, _ = self._apply_elemental_reactions(target, hits)
+        bonus, _ = self._apply_elemental_reactions(target, hits, game_state=game_state)
         return bonus
 
-    def calculate_attack(self, target, combo_mult=1.0):
+    def calculate_attack(self, target, combo_mult=1.0, game_state=None):
         """计算攻击伤害（含连击增伤、暴击、元素、斩杀、连击几率、生命汲取）
 
         combo_mult: 当前连击增伤倍率(由战斗系统传入), 在防御/护盾结算前乘入基础攻击
@@ -1279,7 +1305,7 @@ class Player(Character):
                 total_elem += actual_elem
                 elem_hits[elem] = elem_hits.get(elem, 0) + actual_elem
         if elem_hits and target.is_alive:
-            reaction_bonus, _ = self._apply_elemental_reactions(target, elem_hits)
+            reaction_bonus, _ = self._apply_elemental_reactions(target, elem_hits, game_state=game_state)
             total_elem += reaction_bonus
         total = actual_damage + total_elem
         
@@ -1329,8 +1355,8 @@ class Player(Character):
         damage = self._apply_divine_crit_effects(damage, is_crit)
         return damage, is_crit
 
-    def use_skill(self, skill_index, target):
-        """使用技能"""
+    def use_skill(self, skill_index, target, ally_target=None, game_state=None):
+        """使用技能；治疗类技能可通过 ally_target 指定友方生效目标（默认自身）。"""
         if skill_index >= len(self.skills):
             return None, "技能不存在"
         if not self.is_skill_unlocked(skill_index):
@@ -1351,53 +1377,74 @@ class Player(Character):
 
         # 连击终结技检查
         is_finisher = skill.get('combo_finisher', False)
-        
+
+        # 友方辅助技能生效目标: 多人联机可选择存活队友(含自身), 未指定或目标无效时默认自身
+        support_target = self
+        if ally_target is not None and ally_target is not self and hasattr(ally_target, 'heal'):
+            if not ally_target.is_dead() and getattr(ally_target, 'hp', 1) > 0:
+                support_target = ally_target
+        support_target_name = getattr(support_target, 'name', '')
+        support_target_id = getattr(support_target, 'actor_id', None)
+        ally_prefix = f"为 {support_target_name} " if support_target is not self else ""
+
         # 治疗(固定值 + 最大生命比例成长)
         if skill_type == 'heal':
             heal_amount = int(skill.get('heal_amount', 20) * skill_mult) + int(self.max_hp * HEAL_MAX_HP_PCT)
-            actual = self.heal(heal_amount)
-            return {'type': 'heal', 'amount': actual, 'heal': actual}, f"{self.name} 使用了 {name}，恢复了 {actual} HP"
+            actual = support_target.heal(heal_amount)
+            return {'type': 'heal', 'amount': actual, 'heal': actual,
+                    'target_actor_id': support_target_id, 'target_name': support_target_name}, \
+                   f"{self.name} 使用了 {name}，{ally_prefix}恢复了 {actual} HP"
 
         # 护盾+治疗
         if skill_type == 'shield_heal':
             shield_amount = int(skill.get('shield', 20) * skill_mult) + int(self.max_hp * SHIELD_MAX_HP_PCT)
             heal_amount = int(skill.get('heal_amount', 20) * skill_mult) + int(self.max_hp * HEAL_MAX_HP_PCT)
-            shield_amount = self.gain_shield(shield_amount)
-            actual_heal = self.heal(heal_amount)
-            return {'type': 'shield_heal', 'shield': shield_amount, 'heal': actual_heal}, \
-                   f"{self.name} 使用了 {name}，恢复 {actual_heal} HP 并获得 {shield_amount} 护盾"
+            shield_amount = support_target.gain_shield(shield_amount)
+            actual_heal = support_target.heal(heal_amount)
+            return {'type': 'shield_heal', 'shield': shield_amount, 'heal': actual_heal,
+                    'target_actor_id': support_target_id, 'target_name': support_target_name}, \
+                   f"{self.name} 使用了 {name}，{ally_prefix}恢复 {actual_heal} HP 并获得 {shield_amount} 护盾"
 
         # 净化（治疗+清除负面状态）
         if skill_type == 'cleanse':
             heal_amount = int(skill.get('heal_amount', 20) * skill_mult) + int(self.max_hp * HEAL_MAX_HP_PCT)
-            actual = self.heal(heal_amount)
+            actual = support_target.heal(heal_amount)
             removed = 0
-            for b in list(self.buffs):
+            for b in list(support_target.buffs):
                 if b['type'] in ['poison', 'atk_down', 'def_down', 'stun']:
-                    self.buffs.remove(b)
+                    support_target.buffs.remove(b)
                     removed += 1
-            self.stunned = self.has_status('stun')
-            return {'type': 'heal', 'amount': actual, 'heal': actual, 'cleanse': removed}, \
-                   f"{self.name} 使用了 {name}，恢复 {actual} HP，清除 {removed} 个负面状态"
+            support_target.stunned = support_target.has_status('stun')
+            return {'type': 'heal', 'amount': actual, 'heal': actual, 'cleanse': removed,
+                    'target_actor_id': support_target_id, 'target_name': support_target_name}, \
+                   f"{self.name} 使用了 {name}，{ally_prefix}恢复 {actual} HP，清除 {removed} 个负面状态"
 
         # 护盾(固定值 + 最大生命比例成长)
         if skill_type == 'shield':
             shield_amount = int(skill.get('shield', 20) * skill_mult) + int(self.max_hp * SHIELD_MAX_HP_PCT)
-            gained = self.gain_shield(shield_amount)
+            gained = support_target.gain_shield(shield_amount)
             def_up_val = int(20 * skill_mult)
             # 自施加减益在回合末会先扣1回合, +1 保证描述中的持续回合数完整生效
-            self.add_status('def_up', def_up_val, skill.get('duration', 3) + 1, name)
-            return {'type': 'shield', 'amount': gained}, \
-                   f"{self.name} 使用了 {name}，获得 {gained} 点护盾"
+            support_target.add_status('def_up', def_up_val, skill.get('duration', 3) + 1, name)
+            if support_target is not self:
+                msg = f"{self.name} 使用了 {name}，为 {support_target_name} 提供 {gained} 点护盾"
+            else:
+                msg = f"{self.name} 使用了 {name}，获得 {gained} 点护盾"
+            return {'type': 'shield', 'amount': gained,
+                    'target_actor_id': support_target_id, 'target_name': support_target_name}, msg
 
         # 纯增益buff
         if skill_type == 'buff':
             buff_type = skill.get('buff', 'atk_up')
             value = int(skill.get('value', 30) * skill_mult)
-            self.add_status(buff_type, value, skill.get('duration', 3) + 1, name)
+            support_target.add_status(buff_type, value, skill.get('duration', 3) + 1, name)
             buff_name = '攻击力' if buff_type == 'atk_up' else '防御力'
-            return {'type': 'buff', 'buff': buff_type, 'value': value}, \
-                   f"{self.name} 使用了 {name}，{buff_name}提升 {value}%"
+            if support_target is not self:
+                msg = f"{self.name} 使用了 {name}，为 {support_target_name} 提升{buff_name} {value}%"
+            else:
+                msg = f"{self.name} 使用了 {name}，{buff_name}提升 {value}%"
+            return {'type': 'buff', 'buff': buff_type, 'value': value,
+                    'target_actor_id': support_target_id, 'target_name': support_target_name}, msg
 
         # 纯中毒（无伤害）
         if skill_type == 'poison':
@@ -1417,7 +1464,7 @@ class Player(Character):
             actual_damage = target.take_damage(damage, attacker=self)
             # 装备/天赋元素附加(固定值,不吃倍率; 死灵法师复合技能通过 element 字段附加暗影伤害)
             elem_bonus = self._skill_element_bonus(target, skill_type, skill.get('element'))
-            react_bonus = self._skill_reaction_bonus(target, skill_type, skill, actual_damage + elem_bonus)
+            react_bonus = self._skill_reaction_bonus(target, skill_type, skill, actual_damage + elem_bonus, game_state=game_state)
             total_damage = actual_damage + elem_bonus + react_bonus
             poison_dmg = self._calc_poison_damage(skill, skill_mult)
             target.add_status('poison', poison_dmg, skill.get('duration', 3), name)
@@ -1436,7 +1483,7 @@ class Player(Character):
             actual_damage = target.take_damage(damage, attacker=self)
             # 装备/天赋元素附加(固定值,不吃倍率; 死灵法师复合技能通过 element 字段附加暗影伤害)
             elem_bonus = self._skill_element_bonus(target, skill_type, skill.get('element'))
-            react_bonus = self._skill_reaction_bonus(target, skill_type, skill, actual_damage + elem_bonus)
+            react_bonus = self._skill_reaction_bonus(target, skill_type, skill, actual_damage + elem_bonus, game_state=game_state)
             total_damage = actual_damage + elem_bonus + react_bonus
             debuff_type = skill.get('debuff', 'def_down')
             value = int(skill.get('value', 30) * skill_mult)
@@ -1477,7 +1524,7 @@ class Player(Character):
             actual_damage = target.take_damage(damage, attacker=self)
             # 装备/天赋元素附加(固定值,不吃倍率; 死灵法师吸血虹吸附带暗影伤害)
             elem_bonus = self._skill_element_bonus(target, skill_type, skill.get('element'))
-            react_bonus = self._skill_reaction_bonus(target, skill_type, skill, actual_damage + elem_bonus)
+            react_bonus = self._skill_reaction_bonus(target, skill_type, skill, actual_damage + elem_bonus, game_state=game_state)
             total_damage = actual_damage + elem_bonus + react_bonus
             drain_ratio = skill.get('drain', 0.5)
             healed = self.heal(int(actual_damage * drain_ratio))
@@ -1501,7 +1548,7 @@ class Player(Character):
             # 装备/天赋元素附加(固定值,不吃倍率; 死灵法师普攻通过 element 字段附带暗影伤害)
             elem_bonus = self._skill_element_bonus(target, skill_type, skill.get('element'))
             # 元素反应在本次技能附加新状态之前结算, 避免同一次技能自触发
-            react_bonus = self._skill_reaction_bonus(target, skill_type, skill, actual_damage + elem_bonus)
+            react_bonus = self._skill_reaction_bonus(target, skill_type, skill, actual_damage + elem_bonus, game_state=game_state)
             total_damage = actual_damage + elem_bonus + react_bonus
             proc = elem_cfg.get('proc')
             if proc and random.random() < proc['chance']:
@@ -1552,6 +1599,8 @@ class Player(Character):
         elif skill_type == 'cleanse':
             heal_val = int(skill.get('heal_amount', 20) * mult) + int(self.max_hp * HEAL_MAX_HP_PCT)
             lines.append(f"恢复 {heal_val} HP，清除负面状态")
+        if skill_type in ALLY_TARGET_SKILL_TYPES:
+            lines.append("多人联机时可选择生效目标（默认自身）")
         elif skill_type == 'buff':
             buff_name = '攻击力' if skill.get('buff') == 'atk_up' else '防御力'
             lines.append(f"{buff_name}提升 {int(skill.get('value', 30) * mult)}%，持续{skill.get('duration', 3)}回合")
@@ -1632,8 +1681,7 @@ class Player(Character):
     def _apply_combo_finisher(self, base_multiplier):
         """连击终结技增伤并消耗当前连击(阈值/倍率引用 combat.COMBO_THRESHOLDS 唯一事实源)"""
         from combat import COMBO_THRESHOLDS
-        from game_state import GameState
-        gs = GameState.get_instance()
+        gs = self._get_game_state()
         combo = getattr(gs, 'current_combo', 0) if gs else 0
         for threshold, mult in COMBO_THRESHOLDS:
             if combo >= threshold:
@@ -1713,6 +1761,15 @@ class Enemy(Character):
         self.boss_phase = 1
         self._intent_action = None
         self._intent_label = ''
+        # 所属对局上下文（由 GameState 注入）
+        self.game_state = None
+
+    def _get_game_state(self):
+        gs = getattr(self, 'game_state', None)
+        if gs is not None:
+            return gs
+        from game_state import GameState
+        return GameState.get_instance()
 
     # ===== 敌方意图预告 =====
 
@@ -1789,8 +1846,7 @@ class Enemy(Character):
             return phase
         self.boss_phase = new_phase
         try:
-            from game_state import GameState
-            gs = GameState.get_instance()
+            gs = self._get_game_state()
         except Exception:
             gs = None
         if new_phase == 2:
@@ -2451,8 +2507,125 @@ def get_difficulty_description(floor, player=None):
         return ("困难", "高级冒险者的挑战", (200, 100, 255))
 
 
-def create_enemy_by_config(image_name, floor=1, difficulty='normal', player=None, consecutive_defeats=0):
-    """根据配置创建敌人，属性随层数与难度动态调整
+def calculate_player_combat_power(player):
+    """评估单个角色的综合战力（整数）。
+
+    综合攻击/元素附伤/暴击连击等输出属性与生命/防御/闪避/速度等生存属性，
+    用于敌人难度的动态评估，避免强力装备导致难度失衡。
+    """
+    if player is None:
+        return 0
+    try:
+        atk = max(1.0, float(getattr(player, 'attack', 1) or 1))
+        defense = max(0.0, float(getattr(player, 'defense', 0) or 0))
+        max_hp = max(1.0, float(getattr(player, 'max_hp', 1) or 1))
+        speed = max(0.0, float(getattr(player, 'speed', 0) or 0))
+    except (TypeError, ValueError):
+        return 0
+    # 元素附伤：普攻与物理技能每击附加的总元素伤害
+    elem_total = 0.0
+    if hasattr(player, 'get_total_element_dmg'):
+        try:
+            elem_total = float(sum((player.get_total_element_dmg() or {}).values()))
+        except Exception:
+            elem_total = 0.0
+    # 百分比类天赋折算为等效攻击倍率
+    rate_bonus = 0.0
+    if hasattr(player, 'get_talent_rate'):
+        for stat_name, weight in (('crit_rate', 0.7), ('double_strike_chance', 0.5),
+                                  ('execute_threshold', 0.4), ('lifesteal', 0.6)):
+            try:
+                rate_bonus += float(player.get_talent_rate(stat_name)) * weight
+            except Exception:
+                pass
+    attack_score = (atk + elem_total) * (1.0 + min(1.5, max(0.0, rate_bonus)))
+    # 有效生命：生命 × 防御减伤换算 × 闪避/速度减伤
+    ehp = max_hp * (1.0 + defense / 100.0)
+    if hasattr(player, 'get_dodge_rate'):
+        try:
+            ehp *= (1.0 + min(0.5, max(0.0, float(player.get_dodge_rate()))) * 0.5)
+        except Exception:
+            pass
+    if hasattr(player, 'get_speed_damage_reduction'):
+        try:
+            ehp *= (1.0 + max(0.0, float(player.get_speed_damage_reduction())))
+        except Exception:
+            pass
+    return int(round(attack_score * (ehp ** 0.5)))
+
+
+def calculate_party_combat_power(players=None, fallback_player=None):
+    """队伍总战力：存活成员战力之和；无队伍数据时回退到单个玩家。"""
+    total = 0
+    if isinstance(players, dict):
+        for member in players.values():
+            if member is None:
+                continue
+            if hasattr(member, 'is_dead') and member.is_dead():
+                continue
+            total += calculate_player_combat_power(member)
+    if total <= 0 and fallback_player is not None:
+        total = calculate_player_combat_power(fallback_player)
+    return total
+
+
+def get_expected_power_for_floor(floor):
+    """当前层数下的预期队伍战力（按常规等级 + 常规装备水平估算）。"""
+    floor = max(1, int(floor or 1))
+    level = max(1.0, floor * 1.5)
+    atk = 20.0 + 4.0 * (level - 1) + 6.0 * (floor - 1)
+    defense = 11.0 + 3.0 * (level - 1) + 3.0 * (floor - 1)
+    max_hp = 150.0 + 24.0 * (level - 1) + 10.0 * (floor - 1)
+    speed = 8.0 + 1.5 * (level - 1)
+    ehp = max_hp * (1.0 + defense / 100.0)
+    ehp *= (1.0 + min(0.5, speed * 0.001) * 0.5)
+    ehp *= (1.0 + min(0.15, speed * 0.001))
+    return max(1.0, atk * (ehp ** 0.5))
+
+
+def get_player_power_scale(player=None, floor=1, party=None, max_bonus=0.85, min_scale=0.88):
+    """按「队伍战力 / 当前层预期战力」计算敌人属性倍率系数。
+
+    战力明显高于当前层预期时敌人获得额外成长（封顶 max_bonus，即最高 ×1.85），
+    战力不足时仅温和削弱到 min_scale，避免越级无脑通关或碾压式战斗。
+    """
+    power = calculate_party_combat_power(party, fallback_player=player)
+    if power <= 0:
+        return 1.0
+    expected = get_expected_power_for_floor(floor)
+    ratio = power / expected
+    if ratio <= 1.0:
+        return max(min_scale, 1.0 - (1.0 - ratio) * 0.35)
+    return 1.0 + min(max_bonus, (ratio - 1.0) * 0.55)
+
+
+def get_power_rating(player=None, floor=1, party=None):
+    """返回战力评估详情：{'power','expected','ratio','scale','label'}，供 UI 与战斗日志展示。"""
+    power = calculate_party_combat_power(party, fallback_player=player)
+    expected = get_expected_power_for_floor(floor)
+    ratio = power / expected if expected > 0 else 1.0
+    scale = get_player_power_scale(player, floor, party=party)
+    if ratio >= 1.6:
+        label = '碾压'
+    elif ratio >= 1.2:
+        label = '强大'
+    elif ratio >= 0.85:
+        label = '均衡'
+    elif ratio >= 0.6:
+        label = '吃力'
+    else:
+        label = '危险'
+    return {
+        'power': power,
+        'expected': int(expected),
+        'ratio': ratio,
+        'scale': scale,
+        'label': label,
+    }
+
+
+def create_enemy_by_config(image_name, floor=1, difficulty='normal', player=None, consecutive_defeats=0, party=None):
+    """根据配置创建敌人，属性随层数、难度与玩家战力动态调整
     
     Args:
         image_name: 敌人图像名称
@@ -2460,6 +2633,7 @@ def create_enemy_by_config(image_name, floor=1, difficulty='normal', player=None
         difficulty: 难度等级
         player: 玩家对象（用于保底机制）
         consecutive_defeats: 连续失败次数
+        party: 队伍角色字典（联机时传入全部队员，用于战力评估）
     """
     config = ENEMY_CONFIG.get(image_name)
     if not config:
@@ -2472,6 +2646,13 @@ def create_enemy_by_config(image_name, floor=1, difficulty='normal', player=None
     reward_multiplier = calculate_reward_multiplier(floor)
     # 玩家等级高于当前层预期等级时, 敌人获得适度成长
     level_scale = get_player_level_scale(player, floor)
+    # 战力评估：玩家战力明显高于当前层预期时提升敌人强度，防止强力装备碾压
+    power_scale = get_player_power_scale(player, floor, party=party)
+    power_hp_mult = power_scale
+    power_atk_mult = 1.0 + (power_scale - 1.0) * 0.6
+    power_def_mult = 1.0 + (power_scale - 1.0) * 0.35
+    power_spd_mult = 1.0 + (power_scale - 1.0) * 0.25
+    power_reward_mult = 1.0 + max(0.0, power_scale - 1.0) * 0.6
     
     diff_mod = DIFFICULTY_MODIFIERS.get(difficulty, DIFFICULTY_MODIFIERS['normal'])
     stat_mult = diff_mod['enemy_stat'] * level_scale
@@ -2487,18 +2668,19 @@ def create_enemy_by_config(image_name, floor=1, difficulty='normal', player=None
     
     enemy = Enemy(
         name=config['name'],
-        max_hp=int(base_hp * floor_multiplier * stat_mult),
-        attack=int(base_atk * floor_multiplier * stat_mult),
-        defense=int(base_def * defense_multiplier * stat_mult),
-        speed=int(config['speed'] * floor_multiplier * diff_mod['enemy_stat']),
-        exp_reward=int(config['exp_reward'] * reward_multiplier * level_scale * exp_mult),
-        gold_reward=int(config['gold_reward'] * reward_multiplier * level_scale * gold_mult),
+        max_hp=int(base_hp * floor_multiplier * stat_mult * power_hp_mult),
+        attack=int(base_atk * floor_multiplier * stat_mult * power_atk_mult),
+        defense=int(base_def * defense_multiplier * stat_mult * power_def_mult),
+        speed=int(config['speed'] * floor_multiplier * diff_mod['enemy_stat'] * power_spd_mult),
+        exp_reward=int(config['exp_reward'] * reward_multiplier * level_scale * exp_mult * power_reward_mult),
+        gold_reward=int(config['gold_reward'] * reward_multiplier * level_scale * gold_mult * power_reward_mult),
         image_name=image_name,
         floor_min=config['floor_min'],
         floor_max=config['floor_max']
     )
     enemy.level = floor
     enemy.difficulty = difficulty
+    enemy.power_scale = power_scale
     # 中高层敌人获得元素抗性，抑制多元素装备的碾压
     elem_resist = min(25, max(0, (floor - 3) * 2))
     if elem_resist > 0:
@@ -2512,7 +2694,7 @@ def create_enemy_by_config(image_name, floor=1, difficulty='normal', player=None
 BOSS_KEYWORDS = ['king', 'lord', 'god', 'titan', 'dragon', 'diablo', 'gigas', 'behemoth', 'belfagel']
 
 
-def get_random_enemy(floor=1, difficulty='normal', player=None, consecutive_defeats=0):
+def get_random_enemy(floor=1, difficulty='normal', player=None, consecutive_defeats=0, party=None):
     """根据层数与难度随机生成敌人(仅从普通敌人中抽取, BOSS模板不出现在普通战斗中)
     
     Args:
@@ -2520,6 +2702,7 @@ def get_random_enemy(floor=1, difficulty='normal', player=None, consecutive_defe
         difficulty: 难度等级
         player: 玩家对象（用于保底机制）
         consecutive_defeats: 连续失败次数
+        party: 队伍角色字典（联机时传入全部队员，用于战力评估）
     """
     import random
     normal_enemies = [
@@ -2535,10 +2718,10 @@ def get_random_enemy(floor=1, difficulty='normal', player=None, consecutive_defe
         available_enemies = normal_enemies or list(ENEMY_CONFIG.keys())
     
     image_name = random.choice(available_enemies)
-    return create_enemy_by_config(image_name, floor, difficulty, player, consecutive_defeats)
+    return create_enemy_by_config(image_name, floor, difficulty, player, consecutive_defeats, party=party)
 
 
-def get_boss_enemy(floor=1, difficulty='normal', player=None, consecutive_defeats=0):
+def get_boss_enemy(floor=1, difficulty='normal', player=None, consecutive_defeats=0, party=None):
     """根据层数与难度生成BOSS敌人
     
     Args:
@@ -2546,6 +2729,7 @@ def get_boss_enemy(floor=1, difficulty='normal', player=None, consecutive_defeat
         difficulty: 难度等级
         player: 玩家对象（用于保底机制）
         consecutive_defeats: 连续失败次数
+        party: 队伍角色字典（联机时传入全部队员，用于战力评估）
     """
     import random
     
@@ -2574,6 +2758,13 @@ def get_boss_enemy(floor=1, difficulty='normal', player=None, consecutive_defeat
     reward_multiplier = calculate_reward_multiplier(floor)
     # 玩家等级高于当前层预期等级时, BOSS也获得适度成长
     level_scale = get_player_level_scale(player, floor, max_bonus=0.45)
+    # 战力评估：玩家战力远高于当前层预期时，BOSS 同样获得额外强度
+    power_scale = get_player_power_scale(player, floor, party=party, max_bonus=0.75)
+    power_hp_mult = power_scale
+    power_atk_mult = 1.0 + (power_scale - 1.0) * 0.55
+    power_def_mult = 1.0 + (power_scale - 1.0) * 0.30
+    power_spd_mult = 1.0 + (power_scale - 1.0) * 0.20
+    power_reward_mult = 1.0 + max(0.0, power_scale - 1.0) * 0.6
     
     diff_mod = DIFFICULTY_MODIFIERS.get(difficulty, DIFFICULTY_MODIFIERS['normal'])
     stat_mult = diff_mod['enemy_stat'] * level_scale
@@ -2590,12 +2781,12 @@ def get_boss_enemy(floor=1, difficulty='normal', player=None, consecutive_defeat
     
     boss = Enemy(
         name=f"BOSS - {config.get('name', image_name)}",
-        max_hp=int(base_hp * boss_multiplier * stat_mult),
-        attack=int(base_atk * boss_attack_multiplier * stat_mult),
-        defense=int(base_def * boss_defense_multiplier * stat_mult),
-        speed=int(config.get('speed', 5) * boss_multiplier * 0.8 * diff_mod['enemy_stat']),
-        exp_reward=int(config.get('exp_reward', 50) * reward_multiplier * 3 * level_scale * exp_mult),
-        gold_reward=int(config.get('gold_reward', 20) * reward_multiplier * 3 * level_scale * gold_mult),
+        max_hp=int(base_hp * boss_multiplier * stat_mult * power_hp_mult),
+        attack=int(base_atk * boss_attack_multiplier * stat_mult * power_atk_mult),
+        defense=int(base_def * boss_defense_multiplier * stat_mult * power_def_mult),
+        speed=int(config.get('speed', 5) * boss_multiplier * 0.8 * diff_mod['enemy_stat'] * power_spd_mult),
+        exp_reward=int(config.get('exp_reward', 50) * reward_multiplier * 3 * level_scale * exp_mult * power_reward_mult),
+        gold_reward=int(config.get('gold_reward', 20) * reward_multiplier * 3 * level_scale * gold_mult * power_reward_mult),
         image_name=image_name,
         floor_min=config.get('floor_min', 1),
         floor_max=config.get('floor_max', 20),
@@ -2603,6 +2794,7 @@ def get_boss_enemy(floor=1, difficulty='normal', player=None, consecutive_defeat
     )
     boss.level = floor
     boss.difficulty = difficulty
+    boss.power_scale = power_scale
     boss.special_skill = True
     # 确定BOSS类型并赋予类型专属被动（龙鳞/荆棘/吸血/再生）
     boss.boss_archetype = get_boss_archetype(image_name, config.get('name', image_name))

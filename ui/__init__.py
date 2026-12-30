@@ -137,11 +137,12 @@ from .rune_ui import RuneUIMixin
 from .map_ui import MapUIMixin
 from .skill_ui import SkillUIMixin
 from .village_ui import VillageUIMixin
+from .multiplayer_ui import MultiplayerUIMixin
 from .class_ui import ClassUIMixin
 from .npc_ui import NpcUIMixin
 
 
-class UIRenderer(BattleUIMixin, MenuUIMixin, InventoryUIMixin, ProgressUIMixin, GameUIMixin, RuneUIMixin, MapUIMixin, SkillUIMixin, VillageUIMixin, ClassUIMixin, NpcUIMixin):
+class UIRenderer(BattleUIMixin, MenuUIMixin, InventoryUIMixin, ProgressUIMixin, GameUIMixin, RuneUIMixin, MapUIMixin, SkillUIMixin, VillageUIMixin, ClassUIMixin, NpcUIMixin, MultiplayerUIMixin):
     """UI渲染器"""
 
     def __init__(self, screen):
@@ -475,6 +476,37 @@ class UIRenderer(BattleUIMixin, MenuUIMixin, InventoryUIMixin, ProgressUIMixin, 
         if len(self.toast_queue) > 3:
             self.toast_queue.pop(0)
 
+    def draw_multiplayer_reconnect_overlay(self, game_state):
+        """断线自动重连时绘制全屏遮罩与倒计时提示。"""
+        if not getattr(game_state, 'mp_reconnecting', False):
+            return
+        veil = pygame.Surface((self.width, self.height), pygame.SRCALPHA)
+        veil.fill((0, 0, 0, 170))
+        self.screen.blit(veil, (0, 0))
+        panel_w = max(320, int(self.width * 0.42))
+        panel_h = max(150, int(self.height * 0.26))
+        panel = pygame.Rect((self.width - panel_w) // 2, (self.height - panel_h) // 2,
+                            panel_w, panel_h)
+        bg = pygame.Surface(panel.size, pygame.SRCALPHA)
+        bg.fill((20, 26, 46, 240))
+        self.screen.blit(bg, panel.topleft)
+        pygame.draw.rect(self.screen, COLORS['GOLD'], panel, 2, border_radius=10)
+
+        title_font = get_font('TITLE')
+        med_font = get_font('MEDIUM')
+        small_font = get_font('SMALL')
+        title = title_font.render("连接已断开", True, COLORS['RED'])
+        self.screen.blit(title, title.get_rect(center=(panel.centerx, panel.y + int(panel_h * 0.26))))
+
+        remaining = float(getattr(game_state, 'mp_reconnect_remaining', 0.0) or 0.0)
+        attempt = int(getattr(game_state, 'mp_reconnect_attempt', 0) or 0)
+        line1 = med_font.render(
+            f"正在重新连接服务器… 剩余 {int(remaining + 0.999)} 秒", True, COLORS['WHITE'])
+        self.screen.blit(line1, line1.get_rect(center=(panel.centerx, panel.y + int(panel_h * 0.52))))
+        line2 = small_font.render(
+            f"第 {max(1, attempt)} 次尝试，重连期间已锁定操作", True, COLORS['LIGHT_GRAY'])
+        self.screen.blit(line2, line2.get_rect(center=(panel.centerx, panel.y + int(panel_h * 0.72))))
+
     def draw_global_toasts(self, delta_time_ms):
         """在每帧末尾渲染右上角通知。"""
         if not self.toast_queue:
@@ -530,9 +562,10 @@ class UIRenderer(BattleUIMixin, MenuUIMixin, InventoryUIMixin, ProgressUIMixin, 
         btn_x = self.width - btn_w - margin_x
         btn_y = self.height - btn_h - margin_bottom
         rect = pygame.Rect(btn_x, btn_y, btn_w, btn_h)
-        pygame.draw.rect(self.screen, (60, 40, 40), rect)
-        pygame.draw.rect(self.screen, (200, 100, 100), rect, 2)
-        self.screen.blit(text_surf, text_surf.get_rect(center=rect.center))
+        from . import theme
+        theme.draw_button(self.screen, rect, label, font, variant='destructive',
+                          hover=rect.collidepoint(pygame.mouse.get_pos()),
+                          radius_px=theme.RADIUS_MD)
         self.buttons.append({'action': action, 'rect': rect})
         return rect
 
@@ -567,7 +600,8 @@ class UIRenderer(BattleUIMixin, MenuUIMixin, InventoryUIMixin, ProgressUIMixin, 
         scale = get_ui_scale()
         font = get_font(font_key)
         if color is None:
-            color = COLORS['GRAY']
+            from . import theme
+            color = theme.MUTED_FG
         side_margin = int(20 * scale)
         close_w = 0
         gap = 0
@@ -594,6 +628,73 @@ class UIRenderer(BattleUIMixin, MenuUIMixin, InventoryUIMixin, ProgressUIMixin, 
         self.screen.blit(surf, rect)
         self.footer_hint_rect = rect
         return rect
+
+    def draw_chat_overlay(self, game_state):
+        """联机聊天框: 左上角显示最近聊天记录, 输入时显示输入行。"""
+        players = getattr(game_state, 'players', None) or {}
+        if len(players) <= 1:
+            return
+        all_messages = getattr(game_state, 'chat_messages', None) or []
+        messages = [m for m in all_messages if isinstance(m, dict)][-4:]
+        input_active = bool(getattr(game_state, 'chat_input_active', False))
+        input_text = getattr(game_state, 'chat_input_text', '') or ''
+        scale = get_ui_scale()
+        font = get_font('SMALL')
+        line_h = font.get_height() + int(4 * scale)
+        pad = int(8 * scale)
+        box_w = min(int(self.width * 0.36), int(430 * scale))
+        extra_line = 1 if (input_active or not messages) else 0
+        box_h = pad * 2 + line_h * max(1, len(messages) + extra_line)
+        box_x = int(8 * scale)
+        box_y = int(self.height * 0.13)
+        from . import theme
+        bg = pygame.Surface((box_w, box_h), pygame.SRCALPHA)
+        bg.fill((*theme.CARD, 190))
+        self.screen.blit(bg, (box_x, box_y))
+        pygame.draw.rect(self.screen, theme.BORDER_STRONG, (box_x, box_y, box_w, box_h), 1,
+                         border_radius=theme.radius(theme.RADIUS_SM))
+
+        local_id = getattr(game_state, 'local_player_id', None)
+        if not local_id and game_state.player is not None:
+            local_id = getattr(game_state.player, 'actor_id', 'player')
+        y = box_y + pad
+        for msg in messages:
+            sender = msg.get('sender', '')
+            name = msg.get('name', '玩家')
+            text = str(msg.get('text', ''))
+            prefix = f"{name}: "
+            prefix_color = (255, 215, 120) if sender == local_id else (140, 200, 255)
+            p_surf = font.render(prefix, True, prefix_color)
+            max_text_w = max(10, box_w - pad * 2 - p_surf.get_width())
+            t_surf = font.render(text, True, (235, 235, 240))
+            if t_surf.get_width() > max_text_w:
+                short = text
+                while short and font.size(short + "…")[0] > max_text_w:
+                    short = short[:-1]
+                t_surf = font.render((short + "…") if short else "…", True, (235, 235, 240))
+            self.screen.blit(p_surf, (box_x + pad, y))
+            self.screen.blit(t_surf, (box_x + pad + p_surf.get_width(), y))
+            y += line_h
+
+        if input_active:
+            prompt_surf = font.render("聊天: ", True, (140, 255, 160))
+            cursor = "|" if (pygame.time.get_ticks() // 500) % 2 == 0 else " "
+            ime_text = str(getattr(game_state, 'chat_ime_text', '') or '')
+            shown = input_text + ime_text + cursor
+            max_w = max(10, box_w - pad * 2 - prompt_surf.get_width())
+            t_surf = font.render(shown, True, COLORS['WHITE'])
+            while t_surf.get_width() > max_w and len(shown) > 1:
+                shown = shown[1:]
+                t_surf = font.render(shown, True, COLORS['WHITE'])
+            self.screen.blit(prompt_surf, (box_x + pad, y))
+            self.screen.blit(t_surf, (box_x + pad + prompt_surf.get_width(), y))
+            self.chat_input_rect = pygame.Rect(box_x + pad, y, max(40, box_w - pad * 2), line_h)
+        else:
+            self.chat_input_rect = None
+            if not messages:
+                open_hint = "[T] 聊天" if getattr(game_state, 'battle_active', False) else "[Enter/T] 聊天"
+                hint_surf = font.render(open_hint, True, (170, 180, 200))
+                self.screen.blit(hint_surf, (box_x + pad, y))
 
     def render(self, game_state, delta_time=0, fps=0):
         """完整渲染一帧"""
@@ -625,6 +726,18 @@ class UIRenderer(BattleUIMixin, MenuUIMixin, InventoryUIMixin, ProgressUIMixin, 
 
         if game_state.state == 'class_select':
             self.draw_class_select(game_state.selected_class, game_state)
+            return
+
+        if game_state.state == 'multiplayer_menu':
+            self.draw_multiplayer_menu(game_state)
+            return
+
+        if game_state.state == 'multiplayer_join':
+            self.draw_multiplayer_join(game_state)
+            return
+
+        if game_state.state == 'multiplayer_lobby':
+            self.draw_multiplayer_lobby(game_state)
             return
 
         if game_state.state == 'ending':
@@ -674,6 +787,11 @@ class UIRenderer(BattleUIMixin, MenuUIMixin, InventoryUIMixin, ProgressUIMixin, 
         if game_state.active_menu == 'player_status':
             self.draw_background(game_state)
             self.draw_player_status_standalone(game_state)
+            return
+
+        if game_state.active_menu == 'player_list':
+            self.draw_background(game_state)
+            self.draw_player_list_screen(game_state)
             return
 
         if game_state.active_menu in ('save_slot', 'load_slot'):
@@ -739,12 +857,14 @@ class UIRenderer(BattleUIMixin, MenuUIMixin, InventoryUIMixin, ProgressUIMixin, 
         self.draw_background(game_state)
         self.draw_top_bar(game_state.player, game_state.current_enemy, game_state)
         self.draw_battle_area(game_state.player, game_state.current_enemy, game_state, delta_time)
-        # 技能菜单打开时下方整块区域让给技能面板, 不再绘制日志避免重叠
-        if game_state.active_menu != 'skills':
+        # 技能菜单/治疗目标选择打开时下方整块区域让给面板, 不再绘制日志避免重叠
+        if game_state.active_menu not in ('skills', 'heal_target'):
             self.draw_log_area(game_state)
         if game_state.active_menu == 'skills':
             self.draw_skill_detail(game_state)
         self.draw_action_bar(game_state)
+        if not game_state.game_over:
+            self.draw_chat_overlay(game_state)
 
         if game_state.settings.get('show_fps', False):
             self.draw_fps(fps)

@@ -135,6 +135,37 @@ CRAFTING_RECIPES = [
         'cost_gold': 180,
         'result_type': 'forge_class_equipment',
     },
+    # === 首领锻造（消耗BOSS掉落的BOSS精魄打造首领级装备/饰品）===
+    {
+        'id': 'forge_boss_weapon',
+        'name': '首领锻造·武器',
+        'desc': '消耗 2 个BOSS精魄与金币，打造一件本职业可用的传说武器',
+        'category': 'forge',
+        'cost_gold': 800,
+        'materials': {'boss_essence': 2},
+        'result_type': 'forge_boss_equipment',
+        'forge_slot': 'weapon',
+    },
+    {
+        'id': 'forge_boss_armor',
+        'name': '首领锻造·防具',
+        'desc': '消耗 2 个BOSS精魄与金币，打造一件本职业可用的传说防具',
+        'category': 'forge',
+        'cost_gold': 800,
+        'materials': {'boss_essence': 2},
+        'result_type': 'forge_boss_equipment',
+        'forge_slot': 'armor',
+    },
+    {
+        'id': 'forge_boss_accessory',
+        'name': '首领锻造·饰品',
+        'desc': '消耗 2 个BOSS精魄与金币，打造一件传说戒指或项链',
+        'category': 'forge',
+        'cost_gold': 600,
+        'materials': {'boss_essence': 2},
+        'result_type': 'forge_boss_equipment',
+        'forge_slot': 'accessory',
+    },
     {
         'id': 'forge_divine_weapon',
         'name': '打造神品武器',
@@ -161,6 +192,18 @@ CRAFTING_RECIPES = [
         'cost_gold': 1000,
         'materials': {'blueprint_divine_weapon': 1, 'forge_essence': 20},
         'result_type': 'forge_divine_accessory',
+    },
+    # === 材料合成（分解装备获得的精粹可合成神品锻造图纸）===
+    {
+        'id': 'craft_divine_blueprint',
+        'name': '合成神品锻造图纸',
+        'desc': '消耗 60 神铸精粹与金币，合成一张神品锻造图纸（6层以上BOSS也会掉落）',
+        'category': 'material',
+        'cost_gold': 500,
+        'materials': {'forge_essence': 60},
+        'result_type': 'material',
+        'result_item_id': 'blueprint_divine_weapon',
+        'result_quantity': 1,
     },
     
     # === 消耗品升级 ===
@@ -421,6 +464,35 @@ def execute_craft(recipe, player, game_state):
         player.gold += cost
         refund_materials(player, recipe)
         return False, "神品饰品锻造失败", (255, 120, 120)
+
+    elif result_type == 'forge_boss_equipment':
+        # 使用BOSS精魄打造首领级传说装备/饰品
+        from items import generate_boss_forged_equipment, item_text_label
+        slot_kind = recipe.get('forge_slot', 'weapon')
+        class_key = getattr(player, 'char_class', None)
+        item = generate_boss_forged_equipment(floor, player_class=class_key, slot_kind=slot_kind)
+        if item:
+            player.inventory.append(item)
+            return True, f"首领装备出世！锻造出 {item_text_label(item)}！", (255, 180, 60)
+        player.gold += cost
+        refund_materials(player, recipe)
+        return False, "首领装备锻造失败", (255, 120, 120)
+
+    elif result_type == 'material':
+        # 合成材料/道具（如用神铸精粹合成神品锻造图纸）
+        from items import add_item_to_inventory, get_item, item_text_label
+        result_item_id = recipe.get('result_item_id')
+        quantity = max(1, int(recipe.get('result_quantity', 1) or 1))
+        if not result_item_id or not get_item(result_item_id):
+            player.gold += cost
+            refund_materials(player, recipe)
+            return False, "未知的合成产物", (255, 120, 120)
+        inst = add_item_to_inventory(player, result_item_id, quantity)
+        if inst:
+            return True, f"成功合成 {item_text_label(inst)} x{quantity}！", (255, 80, 80)
+        player.gold += cost
+        refund_materials(player, recipe)
+        return False, "合成失败", (255, 120, 120)
     
     player.gold += cost
     refund_materials(player, recipe)

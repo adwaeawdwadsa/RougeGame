@@ -130,6 +130,11 @@ ELEMENT_CONFIG = {
     'shadow':    {'mult': 1.10, 'proc': {'status': 'def_down', 'value': 20, 'duration': 2, 'chance': 0.30, 'name': '暗蚀'}},
 }
 
+# 治疗类技能: 多人联机下可选择友方生效目标（默认自身）
+HEAL_SKILL_TYPES = ('heal', 'shield_heal', 'cleanse')
+# 友方辅助类技能(治疗/护盾/增益): 多人联机下均可选择生效目标
+ALLY_TARGET_SKILL_TYPES = HEAL_SKILL_TYPES + ('shield', 'buff')
+
 # 技能解锁等级: 初始仅解锁前4个技能(普通攻击+3个基础技能), 其余技能随角色升级自动解锁
 INITIAL_UNLOCKED_SKILL_COUNT = 4
 SKILL_UNLOCK_LEVELS = [1, 1, 1, 1, 2, 4, 6, 8, 10, 12]

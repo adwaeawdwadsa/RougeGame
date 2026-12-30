@@ -5,6 +5,7 @@ import pygame
 from settings import COLORS
 from utils import get_font, wrap_text, get_ui_scale
 from . import get_npc_image
+from . import theme
 
 
 def _build_star_field():
@@ -27,35 +28,20 @@ class NpcUIMixin:
                                 enabled=True, filled=False):
         mouse = pygame.mouse.get_pos()
         hover = enabled and rect.collidepoint(mouse)
-        bg = (54, 46, 92) if enabled else (30, 28, 44)
-        if filled and enabled:
-            bg = (74, 62, 122) if hover else (56, 48, 96)
-        elif hover:
-            bg = (62, 54, 104)
-        border = color if enabled else (80, 80, 96)
-        if hover and enabled:
-            border = (255, 230, 170)
-        pygame.draw.rect(self.screen, bg, rect, border_radius=5)
-        pygame.draw.rect(self.screen, border, rect, 2 if hover and enabled else 1, border_radius=5)
-        txt_color = color if enabled else (120, 120, 132)
-        surf = font.render(text, True, txt_color)
-        max_w = rect.width - 16
-        if surf.get_width() > max_w:
-            trunc = text
-            while trunc and font.size(trunc + '…')[0] > max_w:
-                trunc = trunc[:-1]
-            surf = font.render((trunc + '…') if trunc else '…', True, txt_color)
-        self.screen.blit(surf, surf.get_rect(center=rect.center))
+        theme.draw_button(self.screen, rect, text, font,
+                          variant='default' if filled else 'secondary',
+                          hover=hover, enabled=enabled, accent=color,
+                          radius_px=theme.RADIUS_MD, shadow=False)
         if enabled:
             self.buttons.append({'action': action, 'rect': rect})
 
     def _draw_star_card_back(self, rect, index, hover, font):
-        bg = (48, 40, 88) if hover else (28, 24, 58)
-        border = (255, 224, 150) if hover else (170, 140, 230)
-        pygame.draw.rect(self.screen, bg, rect, border_radius=8)
-        pygame.draw.rect(self.screen, border, rect, 2, border_radius=8)
+        theme.draw_card(self.screen, rect, hover=hover, accent=theme.GOLD if hover else None,
+                        fill=(44, 38, 86) if hover else (24, 22, 52),
+                        border=theme.GOLD if hover else (120, 104, 180),
+                        radius_px=theme.RADIUS_MD)
         inner = rect.inflate(-12, -12)
-        pygame.draw.rect(self.screen, (90, 76, 150), inner, 1, border_radius=5)
+        pygame.draw.rect(self.screen, (90, 76, 150), inner, 1, border_radius=theme.radius(theme.RADIUS_SM))
         # 星牌背面的星芒图案
         cx, cy = rect.centerx, rect.centery - int(rect.height * 0.06)
         r = max(10, min(rect.width, rect.height) // 5)
@@ -82,10 +68,9 @@ class NpcUIMixin:
         if player is None:
             return
 
-        # 星空背景
-        self.overlay.set_alpha(232)
-        self.overlay.fill((8, 10, 26))
-        self.screen.blit(self.overlay, (0, 0))
+        # 星空背景（保留星轨主题）
+        theme.draw_page_backdrop(self.screen, self.overlay, self.width, self.height,
+                                 tint=(8, 10, 26), alpha=232, glow=(70, 62, 150), glow_alpha=34)
         for fx, fy, radius in _STAR_FIELD:
             color = (210, 218, 255) if radius == 1 else (255, 240, 200)
             pygame.draw.circle(self.screen, color, (int(self.width * fx), int(self.height * fy)), radius)
@@ -96,8 +81,8 @@ class NpcUIMixin:
         panel_w = int(self.width * 0.94)
         panel_h = min(int(self.height * 0.86),
                       max(int(self.height * 0.62), footer_top - panel_y - int(10 * scale)))
-        pygame.draw.rect(self.screen, (18, 18, 38), (panel_x, panel_y, panel_w, panel_h), border_radius=10)
-        pygame.draw.rect(self.screen, (210, 180, 110), (panel_x, panel_y, panel_w, panel_h), 2, border_radius=10)
+        theme.draw_card(self.screen, pygame.Rect(panel_x, panel_y, panel_w, panel_h),
+                        accent=theme.GOLD, fill=(18, 18, 38), radius_px=theme.RADIUS_LG)
 
         pad = int(panel_w * 0.02)
         gap = int(panel_w * 0.018)
@@ -111,8 +96,9 @@ class NpcUIMixin:
         right_h = left_h
 
         # 左侧立绘区
-        pygame.draw.rect(self.screen, (24, 22, 48), (left_x, left_y, left_w, left_h), border_radius=8)
-        pygame.draw.rect(self.screen, (120, 104, 180), (left_x, left_y, left_w, left_h), 1, border_radius=8)
+        theme.draw_card(self.screen, pygame.Rect(left_x, left_y, left_w, left_h),
+                        fill=(24, 22, 48), border=(120, 104, 180),
+                        radius_px=theme.RADIUS_MD, shadow=False)
         name_plate_h = small_font.get_height() + tiny_font.get_height() + int(20 * scale)
         portrait_rect = pygame.Rect(left_x + int(8 * scale), left_y + int(8 * scale),
                                     left_w - int(16 * scale), left_h - name_plate_h - int(16 * scale))
@@ -134,8 +120,9 @@ class NpcUIMixin:
                                                                  plate_y + int(14 * scale) + name_surf.get_height() + title_surf.get_height() // 2)))
 
         # 右侧对话区
-        pygame.draw.rect(self.screen, (15, 15, 32), (right_x, right_y, right_w, right_h), border_radius=8)
-        pygame.draw.rect(self.screen, (100, 90, 150), (right_x, right_y, right_w, right_h), 1, border_radius=8)
+        theme.draw_card(self.screen, pygame.Rect(right_x, right_y, right_w, right_h),
+                        fill=(15, 15, 32), border=(100, 90, 150),
+                        radius_px=theme.RADIUS_MD, shadow=False)
         inner_pad = int(16 * scale)
         header_x = right_x + inner_pad
         header_y = right_y + int(12 * scale)
@@ -213,8 +200,8 @@ class NpcUIMixin:
             card_h = min(int(right_h * 0.50), int(200 * scale))
             card_rect = pygame.Rect(right_x + (right_w - card_w) // 2, body_top + top_surf.get_height() + int(8 * scale),
                                     card_w, card_h)
-            pygame.draw.rect(self.screen, (30, 26, 56), card_rect, border_radius=10)
-            pygame.draw.rect(self.screen, color, card_rect, 2, border_radius=10)
+            theme.draw_card(self.screen, card_rect, accent=color, fill=(30, 26, 56),
+                            radius_px=theme.RADIUS_MD)
             name_surf = med_font.render(pending.get('name', '星辉'), True, color)
             self.screen.blit(name_surf, name_surf.get_rect(center=(card_rect.centerx, card_rect.y + int(26 * scale))))
             desc_lines = wrap_text(pending.get('desc', ''), small_font, card_rect.width - int(24 * scale))

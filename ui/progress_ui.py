@@ -7,6 +7,7 @@ from utils import get_font, draw_health_bar, wrap_text, get_ui_scale
 from resources import resource_manager
 from collections import OrderedDict
 from . import get_char_image
+from . import theme
 from data.classes import CLASSES
 
 
@@ -17,26 +18,25 @@ class ProgressUIMixin:
         from rebirth import get_unlocked_content, get_next_unlock, REBIRTH_UNLOCKS
 
         scale = get_ui_scale()
-        self.overlay.set_alpha(225)
-        self.overlay.fill((15, 10, 25))
-        self.screen.blit(self.overlay, (0, 0))
+        theme.draw_page_backdrop(self.screen, self.overlay, self.width, self.height,
+                                 tint=(14, 10, 26), alpha=226, glow=(170, 90, 150), glow_alpha=34)
 
         title_font = get_font('TITLE')
         font = get_font('MEDIUM')
         small_font = get_font('SMALL')
 
-        title_surf = title_font.render("转生系统", True, (255, 150, 200))
+        title_surf = title_font.render("转生系统", True, theme.PURPLE)
         title_rect = title_surf.get_rect(center=(self.width // 2, int(self.height * 0.06)))
         self.screen.blit(title_surf, title_rect)
+        line_w = max(int(54 * scale), title_rect.width // 3)
+        line_rect = pygame.Rect(0, 0, line_w, max(2, int(3 * scale)))
+        line_rect.center = (self.width // 2, title_rect.bottom + int(6 * scale))
+        pygame.draw.rect(self.screen, theme.PURPLE, line_rect, border_radius=line_rect.height // 2)
 
         # 深色内容底板: 提升说明/解锁条件/增益列表在场景背景上的对比度
-        content_panel = pygame.Surface(
-            (int(self.width * 0.88), self.get_footer_top() - title_rect.bottom - int(8 * scale)),
-            pygame.SRCALPHA)
-        panel_h = content_panel.get_height()
-        pygame.draw.rect(content_panel, (10, 10, 20, 150),
-                         (0, 0, content_panel.get_width(), panel_h), border_radius=10)
-        self.screen.blit(content_panel, (int(self.width * 0.06), title_rect.bottom + int(4 * scale)))
+        panel_rect = pygame.Rect(int(self.width * 0.06), title_rect.bottom + int(8 * scale),
+                                 int(self.width * 0.88), self.get_footer_top() - title_rect.bottom - int(14 * scale))
+        theme.draw_card(self.screen, panel_rect, radius_px=theme.RADIUS_LG, shadow=False)
 
         rebirth_count = getattr(game_state, 'rebirth_count', 0)
         rebirth_points = getattr(game_state, 'rebirth_points', 0)
@@ -100,8 +100,10 @@ class ProgressUIMixin:
             maxed = level >= perk['max_level']
             can_buy = not maxed and rebirth_points >= perk['cost']
 
-            bg = (40, 30, 50) if can_buy else (25, 20, 30)
-            pygame.draw.rect(self.screen, bg, (int(self.width * 0.08), y, int(self.width * 0.84), row_bg_h))
+            theme.draw_card(self.screen, pygame.Rect(int(self.width * 0.08), y, int(self.width * 0.84), row_bg_h),
+                            fill=(40, 30, 56) if can_buy else theme.MUTED,
+                            border=theme.PURPLE if can_buy else theme.BORDER,
+                            radius_px=theme.RADIUS_MD, shadow=False)
 
             num_s = small_font.render(f"[{i+1}]", True, COLORS['GOLD'] if can_buy else COLORS['GRAY'])
             self.screen.blit(num_s, num_s.get_rect(midleft=(int(self.width * 0.09), cy)))
@@ -121,15 +123,14 @@ class ProgressUIMixin:
                 COLORS['ERROR_RED'] if maxed else (200, 200, 50))
             self.screen.blit(cost_s, cost_s.get_rect(midleft=(int(self.width * 0.83), cy)))
 
-        self.draw_footer_hint("[数字键] 购买增益  [R] 转生  [ESC/空格] 返回", COLORS['WHITE'])
+        self.draw_footer_hint("[数字键] 购买增益  [R] 转生  [ESC/空格] 返回", theme.MUTED_FG)
         self.draw_close_button('close_rebirth')
 
     def draw_bestiary_screen(self, game_state):
         """绘制图鉴界面"""
         scale = get_ui_scale()
-        self.overlay.set_alpha(200)
-        self.overlay.fill(COLORS['OVERLAY'])
-        self.screen.blit(self.overlay, (0, 0))
+        theme.draw_page_backdrop(self.screen, self.overlay, self.width, self.height,
+                                 tint=(12, 12, 26), alpha=214, glow=(120, 84, 190), glow_alpha=34)
 
         from bestiary import BestiaryManager
 
@@ -142,8 +143,13 @@ class ProgressUIMixin:
         from bestiary import (BESTIARY_FILTER_NAMES, BESTIARY_REWARDS,
                               format_bestiary_reward, normalize_enemy_name)
 
-        title = title_font.render("图鉴", True, (150, 100, 255))
-        self.screen.blit(title, title.get_rect(center=(self.width // 2, int(self.height * 0.08))))
+        title = title_font.render("图鉴", True, theme.FOREGROUND)
+        title_rect = title.get_rect(center=(self.width // 2, int(self.height * 0.08)))
+        self.screen.blit(title, title_rect)
+        line_w = max(int(54 * scale), title_rect.width // 3)
+        line_rect = pygame.Rect(0, 0, line_w, max(2, int(3 * scale)))
+        line_rect.center = (self.width // 2, title_rect.bottom + int(6 * scale))
+        pygame.draw.rect(self.screen, theme.PURPLE, line_rect, border_radius=line_rect.height // 2)
 
         stat_text = (
             f"敌人: {stats['enemy_found']}/{stats['enemy_total']} | "
@@ -157,37 +163,34 @@ class ProgressUIMixin:
             stat_text += f" | 下个奖励: {next_reward['percent']}% {reward_text}"
         elif len(stats.get('rewards_claimed', [])) >= len(BESTIARY_REWARDS):
             stat_text += " | 全部收集奖励已领取"
-        stat_s = small_font.render(stat_text, True, COLORS['LIGHT_GRAY'])
-        self.screen.blit(stat_s, stat_s.get_rect(center=(self.width // 2, int(self.height * 0.14))))
+        theme.draw_badge(self.screen, (self.width // 2, int(self.height * 0.14)), stat_text,
+                         variant='secondary', font=small_font, anchor='center', padding=12)
 
         # 收集度进度条 + 里程碑刻度
         bar_x = int(self.width * 0.15)
         bar_w = int(self.width * 0.70)
-        bar_h = max(4, int(6 * scale))
+        bar_h = max(6, int(8 * scale))
         bar_y = int(self.height * 0.158)
-        pygame.draw.rect(self.screen, (40, 35, 60), (bar_x, bar_y, bar_w, bar_h))
-        fill_w = int(bar_w * stats['completion_percent'] / 100.0)
-        if fill_w > 0:
-            pygame.draw.rect(self.screen, (150, 100, 255), (bar_x, bar_y, fill_w, bar_h))
+        theme.draw_progress(self.screen, pygame.Rect(bar_x, bar_y, bar_w, bar_h),
+                            stats['completion_percent'] / 100.0, color=theme.PURPLE)
         for milestone in BESTIARY_REWARDS:
             mx = bar_x + int(bar_w * milestone['percent'] / 100.0)
             pygame.draw.line(self.screen, (220, 200, 255),
                              (mx, bar_y - 2), (mx, bar_y + bar_h + 2), 1)
-        pygame.draw.rect(self.screen, (120, 100, 160), (bar_x, bar_y, bar_w, bar_h), 1)
 
         tabs = [('enemy', '敌人图鉴'), ('boss', 'BOSS图鉴'), ('item', '物品图鉴')]
         tab_y = int(self.height * 0.18)
         tab_x = int(self.width * 0.15)
+        mouse = pygame.mouse.get_pos()
         for ti, (tab_key, tab_name) in enumerate(tabs):
             tx = tab_x + ti * int(self.width * 0.2)
             is_active = (game_state.bestiary_tab == tab_key)
-            bg = (60, 50, 80) if is_active else COLORS['PANEL_MID']
-            bc = (150, 100, 255) if is_active else (80, 80, 100)
-            pygame.draw.rect(self.screen, bg, (tx, tab_y, int(self.width * 0.18), int(self.height * 0.04)))
-            pygame.draw.rect(self.screen, bc, (tx, tab_y, int(self.width * 0.18), int(self.height * 0.04)), 2)
-            self.buttons.append({'action': f'bestiary_tab_{tab_key}', 'rect': pygame.Rect(tx, tab_y, int(self.width * 0.18), int(self.height * 0.04))})
-            ts = small_font.render(tab_name, True, COLORS['WHITE'] if is_active else COLORS['LIGHT_GRAY'])
-            self.screen.blit(ts, ts.get_rect(center=(tx + int(self.width * 0.09), tab_y + int(self.height * 0.02))))
+            tab_rect = pygame.Rect(tx, tab_y, int(self.width * 0.18), int(self.height * 0.04))
+            theme.draw_button(self.screen, tab_rect, tab_name, small_font,
+                              variant='default' if is_active else 'secondary',
+                              selected=is_active, hover=tab_rect.collidepoint(mouse),
+                              radius_px=theme.RADIUS_MD)
+            self.buttons.append({'action': f'bestiary_tab_{tab_key}', 'rect': tab_rect})
 
         # 筛选按钮: 已记录 / 全部 / 未记录
         cur_filter = getattr(game_state, 'bestiary_filter', 'recorded')
@@ -195,12 +198,11 @@ class ProgressUIMixin:
         filter_w = int(self.width * 0.17)
         filter_h = int(self.height * 0.04)
         filter_label = f"筛选: {BESTIARY_FILTER_NAMES.get(cur_filter, '已记录')}"
-        pygame.draw.rect(self.screen, COLORS['PANEL_MID'], (filter_x, tab_y, filter_w, filter_h))
-        pygame.draw.rect(self.screen, (150, 100, 255), (filter_x, tab_y, filter_w, filter_h), 2)
-        self.buttons.append({'action': 'bestiary_filter_cycle',
-                             'rect': pygame.Rect(filter_x, tab_y, filter_w, filter_h)})
-        fs = small_font.render(filter_label, True, COLORS['WHITE'])
-        self.screen.blit(fs, fs.get_rect(center=(filter_x + filter_w // 2, tab_y + filter_h // 2)))
+        filter_rect = pygame.Rect(filter_x, tab_y, filter_w, filter_h)
+        theme.draw_button(self.screen, filter_rect, filter_label, small_font, variant='outline',
+                          hover=filter_rect.collidepoint(mouse), accent=theme.PURPLE,
+                          radius_px=theme.RADIUS_MD)
+        self.buttons.append({'action': 'bestiary_filter_cycle', 'rect': filter_rect})
 
         filter_mode = cur_filter if cur_filter in BESTIARY_FILTER_NAMES else 'recorded'
         list_y = int(self.height * 0.26)
@@ -227,25 +229,27 @@ class ProgressUIMixin:
         name_x = thumb_x + thumb_size + int(8 * scale)
 
         def draw_thumb_box(iy, color):
-            pygame.draw.rect(self.screen, (20, 20, 30),
-                             (thumb_x, iy + 4, thumb_size, thumb_size))
+            pygame.draw.rect(self.screen, theme.INPUT_BG,
+                             (thumb_x, iy + 4, thumb_size, thumb_size),
+                             border_radius=theme.radius(theme.RADIUS_SM))
             pygame.draw.rect(self.screen, color,
-                             (thumb_x, iy + 4, thumb_size, thumb_size), 1)
+                             (thumb_x, iy + 4, thumb_size, thumb_size), 1,
+                             border_radius=theme.radius(theme.RADIUS_SM))
 
         if game_state.bestiary_tab == 'enemy':
             entries = bm.get_enemy_list(filter_mode)
             if not entries:
-                empty_surf = med_font.render("暂无敌人记录，继续探索吧！", True, COLORS['LIGHT_GRAY'])
-                self.screen.blit(empty_surf, empty_surf.get_rect(center=(self.width // 2, list_y + list_h // 2)))
+                theme.draw_empty_state(self.screen, pygame.Rect(int(self.width * 0.1), list_y, int(self.width * 0.8), list_h),
+                                       "暂无敌人记录", "继续探索吧！", med_font, small_font, glyph='敌')
             for ei, (name, data) in enumerate(entries):
                 iy = list_y + (ei - scroll) * (item_h + 4)
                 if iy < list_y or iy + item_h > list_y + list_h:
                     continue
                 recorded = bool(data.get('recorded', True))
-                row_bg = COLORS['PANEL_MID'] if recorded else (30, 28, 42)
-                row_bc = (80, 80, 100) if recorded else (70, 65, 90)
-                pygame.draw.rect(self.screen, row_bg, (int(self.width * 0.1), iy, int(self.width * 0.8), item_h))
-                pygame.draw.rect(self.screen, row_bc, (int(self.width * 0.1), iy, int(self.width * 0.8), item_h), 1)
+                row_bc = theme.BORDER if recorded else (70, 65, 90)
+                theme.draw_card(self.screen, pygame.Rect(int(self.width * 0.1), iy, int(self.width * 0.8), item_h),
+                                fill=theme.CARD if recorded else theme.MUTED, border=row_bc,
+                                radius_px=theme.RADIUS_MD, shadow=False)
                 draw_thumb_box(iy, row_bc)
                 img_name = enemy_img_map.get(name) or enemy_img_map.get(normalize_enemy_name(name))
                 frame = resource_manager.get_enemy_frame(img_name) if img_name else None
@@ -270,17 +274,17 @@ class ProgressUIMixin:
         elif game_state.bestiary_tab == 'boss':
             entries = bm.get_boss_list(filter_mode)
             if not entries:
-                empty_surf = med_font.render("暂无BOSS记录，继续挑战吧！", True, COLORS['LIGHT_GRAY'])
-                self.screen.blit(empty_surf, empty_surf.get_rect(center=(self.width // 2, list_y + list_h // 2)))
+                theme.draw_empty_state(self.screen, pygame.Rect(int(self.width * 0.1), list_y, int(self.width * 0.8), list_h),
+                                       "暂无BOSS记录", "继续挑战吧！", med_font, small_font, glyph='王')
             for ei, (name, data) in enumerate(entries):
                 iy = list_y + (ei - scroll) * (item_h + 4)
                 if iy < list_y or iy + item_h > list_y + list_h:
                     continue
                 recorded = bool(data.get('recorded', True))
-                row_bg = (50, 30, 30) if recorded else (34, 26, 34)
-                row_bc = (180, 50, 50) if recorded else (90, 60, 80)
-                pygame.draw.rect(self.screen, row_bg, (int(self.width * 0.1), iy, int(self.width * 0.8), item_h))
-                pygame.draw.rect(self.screen, row_bc, (int(self.width * 0.1), iy, int(self.width * 0.8), item_h), 1)
+                row_bg = (50, 30, 34) if recorded else theme.MUTED
+                row_bc = (180, 70, 70) if recorded else (90, 60, 80)
+                theme.draw_card(self.screen, pygame.Rect(int(self.width * 0.1), iy, int(self.width * 0.8), item_h),
+                                fill=row_bg, border=row_bc, radius_px=theme.RADIUS_MD, shadow=False)
                 draw_thumb_box(iy, row_bc)
                 base_name = normalize_enemy_name(name)
                 img_name = enemy_img_map.get(base_name) or enemy_img_map.get(name)
@@ -302,8 +306,8 @@ class ProgressUIMixin:
         elif game_state.bestiary_tab == 'item':
             entries = bm.get_item_list(filter_mode)
             if not entries:
-                empty_surf = med_font.render("暂无物品记录，继续收集吧！", True, COLORS['LIGHT_GRAY'])
-                self.screen.blit(empty_surf, empty_surf.get_rect(center=(self.width // 2, list_y + list_h // 2)))
+                theme.draw_empty_state(self.screen, pygame.Rect(int(self.width * 0.1), list_y, int(self.width * 0.8), list_h),
+                                       "暂无物品记录", "继续收集吧！", med_font, small_font, glyph='物')
             from items import ITEM_RARITY
             for ei, (name, data) in enumerate(entries):
                 iy = list_y + (ei - scroll) * (item_h + 4)
@@ -312,10 +316,10 @@ class ProgressUIMixin:
                 recorded = bool(data.get('recorded', True))
                 rarity = data.get('rarity', 'common')
                 rcolor = ITEM_RARITY.get(rarity, {}).get('color', (255, 255, 255))
-                row_bg = COLORS['PANEL_MID'] if recorded else (30, 28, 42)
                 row_bc = rcolor if recorded else (70, 65, 90)
-                pygame.draw.rect(self.screen, row_bg, (int(self.width * 0.1), iy, int(self.width * 0.8), item_h))
-                pygame.draw.rect(self.screen, row_bc, (int(self.width * 0.1), iy, int(self.width * 0.8), item_h), 1)
+                theme.draw_card(self.screen, pygame.Rect(int(self.width * 0.1), iy, int(self.width * 0.8), item_h),
+                                fill=theme.CARD if recorded else theme.MUTED, border=row_bc,
+                                radius_px=theme.RADIUS_MD, shadow=False)
                 draw_thumb_box(iy, row_bc)
                 icon_surf = None
                 icon_char = None
@@ -354,9 +358,8 @@ class ProgressUIMixin:
     def draw_crafting_screen(self, game_state):
         """绘制锻造/合成界面"""
         scale = get_ui_scale()
-        self.overlay.set_alpha(200)
-        self.overlay.fill(COLORS['OVERLAY'])
-        self.screen.blit(self.overlay, (0, 0))
+        theme.draw_page_backdrop(self.screen, self.overlay, self.width, self.height,
+                                 tint=(14, 12, 18), alpha=214, glow=(150, 110, 60), glow_alpha=30)
 
         from crafting import get_recipes_by_category, CRAFTING_RECIPES
 
@@ -364,26 +367,32 @@ class ProgressUIMixin:
         med_font = get_font('MEDIUM')
         small_font = get_font('SMALL')
 
-        title = title_font.render("锻造工坊", True, (200, 150, 80))
-        self.screen.blit(title, title.get_rect(center=(self.width // 2, int(self.height * 0.08))))
+        title = title_font.render("锻造工坊", True, theme.FOREGROUND)
+        title_rect = title.get_rect(center=(self.width // 2, int(self.height * 0.08)))
+        self.screen.blit(title, title_rect)
+        line_w = max(int(54 * scale), title_rect.width // 3)
+        line_rect = pygame.Rect(0, 0, line_w, max(2, int(3 * scale)))
+        line_rect.center = (self.width // 2, title_rect.bottom + int(6 * scale))
+        pygame.draw.rect(self.screen, theme.GOLD, line_rect, border_radius=line_rect.height // 2)
 
-        gold_text = med_font.render(f"◆ {game_state.player.gold} 金币", True, COLORS['GOLD'])
-        gold_rect = gold_text.get_rect(midleft=(int(self.width * 0.04), int(self.height * 0.08)))
-        self.screen.blit(gold_text, gold_rect)
+        theme.draw_badge(self.screen, (int(self.width * 0.04), int(self.height * 0.08)),
+                         f"◆ {game_state.player.gold} 金币", variant='gold', font=med_font,
+                         anchor='midleft', padding=12)
 
-        cats = [('all', '全部'), ('consumable', '消耗品'), ('enhance', '装备强化'), ('forge', '装备锻造')]
+        cats = [('all', '全部'), ('consumable', '消耗品'), ('enhance', '装备强化'),
+                ('forge', '装备锻造'), ('material', '材料合成')]
         tab_y = int(self.height * 0.14)
         tab_x = int(self.width * 0.04)
+        mouse = pygame.mouse.get_pos()
         for ci, (cat_key, cat_name) in enumerate(cats):
             tx = tab_x + ci * int(self.width * 0.12)
             is_active = (game_state.crafting_category == cat_key)
-            bg = (80, 70, 50) if is_active else COLORS['SLOT_BG_ALT']
-            bc = (200, 150, 80) if is_active else (80, 80, 100)
-            pygame.draw.rect(self.screen, bg, (tx, tab_y, int(self.width * 0.11), int(self.height * 0.04)))
-            pygame.draw.rect(self.screen, bc, (tx, tab_y, int(self.width * 0.11), int(self.height * 0.04)), 2)
-            self.buttons.append({'action': f'craft_cat_{cat_key}', 'rect': pygame.Rect(tx, tab_y, int(self.width * 0.11), int(self.height * 0.04))})
-            ts = small_font.render(cat_name, True, COLORS['WHITE'] if is_active else COLORS['LIGHT_GRAY'])
-            self.screen.blit(ts, ts.get_rect(center=(tx + int(self.width * 0.055), tab_y + int(self.height * 0.02))))
+            tab_rect = pygame.Rect(tx, tab_y, int(self.width * 0.11), int(self.height * 0.04))
+            theme.draw_button(self.screen, tab_rect, cat_name, small_font,
+                              variant='gold' if is_active else 'secondary',
+                              selected=is_active, hover=tab_rect.collidepoint(mouse),
+                              radius_px=theme.RADIUS_MD)
+            self.buttons.append({'action': f'craft_cat_{cat_key}', 'rect': tab_rect})
 
         recipes = get_recipes_by_category(game_state.crafting_category)
         list_y = int(self.height * 0.22)
@@ -409,14 +418,14 @@ class ProgressUIMixin:
             craft_ok, _craft_reason = can_craft(recipe, game_state.player, floor)
             can_afford = craft_ok
 
-            bg = (50, 50, 80) if is_sel else COLORS['PANEL_MID']
-            if not can_afford:
-                bg = (50, 30, 30)
-            bc = (200, 150, 80) if is_sel else (80, 80, 100)
-            pygame.draw.rect(self.screen, bg, (int(self.width * 0.04), iy, int(self.width * 0.92), item_h))
-            pygame.draw.rect(self.screen, bc, (int(self.width * 0.04), iy, int(self.width * 0.92), item_h), 2)
+            row_rect = pygame.Rect(int(self.width * 0.04), iy, int(self.width * 0.92), item_h)
+            theme.draw_card(self.screen, row_rect, selected=is_sel,
+                            accent=theme.GOLD if is_sel else None,
+                            fill=(54, 34, 36) if not can_afford else None,
+                            border=theme.DESTRUCTIVE if not can_afford else None,
+                            radius_px=theme.RADIUS_MD, shadow=False)
 
-            self.buttons.append({'action': f'craft_select_{ri}', 'rect': pygame.Rect(int(self.width * 0.04), iy, int(self.width * 0.92), item_h)})
+            self.buttons.append({'action': f'craft_select_{ri}', 'rect': row_rect})
 
             ns = med_font.render(recipe['name'], True, COLORS['WHITE'] if can_afford else (150, 100, 100))
             self.screen.blit(ns, (int(self.width * 0.06), iy + int(4 * scale)))
@@ -444,27 +453,30 @@ class ProgressUIMixin:
         btn_w = int(self.width * 0.15)
         btn_h = int(self.height * 0.05)
         btn_x = self.width // 2 - btn_w - 10
-        pygame.draw.rect(self.screen, (80, 60, 30), (btn_x, btn_y, btn_w, btn_h))
-        pygame.draw.rect(self.screen, (200, 150, 80), (btn_x, btn_y, btn_w, btn_h), 2)
-        self.buttons.append({'action': 'craft_execute', 'rect': pygame.Rect(btn_x, btn_y, btn_w, btn_h)})
-        cs = med_font.render("锻造！", True, COLORS['GOLD'])
-        self.screen.blit(cs, cs.get_rect(center=(btn_x + btn_w // 2, btn_y + btn_h // 2)))
+        craft_rect = pygame.Rect(btn_x, btn_y, btn_w, btn_h)
+        theme.draw_button(self.screen, craft_rect, "锻造！", med_font, variant='gold',
+                          hover=craft_rect.collidepoint(mouse), radius_px=theme.RADIUS_MD, shadow=True)
+        self.buttons.append({'action': 'craft_execute', 'rect': craft_rect})
 
         close_btn_x = self.width // 2 + 10
-        pygame.draw.rect(self.screen, (60, 40, 40), (close_btn_x, btn_y, btn_w, btn_h))
-        pygame.draw.rect(self.screen, (200, 100, 100), (close_btn_x, btn_y, btn_w, btn_h), 2)
-        self.buttons.append({'action': 'close_crafting', 'rect': pygame.Rect(close_btn_x, btn_y, btn_w, btn_h)})
-        close_s = med_font.render("关闭", True, (255, 150, 150))
-        self.screen.blit(close_s, close_s.get_rect(center=(close_btn_x + btn_w // 2, btn_y + btn_h // 2)))
+        close_rect = pygame.Rect(close_btn_x, btn_y, btn_w, btn_h)
+        theme.draw_button(self.screen, close_rect, "关闭", med_font, variant='destructive',
+                          hover=close_rect.collidepoint(mouse), radius_px=theme.RADIUS_MD)
+        self.buttons.append({'action': 'close_crafting', 'rect': close_rect})
 
-        self.draw_footer_hint("[↑↓] 选择  [Enter/鼠标] 锻造  [Tab] 切换分类  [ESC] 关闭", reserve_right=False)
+        hidden_below = max(0, len(recipes) - (start_row + max_visible))
+        scroll_hint = f"  ▼下方还有 {hidden_below} 项" if hidden_below > 0 else ""
+        if start_row > 0:
+            scroll_hint = f"  ▲上方 {start_row} 项" + scroll_hint
+        self.draw_footer_hint(
+            f"[↑↓/滚轮] 选择  [Enter/鼠标] 锻造  [Tab] 切换分类  [ESC] 关闭{scroll_hint}",
+            theme.MUTED_FG, reserve_right=False)
 
     def draw_talent_screen(self, game_state):
         """绘制天赋界面"""
         scale = get_ui_scale()
-        self.overlay.set_alpha(220)
-        self.overlay.fill(COLORS['OVERLAY'])
-        self.screen.blit(self.overlay, (0, 0))
+        theme.draw_page_backdrop(self.screen, self.overlay, self.width, self.height,
+                                 tint=(11, 12, 24), alpha=224, glow=(96, 78, 190), glow_alpha=32)
 
         from talents import (TALENT_TREES, TALENT_PCT_STATS, get_reset_cost,
                              get_talent_unlock_info, get_branch_invested_points,
@@ -482,7 +494,7 @@ class ProgressUIMixin:
         hovered_talent = None
         game_state.talent_tooltip_lines = []
 
-        title_surf = title_font.render("天赋", True, COLORS['GOLD'])
+        title_surf = title_font.render("天赋", True, theme.FOREGROUND)
         title_center_y = int(self.height * 0.045)
         title_rect = title_surf.get_rect(center=(self.width // 2, title_center_y))
         self.screen.blit(title_surf, title_rect)
@@ -554,11 +566,9 @@ class ProgressUIMixin:
             num_slots = num_talents + (1 if branch.get('ultimate') else 0)
             bg_h = (cards_top - top_y) + num_slots * card_h + (num_slots - 1) * card_gap + int(6 * scale)
             bg_rect = pygame.Rect(bx, top_y - int(2 * scale), col_width, bg_h)
-            bg_surf = pygame.Surface((bg_rect.w, bg_rect.h), pygame.SRCALPHA)
-            bg_surf.fill((bcolor[0]//8, bcolor[1]//8, bcolor[2]//8, 180))
-            self.screen.blit(bg_surf, bg_rect.topleft)
-            border_w = 3 if is_selected else 2
-            pygame.draw.rect(self.screen, bcolor, bg_rect, border_w, border_radius=6)
+            theme.draw_card(self.screen, bg_rect, selected=is_selected,
+                            fill=(bcolor[0] // 8, bcolor[1] // 8, bcolor[2] // 8),
+                            border=bcolor, radius_px=theme.RADIUS_LG, shadow=False)
             if is_selected:
                 indicator = small_font.render("▼", True, COLORS['GOLD'])
                 self.screen.blit(indicator, (bx + col_width // 2 - indicator.get_width() // 2, top_y + int(self.height * 0.035)))
@@ -595,19 +605,18 @@ class ProgressUIMixin:
                         card_color = (28, 28, 36, 210)
                 else:
                     card_color = (bcolor[0]//4, bcolor[1]//4, bcolor[2]//4, 200) if lvl > 0 else (30, 30, 40, 200)
-                card_surf = pygame.Surface((card_rect.w, card_rect.h), pygame.SRCALPHA)
-                card_surf.fill(card_color)
-                self.screen.blit(card_surf, card_rect.topleft)
                 if is_ultimate:
                     if lvl > 0:
-                        border_color = COLORS['GOLD']
+                        border_color = theme.GOLD
                     elif unlocked:
-                        border_color = (255, 200, 80)
+                        border_color = theme.WARNING
                     else:
-                        border_color = COLORS['GRAY']
+                        border_color = theme.MUTED_FG
                 else:
-                    border_color = COLORS['GOLD'] if can_learn else (bcolor[0]//2, bcolor[1]//2, bcolor[2]//2)
-                pygame.draw.rect(self.screen, border_color, card_rect, 2 if is_ultimate else 1, border_radius=4)
+                    border_color = theme.GOLD if can_learn else (bcolor[0] // 2, bcolor[1] // 2, bcolor[2] // 2)
+                theme.draw_card(self.screen, card_rect,
+                                fill=(card_color[0], card_color[1], card_color[2]),
+                                border=border_color, radius_px=theme.RADIUS_SM, shadow=False)
 
                 key_text = "[9]" if is_ultimate else f"[{ti+1}]"
                 key_color = COLORS['GOLD'] if (can_learn or (is_ultimate and lvl > 0)) else COLORS['GRAY']
@@ -744,11 +753,8 @@ class ProgressUIMixin:
                 tip_y = mouse_pos[1] - tip_h - 16
             tip_x = max(4, min(tip_x, self.width - tip_w - 4))
             tip_y = max(4, min(tip_y, self.height - tip_h - 4))
-            tip_bg = pygame.Surface((tip_w, tip_h), pygame.SRCALPHA)
-            tip_bg.fill((18, 16, 28, 238))
-            self.screen.blit(tip_bg, (tip_x, tip_y))
-            pygame.draw.rect(self.screen, hovered_talent['color'],
-                             (tip_x, tip_y, tip_w, tip_h), 2, border_radius=6)
+            theme.draw_dialog(self.screen, pygame.Rect(tip_x, tip_y, tip_w, tip_h),
+                              accent=hovered_talent['color'])
             draw_y = tip_y + pad
             for wl, color in wrapped:
                 self.screen.blit(small_font.render(wl, True, color), (tip_x + pad, draw_y))
@@ -784,9 +790,8 @@ class ProgressUIMixin:
         ACH_CARD_SEP_Y = 8
         ACH_CARD_SEP_X = 15
 
-        self.overlay.set_alpha(200)
-        self.overlay.fill(COLORS['OVERLAY'])
-        self.screen.blit(self.overlay, (0, 0))
+        theme.draw_page_backdrop(self.screen, self.overlay, self.width, self.height,
+                                 tint=(13, 12, 20), alpha=214, glow=(150, 118, 60), glow_alpha=30)
 
         title_font = get_font('TITLE')
         med_font = get_font('MEDIUM')
@@ -804,44 +809,42 @@ class ProgressUIMixin:
         cat_tab = getattr(game_state, 'ach_cat_tab', 0)
         rarity_tab = getattr(game_state, 'ach_rarity_tab', 0)
 
-        title = title_font.render("成就", True, COLORS['GOLD'])
-        self.screen.blit(title, title.get_rect(center=(self.width // 2, int(self.height * 0.05))))
+        title = title_font.render("成就", True, theme.FOREGROUND)
+        title_rect = title.get_rect(center=(self.width // 2, int(self.height * 0.05)))
+        self.screen.blit(title, title_rect)
+        line_w = max(int(54 * scale), title_rect.width // 3)
+        line_rect = pygame.Rect(0, 0, line_w, max(2, int(3 * scale)))
+        line_rect.center = (self.width // 2, title_rect.bottom + int(4 * scale))
+        pygame.draw.rect(self.screen, theme.GOLD, line_rect, border_radius=line_rect.height // 2)
 
         unlocked_count = sum(1 for a in all_ach if a['unlocked'])
         total_count = len(all_ach)
         stats_text = f"已解锁: {unlocked_count}/{total_count}"
-        stats_surf = med_font.render(stats_text, True, COLORS['LIGHT_GRAY'])
-        self.screen.blit(stats_surf, stats_surf.get_rect(center=(self.width // 2, int(self.height * 0.09))))
+        theme.draw_badge(self.screen, (self.width // 2, int(self.height * 0.09)), stats_text,
+                         variant='gold', font=med_font, anchor='center', padding=12)
 
         tab_y = int(self.height * 0.12)
         tab_x = int(self.width * 0.05)
         tab_w = int(self.width * 0.1)
         tab_h = int(self.height * 0.04)
         gap = int(self.width * 0.005)
+        mouse = pygame.mouse.get_pos()
 
-        self.buttons.append({
-            'action': 'ach_cat_0',
-            'rect': pygame.Rect(tab_x, tab_y, tab_w, tab_h),
-        })
-        bg = COLORS['SELECTED_BG'] if cat_tab == 0 else COLORS['PANEL_MID']
-        bc = COLORS['GOLD'] if cat_tab == 0 else (80, 80, 100)
-        pygame.draw.rect(self.screen, bg, (tab_x, tab_y, tab_w, tab_h))
-        pygame.draw.rect(self.screen, bc, (tab_x, tab_y, tab_w, tab_h), 2)
-        ts = small_font.render("全部分类", True, COLORS['WHITE'] if cat_tab == 0 else COLORS['LIGHT_GRAY'])
-        self.screen.blit(ts, ts.get_rect(center=(tab_x + tab_w // 2, tab_y + tab_h // 2)))
+        tab0_rect = pygame.Rect(tab_x, tab_y, tab_w, tab_h)
+        self.buttons.append({'action': 'ach_cat_0', 'rect': tab0_rect})
+        theme.draw_button(self.screen, tab0_rect, "全部分类", small_font,
+                          variant='gold' if cat_tab == 0 else 'secondary',
+                          selected=cat_tab == 0, hover=tab0_rect.collidepoint(mouse),
+                          radius_px=theme.RADIUS_MD)
 
         for ci, cat_name in enumerate(tabs_list[1:], 1):
             tx = tab_x + ci * (tab_w + gap)
-            self.buttons.append({
-                'action': f'ach_cat_{ci}',
-                'rect': pygame.Rect(tx, tab_y, tab_w, tab_h),
-            })
-            bg = COLORS['SELECTED_BG'] if cat_tab == ci else COLORS['PANEL_MID']
-            bc = COLORS['GOLD'] if cat_tab == ci else (80, 80, 100)
-            pygame.draw.rect(self.screen, bg, (tx, tab_y, tab_w, tab_h))
-            pygame.draw.rect(self.screen, bc, (tx, tab_y, tab_w, tab_h), 2)
-            ts = small_font.render(cat_name, True, COLORS['WHITE'] if cat_tab == ci else COLORS['LIGHT_GRAY'])
-            self.screen.blit(ts, ts.get_rect(center=(tx + tab_w // 2, tab_y + tab_h // 2)))
+            tab_rect = pygame.Rect(tx, tab_y, tab_w, tab_h)
+            self.buttons.append({'action': f'ach_cat_{ci}', 'rect': tab_rect})
+            theme.draw_button(self.screen, tab_rect, cat_name, small_font,
+                              variant='gold' if cat_tab == ci else 'secondary',
+                              selected=cat_tab == ci, hover=tab_rect.collidepoint(mouse),
+                              radius_px=theme.RADIUS_MD)
 
         rarity_y = tab_y + tab_h + int(self.height * 0.01)
         rarity_x = int(self.width * 0.05)
@@ -852,16 +855,12 @@ class ProgressUIMixin:
 
         for ri, rlabel in enumerate(rarity_labels):
             rx = rarity_x + ri * (rarity_w + rarity_gap)
-            self.buttons.append({
-                'action': f'ach_rarity_{ri}',
-                'rect': pygame.Rect(rx, rarity_y, rarity_w, rarity_h),
-            })
-            bg = COLORS['SELECTED_BG'] if rarity_tab == ri else COLORS['PANEL_MID']
-            bc = COLORS['GOLD'] if rarity_tab == ri else (80, 80, 100)
-            pygame.draw.rect(self.screen, bg, (rx, rarity_y, rarity_w, rarity_h))
-            pygame.draw.rect(self.screen, bc, (rx, rarity_y, rarity_w, rarity_h), 2)
-            rs = small_font.render(rlabel, True, COLORS['WHITE'] if rarity_tab == ri else COLORS['LIGHT_GRAY'])
-            self.screen.blit(rs, rs.get_rect(center=(rx + rarity_w // 2, rarity_y + rarity_h // 2)))
+            r_rect = pygame.Rect(rx, rarity_y, rarity_w, rarity_h)
+            self.buttons.append({'action': f'ach_rarity_{ri}', 'rect': r_rect})
+            theme.draw_button(self.screen, r_rect, rlabel, small_font,
+                              variant='default' if rarity_tab == ri else 'outline',
+                              selected=rarity_tab == ri, hover=r_rect.collidepoint(mouse),
+                              radius_px=theme.RADIUS_SM)
 
         filter_cat = None if cat_tab == 0 else tabs_list[cat_tab]
         filtered = []
@@ -915,14 +914,16 @@ class ProgressUIMixin:
 
             is_sel = (idx == selected_idx)
             is_unlocked = ach['unlocked']
-            card_color = (40, 35, 25) if is_unlocked else (30, 30, 40)
-            border_color = COLORS['GOLD'] if is_sel else (100, 100, 130)
-            if is_unlocked:
-                border_color = COLORS['ATK_UP'] if is_sel else COLORS['GOLD']
+            card_color = (44, 36, 24) if is_unlocked else theme.CARD
+            border_color = theme.GOLD if is_unlocked else theme.BORDER
+            if is_sel:
+                border_color = theme.SUCCESS if is_unlocked else theme.RING
 
             card_rect = pygame.Rect(cx, cy, card_w, card_h)
-            pygame.draw.rect(self.screen, card_color, card_rect)
-            pygame.draw.rect(self.screen, border_color, card_rect, 2)
+            theme.draw_card(self.screen, card_rect, selected=is_sel,
+                            fill=card_color, border=border_color,
+                            accent=theme.GOLD if is_unlocked else None,
+                            radius_px=theme.RADIUS_MD, shadow=False)
 
             left_x = cx + int(10 * scale)
             top_y = cy + card_pad
@@ -971,21 +972,21 @@ class ProgressUIMixin:
             bar_w = int(progress_w * 0.58)
             bar_h = max(8, int(row_h * 0.55))
             bar_y = prog_row_y + (row_h - bar_h) // 2
-            pygame.draw.rect(self.screen, COLORS['DARK_GRAY'], (left_x, bar_y, bar_w, bar_h))
-
             current = ach.get('current', 0)
             target = ach.get('target', '达成')
             if is_unlocked:
-                fill_w = bar_w
-                pygame.draw.rect(self.screen, COLORS['ATK_UP'], (left_x, bar_y, fill_w, bar_h))
-                prog_text = small_font.render("✓ 已完成", True, COLORS['ATK_UP'])
+                theme.draw_progress(self.screen, pygame.Rect(left_x, bar_y, bar_w, bar_h),
+                                    1.0, color=theme.SUCCESS)
+                prog_text = small_font.render("✓ 已完成", True, theme.SUCCESS)
             elif isinstance(target, int) and target > 0:
                 ratio = min(1.0, current / target) if target else 0
-                fill_w = int(bar_w * ratio)
-                pygame.draw.rect(self.screen, COLORS['BLUE'], (left_x, bar_y, fill_w, bar_h))
-                prog_text = small_font.render(f"{current}/{target}", True, COLORS['WHITE'])
+                theme.draw_progress(self.screen, pygame.Rect(left_x, bar_y, bar_w, bar_h),
+                                    ratio, color=theme.INFO)
+                prog_text = small_font.render(f"{current}/{target}", True, theme.FOREGROUND)
             else:
-                prog_text = small_font.render("条件未达成", True, COLORS['GRAY'])
+                theme.draw_progress(self.screen, pygame.Rect(left_x, bar_y, bar_w, bar_h),
+                                    0.0)
+                prog_text = small_font.render("条件未达成", True, theme.MUTED_FG)
 
             self.screen.blit(prog_text, prog_text.get_rect(
                 midright=(left_x + progress_w, prog_row_y + row_h // 2)))
@@ -1088,28 +1089,29 @@ class ProgressUIMixin:
         if toggle_x < int(8 * scale):
             toggle_x = close_btn_x + close_btn_w + gap
         toggle_rect = pygame.Rect(toggle_x, close_btn_y, toggle_w, close_btn_h)
-        pygame.draw.rect(self.screen, (45, 38, 65), toggle_rect)
-        pygame.draw.rect(self.screen, COLORS['GOLD'], toggle_rect, 2)
-        toggle_s = med_font.render(toggle_text, True, COLORS['WHITE'])
-        self.screen.blit(toggle_s, toggle_s.get_rect(center=toggle_rect.center))
+        theme.draw_button(self.screen, toggle_rect, toggle_text, med_font, variant='secondary',
+                          hover=toggle_rect.collidepoint(pygame.mouse.get_pos()),
+                          accent=theme.GOLD, radius_px=theme.RADIUS_MD)
         self.buttons.append({'action': 'toggle_status_detail', 'rect': toggle_rect})
 
         close_btn_img = self.equip_close_btn
+        close_btn_rect = pygame.Rect(close_btn_x, close_btn_y, close_btn_w, close_btn_h)
         if close_btn_img:
             close_btn_img = pygame.transform.scale(close_btn_img, (close_btn_w, close_btn_h))
             self.screen.blit(close_btn_img, (close_btn_x, close_btn_y))
         else:
-            pygame.draw.rect(self.screen, (80, 60, 30), (close_btn_x, close_btn_y, close_btn_w, close_btn_h))
-            pygame.draw.rect(self.screen, COLORS['GOLD'], (close_btn_x, close_btn_y, close_btn_w, close_btn_h), 2)
-        self.buttons.append({'action': 'close_player_status', 'rect': pygame.Rect(close_btn_x, close_btn_y, close_btn_w, close_btn_h)})
-        close_s = med_font.render("关闭 [ESC]", True, COLORS['WHITE'])
-        self.screen.blit(close_s, close_s.get_rect(center=(close_btn_x + close_btn_w // 2, close_btn_y + close_btn_h // 2)))
+            theme.draw_button(self.screen, close_btn_rect, "关闭 [ESC]", med_font, variant='gold',
+                              hover=close_btn_rect.collidepoint(pygame.mouse.get_pos()),
+                              radius_px=theme.RADIUS_MD)
+        self.buttons.append({'action': 'close_player_status', 'rect': close_btn_rect})
+        if close_btn_img:
+            close_s = med_font.render("关闭 [ESC]", True, COLORS['WHITE'])
+            self.screen.blit(close_s, close_s.get_rect(center=(close_btn_x + close_btn_w // 2, close_btn_y + close_btn_h // 2)))
 
     def draw_player_status_standalone(self, game_state):
         """独立绘制玩家状态界面（左侧头像 + 右侧属性 + 底部装备；Tab 可切换详细属性）"""
-        self.overlay.set_alpha(200)
-        self.overlay.fill(COLORS['OVERLAY'])
-        self.screen.blit(self.overlay, (0, 0))
+        theme.draw_page_backdrop(self.screen, self.overlay, self.width, self.height,
+                                 tint=(11, 13, 24), alpha=212, glow=(96, 78, 190), glow_alpha=30)
 
         title_font = get_font('TITLE')
         med_font = get_font('MEDIUM')

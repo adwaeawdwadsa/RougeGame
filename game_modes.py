@@ -278,6 +278,7 @@ def get_main_menu_options(game_state=None):
             options.append(('混沌模式', 'chaos'))
     except Exception:
         pass
+    options.append(('联机游戏', 'multiplayer'))
     options.extend([('新手教程', 'tutorial'), ('游戏设置', 'settings'), ('退出游戏', 'quit')])
     return options
 

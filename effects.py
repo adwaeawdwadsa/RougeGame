@@ -7,6 +7,7 @@ import os
 import pygame
 
 from settings import PATHS
+from game_clock import now_ms
 
 # origin 为特效锚点在归一化画布中的像素坐标(左上原点)，scale 为 720p 下的显示倍率
 EFFECT_DEFS = {
@@ -104,7 +105,7 @@ def spawn_battle_effect(game_state, name, x, y):
         'name': name,
         'x': max(0.02, min(0.98, float(x))),
         'y': max(0.16, min(0.70, float(y))),
-        'start_time': pygame.time.get_ticks(),
+        'start_time': now_ms(),
     }
     game_state.battle_effects.append(entry)
     if len(game_state.battle_effects) > 24:

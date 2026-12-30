@@ -9,7 +9,7 @@ from tests.helpers import make_game
 from data.classes import CLASSES
 from character import Player
 from crafting import (CRAFTING_RECIPES, can_craft, execute_craft, get_scaled_cost,
-                      count_item_in_inventory)
+                      count_item_in_inventory, get_recipes_by_category)
 from items import (_generate_equipment, create_item_instance, drop_random_item, equip_item,
                    generate_boss_drop, generate_class_equipment, generate_shop_inventory,
                    generate_starter_equipment, get_equip_allowed_classes, get_random_item_by_rarity,
@@ -445,7 +445,12 @@ class DivineForgeTests(unittest.TestCase):
         self.assertEqual(get_divine_blueprint_drop_chance(5), 0.0)
         self.assertGreater(get_divine_blueprint_drop_chance(10), 0.0)
         self.assertLess(get_divine_blueprint_drop_chance(10), 0.2)
-        self.assertLessEqual(get_divine_blueprint_drop_chance(80), 0.35)
+        self.assertLessEqual(get_divine_blueprint_drop_chance(80), 0.30)
+        # BOSS精魄掉落概率始终高于神品锻造图纸
+        from items import get_boss_essence_drop_chance
+        for floor in (1, 5, 6, 10, 15, 20, 30, 80):
+            self.assertGreater(get_boss_essence_drop_chance(floor),
+                               get_divine_blueprint_drop_chance(floor), floor)
         with patch('items.random.random', return_value=0.0):
             for floor in (1, 5):
                 drops = generate_boss_drop(floor=floor, player_class='warrior')
@@ -529,6 +534,121 @@ class DivineForgeTests(unittest.TestCase):
             else:
                 self.assertLess(counts.get('dagger' if cls == 'necromancer' else 'mace', 0) / 200, 0.5,
                                 (cls, counts))
+
+    def test_boss_drops_essence_material(self):
+        essence = ITEMS['boss_essence']
+        self.assertEqual(essence['name'], 'BOSS精魄')
+        self.assertEqual(essence['type'], 'material')
+        self.assertEqual(essence['rarity'], 'legendary')
+        self.assertTrue(os.path.exists(os.path.join(self.ITEM_DIR, essence['icon'])))
+        for floor, expected_qty in ((5, 1), (12, 2), (22, 3)):
+            drops = generate_boss_drop(floor=floor, player_class='warrior')
+            found = [it for it in drops if it.get('id') == 'boss_essence']
+            self.assertEqual(len(found), 1, floor)
+            self.assertEqual(found[0].get('quantity'), expected_qty, floor)
+        # BOSS精魄不会混入普通掉落/商店池
+        random.seed(2026)
+        for rarity in ('rare', 'epic', 'legendary'):
+            for _ in range(30):
+                self.assertNotEqual(get_random_item_by_rarity(rarity), 'boss_essence')
+        shop = generate_shop_inventory(floor=12, count=40, player_class='warrior')
+        self.assertFalse(any(it.get('id') == 'boss_essence' for it in shop))
+
+    def test_forge_boss_equipment_recipes(self):
+        recipes = {r['id']: r for r in CRAFTING_RECIPES if r['id'].startswith('forge_boss_')}
+        self.assertEqual(set(recipes), {'forge_boss_weapon', 'forge_boss_armor',
+                                        'forge_boss_accessory'})
+        for recipe in recipes.values():
+            self.assertEqual(recipe['category'], 'forge')
+            self.assertEqual(recipe['materials'].get('boss_essence'), 2)
+
+        random.seed(20261230)
+        for idx, cls in enumerate(CLASSES.keys()):
+            for rid, slot_kind in (('forge_boss_weapon', 'weapon'),
+                                   ('forge_boss_armor', 'armor'),
+                                   ('forge_boss_accessory', 'accessory')):
+                recipe = recipes[rid]
+                gs = make_game(idx, rebirth_count=2)
+                player = gs.player
+                gs.dungeon_floor = 8
+                player.gold = 5000
+
+                # 精魄不足时不能锻造且不扣金币
+                ok, msg = can_craft(recipe, player, 8)
+                self.assertFalse(ok)
+                self.assertIn('缺少材料', msg)
+                gold_before = player.gold
+                ok, msg, _ = execute_craft(recipe, player, gs)
+                self.assertFalse(ok)
+                self.assertEqual(player.gold, gold_before)
+
+                # 持有 2 个BOSS精魄后可打造对应传说装备/饰品
+                player.inventory.append(create_item_instance('boss_essence', quantity=2))
+                ok, msg = can_craft(recipe, player, 8)
+                self.assertTrue(ok, (cls, rid, msg))
+                cost = get_scaled_cost(recipe, 8)
+                ok, msg, _ = execute_craft(recipe, player, gs)
+                self.assertTrue(ok, (cls, rid, msg))
+                self.assertEqual(player.gold, gold_before - cost)
+                self.assertEqual(count_item_in_inventory(player, 'boss_essence'), 0)
+                crafted = [it for it in player.inventory
+                           if it.get('boss_forged') and it.get('type') == 'equipment']
+                self.assertEqual(len(crafted), 1, (cls, rid))
+                item = crafted[0]
+                self.assertEqual(item['rarity'], 'legendary')
+                self.assertIn('BOSS锻造', item['description'])
+                self.assertTrue(is_item_usable_by_class(item, cls), (cls, rid, item.get('name')))
+                if slot_kind == 'weapon':
+                    self.assertEqual(item.get('slot'), 'weapon')
+                elif slot_kind == 'armor':
+                    self.assertIn(item.get('slot'), ('armor', 'helmet', 'legs', 'boots'))
+                else:
+                    self.assertIn(item.get('slot'), ('ring', 'necklace'))
+                    self.assertEqual(get_accessory_icon_kind(item.get('icon')), item.get('slot'))
+
+    def test_craft_divine_blueprint_with_essence(self):
+        recipe = next(r for r in CRAFTING_RECIPES if r['id'] == 'craft_divine_blueprint')
+        self.assertEqual(recipe['category'], 'material')
+        self.assertEqual(recipe['materials'].get('forge_essence'), 60)
+        self.assertEqual(recipe['result_item_id'], 'blueprint_divine_weapon')
+        self.assertIn(recipe, get_recipes_by_category('material'))
+
+        gs = make_game(0, rebirth_count=2)
+        player = gs.player
+        gs.dungeon_floor = 8
+        player.gold = 3000
+
+        # 精粹不足时无法合成，且不扣金币
+        player.inventory.append(create_item_instance('forge_essence', quantity=59))
+        ok, msg = can_craft(recipe, player, 8)
+        self.assertFalse(ok)
+        self.assertIn('缺少材料', msg)
+        gold_before = player.gold
+        ok, msg, _ = execute_craft(recipe, player, gs)
+        self.assertFalse(ok)
+        self.assertEqual(player.gold, gold_before)
+        self.assertEqual(count_item_in_inventory(player, 'forge_essence'), 59)
+        self.assertEqual(count_item_in_inventory(player, 'blueprint_divine_weapon'), 0)
+
+        # 补足精粹后可合成图纸，并按层数扣除金币与材料
+        player.inventory.append(create_item_instance('forge_essence', quantity=1))
+        ok, msg = can_craft(recipe, player, 8)
+        self.assertTrue(ok, msg)
+        cost = get_scaled_cost(recipe, 8)
+        ok, msg, _ = execute_craft(recipe, player, gs)
+        self.assertTrue(ok, msg)
+        self.assertEqual(player.gold, gold_before - cost)
+        self.assertEqual(count_item_in_inventory(player, 'forge_essence'), 0)
+        self.assertEqual(count_item_in_inventory(player, 'blueprint_divine_weapon'), 1)
+
+        # 再次合成应叠加到同一图纸条目
+        player.inventory.append(create_item_instance('forge_essence', quantity=60))
+        ok, msg, _ = execute_craft(recipe, player, gs)
+        self.assertTrue(ok, msg)
+        self.assertEqual(count_item_in_inventory(player, 'blueprint_divine_weapon'), 2)
+        bp_entries = [it for it in player.inventory if it.get('id') == 'blueprint_divine_weapon']
+        self.assertEqual(len(bp_entries), 1)
+        self.assertEqual(bp_entries[0]['quantity'], 2)
 
     def test_forge_divine_armor_and_accessory(self):
         random.seed(20261219)

@@ -199,6 +199,15 @@ def generate_room_choices(floor, count=3, game_state=None):
     return chosen
 
 
+def _room_recipients(player, game_state):
+    """联机合作时返回 (所有存活队员, True)，单机返回 ([当前玩家], False)。"""
+    coop = len(getattr(game_state, 'players', {}) or {}) > 1
+    recipients = game_state.get_alive_players() if hasattr(game_state, 'get_alive_players') else [player]
+    if not recipients:
+        recipients = [player]
+    return recipients, coop
+
+
 def execute_room_effect(room_type, player, game_state):
     """执行房间效果，返回 (log_messages, trigger_battle, battle_is_elite)
     
@@ -239,45 +248,53 @@ def execute_room_effect(room_type, player, game_state):
         messages.append(("房间里似乎有什么在等待着你……", (100, 200, 255)))
         
     elif room_type == 'rest':
-        heal_amt = int(player.max_hp * 0.5)
-        mp_amt = int(player.max_mp * 0.5)
-        player.heal(heal_amt)
-        player.restore_mp(mp_amt)
-        messages.append((f"你在休息室安心休整，恢复了 {heal_amt} HP 和 {mp_amt} MP。", (100, 255, 150)))
+        recipients, coop = _room_recipients(player, game_state)
+        for recipient in recipients:
+            heal_amt = int(recipient.max_hp * 0.5)
+            mp_amt = int(recipient.max_mp * 0.5)
+            recipient.heal(heal_amt)
+            recipient.restore_mp(mp_amt)
+            if coop:
+                messages.append((f"{getattr(recipient, 'name', '队员')} 在休息室安心休整，恢复了 {heal_amt} HP 和 {mp_amt} MP。", (100, 255, 150)))
+            else:
+                messages.append((f"你在休息室安心休整，恢复了 {heal_amt} HP 和 {mp_amt} MP。", (100, 255, 150)))
         
     elif room_type == 'treasure':
         from items import (drop_random_item, get_random_item_by_rarity, create_item_instance,
-                           item_text_label, CLASS_ELEMENT_PREFERENCE)
-        player_class = getattr(player, 'char_class', None)
-        # 宝箱房间：提高稀有度
-        rarity_roll = random.random()
-        if rarity_roll < 0.1:
-            rarity = 'legendary'
-        elif rarity_roll < 0.3:
-            rarity = 'epic'
-        elif rarity_roll < 0.55:
-            rarity = 'rare'
-        else:
-            rarity = 'uncommon'
-        
-        item_id = get_random_item_by_rarity(rarity, player_class=player_class, class_bias=3.0)
-        if item_id:
-            item = create_item_instance(item_id, preferred_element=CLASS_ELEMENT_PREFERENCE.get(player_class))
-            if item:
-                player.inventory.append(item)
-                from items import ITEM_RARITY
-                color = ITEM_RARITY.get(rarity, {}).get('color', (255, 255, 255))
-                messages.append((f"◆ 宝箱中是 {item_text_label(item)}！", color))
+                           item_text_label, CLASS_ELEMENT_PREFERENCE, ITEM_RARITY)
+        # 联机合作: 宝箱奖励发给所有存活队员, 各自按职业生成一件物品
+        coop = len(getattr(game_state, 'players', {}) or {}) > 1
+        recipients = game_state.get_alive_players() if hasattr(game_state, 'get_alive_players') else [player]
+        if not recipients:
+            recipients = [player]
+        for recipient in recipients:
+            player_class = getattr(recipient, 'char_class', None)
+            # 宝箱房间：提高稀有度
+            rarity_roll = random.random()
+            if rarity_roll < 0.1:
+                rarity = 'legendary'
+            elif rarity_roll < 0.3:
+                rarity = 'epic'
+            elif rarity_roll < 0.55:
+                rarity = 'rare'
             else:
+                rarity = 'uncommon'
+            item = None
+            item_id = get_random_item_by_rarity(rarity, player_class=player_class, class_bias=3.0)
+            if item_id:
+                item = create_item_instance(item_id,
+                                            preferred_element=CLASS_ELEMENT_PREFERENCE.get(player_class))
+            if item is None:
                 item = drop_random_item(game_state.dungeon_floor, player_class=player_class)
-                if item:
-                    player.inventory.append(item)
-                    messages.append((f"宝箱中是 {item_text_label(item)}。", (255, 215, 0)))
-        else:
-            item = drop_random_item(game_state.dungeon_floor, player_class=player_class)
-            if item:
-                player.inventory.append(item)
-                messages.append((f"宝箱中是 {item_text_label(item)}。", (255, 215, 0)))
+            if not item:
+                continue
+            recipient.inventory.append(item)
+            color = ITEM_RARITY.get(item.get('rarity', rarity), {}).get('color', (255, 215, 0))
+            if coop:
+                messages.append((f"◆ 宝箱中为 {getattr(recipient, 'name', '队员')} 开出 {item_text_label(item)}！",
+                                 color))
+            else:
+                messages.append((f"◆ 宝箱中是 {item_text_label(item)}！", color))
                 
     elif room_type == 'forge':
         # 进入锻造界面: 初始化分类/选中项/滚动, 与快捷入口 [C] 保持一致
@@ -288,134 +305,174 @@ def execute_room_effect(room_type, player, game_state):
         messages.append(("你进入了锻造室，可以在此强化装备。", (200, 150, 80)))
         
     elif room_type == 'library':
-        exp = random.randint(50, 100) + game_state.dungeon_floor * 10
-        player.gain_exp(exp)
-        messages.append((f"你在图书馆研读古籍，获得 {exp} 点经验！", (150, 100, 255)))
+        recipients, coop = _room_recipients(player, game_state)
+        for recipient in recipients:
+            exp = random.randint(50, 100) + game_state.dungeon_floor * 10
+            recipient.gain_exp(exp)
+            if coop:
+                messages.append((f"{getattr(recipient, 'name', '队员')} 在图书馆研读古籍，获得 {exp} 点经验！", (150, 100, 255)))
+            else:
+                messages.append((f"你在图书馆研读古籍，获得 {exp} 点经验！", (150, 100, 255)))
         
     elif room_type == 'inn':
+        recipients, coop = _room_recipients(player, game_state)
         cost = 30 + game_state.dungeon_floor * 5
-        if player.gold >= cost:
-            player.gold -= cost
-            player.heal(player.max_hp)
-            player.restore_mp(player.max_mp)
-            messages.append((f"你花费 {cost} 金币在旅馆休息，完全恢复了HP和MP！", (255, 180, 120)))
-        else:
-            messages.append((f"旅馆需要 {cost} 金币，你的金币不够。只能在门口小憩。", (255, 120, 120)))
-            player.heal(int(player.max_hp * 0.2))
-            player.restore_mp(int(player.max_mp * 0.2))
+        for recipient in recipients:
+            who = getattr(recipient, 'name', '队员')
+            if recipient.gold >= cost:
+                recipient.gold -= cost
+                recipient.heal(recipient.max_hp)
+                recipient.restore_mp(recipient.max_mp)
+                if coop:
+                    messages.append((f"{who} 花费 {cost} 金币在旅馆休息，完全恢复了HP和MP！", (255, 180, 120)))
+                else:
+                    messages.append((f"你花费 {cost} 金币在旅馆休息，完全恢复了HP和MP！", (255, 180, 120)))
+            else:
+                if coop:
+                    messages.append((f"旅馆需要 {cost} 金币，{who} 的金币不够，只能在门口小憩。", (255, 120, 120)))
+                else:
+                    messages.append((f"旅馆需要 {cost} 金币，你的金币不够。只能在门口小憩。", (255, 120, 120)))
+                recipient.heal(int(recipient.max_hp * 0.2))
+                recipient.restore_mp(int(recipient.max_mp * 0.2))
     
     elif room_type == 'arena':
         # 竞技场已在上面处理，这里不应该到达
         pass
     
     elif room_type == 'altar':
-        # 祭坛：献祭金币换祝福
-        cost = min(player.gold, 50 + game_state.dungeon_floor * 20)
-        if cost >= 30:
-            player.gold -= cost
-            blessings = [
-                ('attack', random.randint(3, 8), '攻击力'),
-                ('defense', random.randint(2, 6), '防御力'),
-                ('max_hp', random.randint(10, 25), '最大HP'),
-                ('max_mp', random.randint(8, 20), '最大MP'),
-                ('speed', random.randint(1, 3), '速度'),
-            ]
-            stat, val, name = random.choice(blessings)
-            if stat == 'max_hp':
-                player.max_hp += val
-                player.hp += val
-            elif stat == 'max_mp':
-                player.max_mp += val
-                player.mp += val
-            else:
-                setattr(player, stat, getattr(player, stat) + val)
-            messages.append((f"祭 你献祭了 {cost} 金币，获得了{name} +{val}的祝福！", (180, 100, 255)))
-        else:
+        # 祭坛：献祭金币换祝福（联机时每名存活队员各自按自己的金币献祭）
+        recipients, coop = _room_recipients(player, game_state)
+        any_blessing = False
+        for recipient in recipients:
+            who = getattr(recipient, 'name', '队员')
+            cost = min(recipient.gold, 50 + game_state.dungeon_floor * 20)
+            if cost >= 30:
+                recipient.gold -= cost
+                blessings = [
+                    ('attack', random.randint(3, 8), '攻击力'),
+                    ('defense', random.randint(2, 6), '防御力'),
+                    ('max_hp', random.randint(10, 25), '最大HP'),
+                    ('max_mp', random.randint(8, 20), '最大MP'),
+                    ('speed', random.randint(1, 3), '速度'),
+                ]
+                stat, val, name = random.choice(blessings)
+                if stat == 'max_hp':
+                    recipient.max_hp += val
+                    recipient.hp += val
+                elif stat == 'max_mp':
+                    recipient.max_mp += val
+                    recipient.mp += val
+                else:
+                    setattr(recipient, stat, getattr(recipient, stat) + val)
+                any_blessing = True
+                if coop:
+                    messages.append((f"祭 {who} 献祭了 {cost} 金币，获得了{name} +{val}的祝福！", (180, 100, 255)))
+                else:
+                    messages.append((f"祭 你献祭了 {cost} 金币，获得了{name} +{val}的祝福！", (180, 100, 255)))
+            elif not coop:
+                messages.append(("金币太少，祭坛没有回应。", (150, 150, 150)))
+        if coop and not any_blessing:
             messages.append(("金币太少，祭坛没有回应。", (150, 150, 150)))
     
     elif room_type == 'secret':
-        # 隐秘房间：随机获得稀有奖励
-        roll = random.random()
-        if roll < 0.4:
-            # 获得稀有装备
-            from items import (get_random_item_by_rarity, create_item_instance,
-                               item_text_label, CLASS_ELEMENT_PREFERENCE)
-            rarity = random.choice(['epic', 'legendary'])
-            player_class = getattr(player, 'char_class', None)
-            item_id = get_random_item_by_rarity(
-                rarity, player_class=player_class, class_bias=3.0)
-            if item_id:
-                item = create_item_instance(item_id, preferred_element=CLASS_ELEMENT_PREFERENCE.get(player_class))
-                if item:
-                    player.inventory.append(item)
-                    from items import ITEM_RARITY
-                    color = ITEM_RARITY.get(rarity, {}).get('color', (255, 255, 255))
-                    messages.append((f"◆ 隐秘房间中发现了 {item_text_label(item)}！", color))
-        elif roll < 0.7:
-            # 大量金币
-            gold = random.randint(100, 300) + game_state.dungeon_floor * 20
-            player.gold += gold
-            messages.append((f"◆ 隐秘房间中发现了 {gold} 金币！", (255, 215, 0)))
-        elif roll < 0.9:
-            # 永久属性提升
-            stat = random.choice(['attack', 'defense', 'speed'])
-            val = random.randint(1, 3)
-            setattr(player, stat, getattr(player, stat) + val)
-            stat_names = {'attack': '攻击力', 'defense': '防御力', 'speed': '速度'}
-            messages.append((f"◆ 神秘力量涌入体内！{stat_names[stat]} +{val}！", (255, 255, 100)))
-        else:
-            messages.append(("这个隐秘房间空无一物...", (150, 150, 150)))
-    
-    elif room_type == 'training':
-        # 训练场：安全获得经验
-        exp = random.randint(20, 40) + game_state.dungeon_floor * 5
-        player.gain_exp(exp)
-        messages.append((f"◆ 你在训练场练习，获得了 {exp} 点经验！", (150, 200, 255)))
-
-    elif room_type == 'hidden':
-        # 隐藏房间：随机触发非凡奖励
-        roll = random.random()
-        if roll < 0.35:
-            # 永久属性大幅提升
-            stat = random.choice(['attack', 'defense', 'speed', 'max_hp', 'max_mp'])
-            val = random.randint(5, 12) + game_state.dungeon_floor
-            if stat == 'max_hp':
-                player.max_hp += val
-                player.hp += val
-            elif stat == 'max_mp':
-                player.max_mp += val
-                player.mp += val
-            else:
-                setattr(player, stat, getattr(player, stat) + val)
-            stat_names = {'attack': '攻击力', 'defense': '防御力', 'speed': '速度', 'max_hp': '最大HP', 'max_mp': '最大MP'}
-            messages.append((f"◆ 隐藏房间的神秘力量涌入！{stat_names[stat]} 永久 +{val}！", (200, 150, 255)))
-        elif roll < 0.7:
-            # 获得传说装备
-            from items import (get_random_item_by_rarity, create_item_instance, ITEM_RARITY,
-                               item_text_label, CLASS_ELEMENT_PREFERENCE)
-            player_class = getattr(player, 'char_class', None)
-            item_id = get_random_item_by_rarity('legendary', player_class=player_class, class_bias=3.0)
-            if item_id:
-                item = create_item_instance(item_id, preferred_element=CLASS_ELEMENT_PREFERENCE.get(player_class))
-                if item:
-                    player.inventory.append(item)
-                    color = ITEM_RARITY.get('legendary', {}).get('color', (255, 215, 0))
-                    messages.append((f"◆ 隐藏房间中闪烁着光芒，获得 {item_text_label(item)}！", color))
-            else:
-                # 退回史诗
-                item_id = get_random_item_by_rarity('epic', player_class=player_class, class_bias=3.0)
+        # 隐秘房间：随机获得稀有奖励（联机时每名存活队员各得一份）
+        recipients, coop = _room_recipients(player, game_state)
+        for recipient in recipients:
+            who = getattr(recipient, 'name', '队员')
+            prefix = f"{who}：" if coop else ""
+            roll = random.random()
+            if roll < 0.4:
+                # 获得稀有装备
+                from items import (get_random_item_by_rarity, create_item_instance,
+                                   item_text_label, CLASS_ELEMENT_PREFERENCE)
+                rarity = random.choice(['epic', 'legendary'])
+                player_class = getattr(recipient, 'char_class', None)
+                item_id = get_random_item_by_rarity(
+                    rarity, player_class=player_class, class_bias=3.0)
                 if item_id:
                     item = create_item_instance(item_id, preferred_element=CLASS_ELEMENT_PREFERENCE.get(player_class))
                     if item:
-                        player.inventory.append(item)
-                        messages.append((f"◆ 隐藏房间中获得 {item_text_label(item)}！", (180, 100, 255)))
-        else:
-            # 恢复满血并给予金币
-            player.heal(player.max_hp)
-            player.restore_mp(player.max_mp)
-            gold = 200 + game_state.dungeon_floor * 30
-            player.gold += gold
-            messages.append((f"◆ 隐藏房间中充满魔力，你完全恢复了状态，并获得 {gold} 金币！", (200, 150, 255)))
+                        recipient.inventory.append(item)
+                        from items import ITEM_RARITY
+                        color = ITEM_RARITY.get(rarity, {}).get('color', (255, 255, 255))
+                        messages.append((f"◆ 隐秘房间中发现了 {item_text_label(item)}！{prefix}", color))
+            elif roll < 0.7:
+                # 大量金币
+                gold = random.randint(100, 300) + game_state.dungeon_floor * 20
+                recipient.gold += gold
+                messages.append((f"◆ 隐秘房间中发现了 {gold} 金币！{prefix}", (255, 215, 0)))
+            elif roll < 0.9:
+                # 永久属性提升
+                stat = random.choice(['attack', 'defense', 'speed'])
+                val = random.randint(1, 3)
+                setattr(recipient, stat, getattr(recipient, stat) + val)
+                stat_names = {'attack': '攻击力', 'defense': '防御力', 'speed': '速度'}
+                messages.append((f"◆ 神秘力量涌入体内！{stat_names[stat]} +{val}！{prefix}", (255, 255, 100)))
+            else:
+                if not coop:
+                    messages.append(("这个隐秘房间空无一物...", (150, 150, 150)))
+        if coop and not messages:
+            messages.append(("这个隐秘房间空无一物...", (150, 150, 150)))
+    
+    elif room_type == 'training':
+        # 训练场：安全获得经验（联机时全队共享）
+        recipients, coop = _room_recipients(player, game_state)
+        for recipient in recipients:
+            exp = random.randint(20, 40) + game_state.dungeon_floor * 5
+            recipient.gain_exp(exp)
+            if coop:
+                messages.append((f"◆ {getattr(recipient, 'name', '队员')} 在训练场练习，获得了 {exp} 点经验！", (150, 200, 255)))
+            else:
+                messages.append((f"◆ 你在训练场练习，获得了 {exp} 点经验！", (150, 200, 255)))
+
+    elif room_type == 'hidden':
+        # 隐藏房间：随机触发非凡奖励（联机时每名存活队员各得一份）
+        recipients, coop = _room_recipients(player, game_state)
+        for recipient in recipients:
+            who = getattr(recipient, 'name', '队员')
+            prefix = f"{who}：" if coop else ""
+            roll = random.random()
+            if roll < 0.35:
+                # 永久属性大幅提升
+                stat = random.choice(['attack', 'defense', 'speed', 'max_hp', 'max_mp'])
+                val = random.randint(5, 12) + game_state.dungeon_floor
+                if stat == 'max_hp':
+                    recipient.max_hp += val
+                    recipient.hp += val
+                elif stat == 'max_mp':
+                    recipient.max_mp += val
+                    recipient.mp += val
+                else:
+                    setattr(recipient, stat, getattr(recipient, stat) + val)
+                stat_names = {'attack': '攻击力', 'defense': '防御力', 'speed': '速度', 'max_hp': '最大HP', 'max_mp': '最大MP'}
+                messages.append((f"◆ 隐藏房间的神秘力量涌入！{stat_names[stat]} 永久 +{val}！{prefix}", (200, 150, 255)))
+            elif roll < 0.7:
+                # 获得传说装备
+                from items import (get_random_item_by_rarity, create_item_instance, ITEM_RARITY,
+                                   item_text_label, CLASS_ELEMENT_PREFERENCE)
+                player_class = getattr(recipient, 'char_class', None)
+                item_id = get_random_item_by_rarity('legendary', player_class=player_class, class_bias=3.0)
+                if item_id:
+                    item = create_item_instance(item_id, preferred_element=CLASS_ELEMENT_PREFERENCE.get(player_class))
+                    if item:
+                        recipient.inventory.append(item)
+                        color = ITEM_RARITY.get('legendary', {}).get('color', (255, 215, 0))
+                        messages.append((f"◆ 隐藏房间中闪烁着光芒，获得 {item_text_label(item)}！{prefix}", color))
+                else:
+                    # 退回史诗
+                    item_id = get_random_item_by_rarity('epic', player_class=player_class, class_bias=3.0)
+                    if item_id:
+                        item = create_item_instance(item_id, preferred_element=CLASS_ELEMENT_PREFERENCE.get(player_class))
+                        if item:
+                            recipient.inventory.append(item)
+                            messages.append((f"◆ 隐藏房间中获得 {item_text_label(item)}！{prefix}", (180, 100, 255)))
+            else:
+                # 恢复满血并给予金币
+                recipient.heal(recipient.max_hp)
+                recipient.restore_mp(recipient.max_mp)
+                gold = 200 + game_state.dungeon_floor * 30
+                recipient.gold += gold
+                messages.append((f"◆ 隐藏房间中充满魔力，完全恢复了状态，并获得 {gold} 金币！{prefix}", (200, 150, 255)))
 
     elif room_type == 'boss_chamber':
         # BOSS密室：直接进入BOSS战，胜利后给双倍奖励
@@ -426,19 +483,32 @@ def execute_room_effect(room_type, player, game_state):
         game_state._boss_chamber_active = True
 
     elif room_type == 'treasure_vault':
-        # 宝藏密室：大量金币与稀有宝石
-        gold = random.randint(500, 1000) + game_state.dungeon_floor * 80
-        player.gold += gold
-        messages.append((f"◆ 宝藏密室中闪闪发光，你获得了 {gold} 金币！", (255, 215, 0)))
-        # 宝石：永久元素抗性，写入战斗实际读取的element_resist
+        # 宝藏密室：大量金币与稀有宝石（联机时全队共享）
+        coop = len(getattr(game_state, 'players', {}) or {}) > 1
+        recipients = game_state.get_alive_players() if hasattr(game_state, 'get_alive_players') else [player]
+        if not recipients:
+            recipients = [player]
         bonus_keys = ['fire_resist', 'ice_resist', 'lightning_resist', 'poison_resist', 'shadow_resist']
-        key = random.choice(bonus_keys)
-        value = random.randint(3, 8)
-        elem = key.replace('_resist', '')
-        if not hasattr(player, 'element_resist'):
-            player.element_resist = {}
-        player.element_resist[elem] = player.element_resist.get(elem, 0) + value
-        name_map = {'fire_resist': '火焰抗性', 'ice_resist': '冰霜抗性', 'lightning_resist': '雷电抗性', 'poison_resist': '毒素抗性', 'shadow_resist': '暗影抗性'}
-        messages.append((f"◆ 你还获得了宝石：{name_map[key]} +{value}（永久）！", (150, 200, 255)))
+        name_map = {'fire_resist': '火焰抗性', 'ice_resist': '冰霜抗性', 'lightning_resist': '雷电抗性',
+                    'poison_resist': '毒素抗性', 'shadow_resist': '暗影抗性'}
+        for recipient in recipients:
+            gold = random.randint(500, 1000) + game_state.dungeon_floor * 80
+            recipient.gold += gold
+            if coop:
+                who = getattr(recipient, 'name', '队员')
+                messages.append((f"◆ 宝藏密室中闪闪发光，{who} 获得了 {gold} 金币！", (255, 215, 0)))
+            else:
+                messages.append((f"◆ 宝藏密室中闪闪发光，你获得了 {gold} 金币！", (255, 215, 0)))
+            # 宝石：永久元素抗性，写入战斗实际读取的element_resist
+            key = random.choice(bonus_keys)
+            value = random.randint(3, 8)
+            elem = key.replace('_resist', '')
+            if not hasattr(recipient, 'element_resist'):
+                recipient.element_resist = {}
+            recipient.element_resist[elem] = recipient.element_resist.get(elem, 0) + value
+            if coop:
+                messages.append((f"◆ {who} 还获得了宝石：{name_map[key]} +{value}（永久）！", (150, 200, 255)))
+            else:
+                messages.append((f"◆ 你还获得了宝石：{name_map[key]} +{value}（永久）！", (150, 200, 255)))
     
     return messages, trigger_battle, battle_is_elite

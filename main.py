@@ -1,14 +1,18 @@
+import os
+# 显示系统输入法候选栏（需在 pygame/SDL 初始化前设置）
+os.environ.setdefault('SDL_IME_SHOW_UI', '1')
 import pygame
 import sys
-import os
 from collections import OrderedDict
 from settings import SCREEN_WIDTH, SCREEN_HEIGHT, FPS, SCREEN_SIZES, WINDOW_MODES, PATHS, MIN_WINDOW_WIDTH, MIN_WINDOW_HEIGHT
 from game_state import GameState
 from ui import UIRenderer, ACH_CARD_H_FRAC, ACH_CARD_SEP_Y, ACH_COLS
 from combat import CombatSystem
-from utils import load_settings, save_settings, reset_settings
+from utils import load_settings, save_settings, reset_settings, center_window, get_settings_scroll_metrics
 import character
-from action_dispatch import dispatch_action, update_hover_selection, handle_mouse_wheel
+from action_dispatch import (dispatch_action, update_hover_selection, handle_mouse_wheel,
+                             PAUSE_MENU_OPTIONS, SETTINGS_ITEMS, is_in_multiplayer,
+                             get_multiplayer_menu_options)
 from combat_loop import CombatLoop
 
 def create_screen(size_index, window_mode_index=0):
@@ -30,12 +34,135 @@ def apply_volume_settings(settings):
         sounds.init_volume(sound_vol)
     except Exception:
         pass
+    try:
+        from music_manager import get_music_manager
+        get_music_manager().configure(settings)
+    except Exception:
+        pass
+
+
+def is_chat_open_key(game_state, event):
+    """判断按键是否应打开联机聊天框。
+
+    战斗中 Enter 用于执行行动，因此战斗中统一用 T 打开聊天；
+    探索状态保留 Enter/T 两种方式。
+    """
+    if event.type != pygame.KEYDOWN:
+        return False
+    if not is_in_multiplayer(game_state):
+        return False
+    if getattr(game_state, 'state', None) != 'game':
+        return False
+    if getattr(game_state, 'active_menu', None) not in (None, 'action'):
+        return False
+    if len(getattr(game_state, 'players', {}) or {}) <= 1:
+        return False
+    if event.key == pygame.K_t:
+        return True
+    if not getattr(game_state, 'battle_active', False) and event.key in (pygame.K_RETURN, pygame.K_KP_ENTER):
+        return True
+    return False
+
+
+def _append_chat_input_text(game_state, text):
+    cleaned = str(text or '').replace('\n', ' ').replace('\r', '')
+    if not cleaned:
+        return False
+    cur = getattr(game_state, 'chat_input_text', '') or ''
+    if len(cur) >= 80:
+        return False
+    game_state.chat_input_text = (cur + cleaned)[:80]
+    return True
+
+
+def handle_text_input_event(game_state, event):
+    """处理 TEXTINPUT：统一接收键盘/中文输入法提交的文本。"""
+    text = str(getattr(event, 'text', '') or '')
+    if getattr(game_state, 'chat_input_active', False):
+        appended = _append_chat_input_text(game_state, text)
+        game_state.chat_ime_text = ''
+        game_state.chat_ime_active = False
+        if appended:
+            game_state.chat_last_textinput_ts = pygame.time.get_ticks()
+        return True
+    if getattr(game_state, 'mp_password_modal_active', False):
+        cleaned = text.replace('\n', '').replace('\r', '')
+        cur = getattr(game_state, 'mp_password_input', '') or ''
+        if cleaned and len(cur) < 16:
+            game_state.mp_password_input = (cur + cleaned)[:16]
+            game_state.mp_password_last_textinput_ts = pygame.time.get_ticks()
+        game_state.mp_password_ime_text = ''
+        return True
+    if getattr(game_state, 'state', None) == 'multiplayer_join':
+        from multiplayer_session import append_join_field_text
+        appended = append_join_field_text(game_state, text)
+        game_state.mp_join_ime_text = ''
+        if appended:
+            game_state.mp_join_last_textinput_ts = pygame.time.get_ticks()
+        return True
+    return False
+
+
+def handle_text_editing_event(game_state, event):
+    """处理 TEXTEDITING：记录输入法组合中的临时文本，用于界面预览。"""
+    text = str(getattr(event, 'text', '') or '')
+    if getattr(game_state, 'chat_input_active', False):
+        game_state.chat_ime_text = text
+        game_state.chat_ime_active = bool(text)
+        return True
+    if getattr(game_state, 'mp_password_modal_active', False):
+        game_state.mp_password_ime_text = text
+        return True
+    if getattr(game_state, 'state', None) == 'multiplayer_join':
+        game_state.mp_join_ime_text = text
+        return True
+    return False
+
+
+def handle_chat_input_keydown(game_state, event, ui, screen, sound):
+    """聊天输入激活时的按键处理：拦截全部按键，兼容输入法组合与回车提交防抖。"""
+    if getattr(game_state, 'chat_ime_text', '') or getattr(game_state, 'chat_ime_active', False):
+        # 输入法组合中：交给输入法处理，避免 Enter/Backspace 等误触发发送或删字
+        if event.key == pygame.K_ESCAPE:
+            game_state.chat_ime_text = ''
+            game_state.chat_ime_active = False
+        return True
+    if event.key == pygame.K_ESCAPE:
+        dispatch_action('chat_cancel', game_state, ui, screen, sound)
+    elif event.key in (pygame.K_RETURN, pygame.K_KP_ENTER):
+        now = pygame.time.get_ticks()
+        last = int(getattr(game_state, 'chat_last_textinput_ts', 0) or 0)
+        if now - last < 180:
+            # 刚提交输入法文本后的回车仅用于上屏，不立即发送
+            return True
+        dispatch_action('chat_send', game_state, ui, screen, sound)
+    elif event.key == pygame.K_BACKSPACE:
+        game_state.chat_input_text = (getattr(game_state, 'chat_input_text', '') or '')[:-1]
+    return True
+
+
+def sync_ime_candidate_rect(game_state, ui):
+    """把输入法候选框锚定到当前文本框位置。"""
+    rect = None
+    if getattr(game_state, 'chat_input_active', False):
+        rect = getattr(ui, 'chat_input_rect', None)
+    elif getattr(game_state, 'mp_password_modal_active', False):
+        rect = getattr(ui, 'mp_modal_input_rect', None)
+    elif getattr(game_state, 'state', None) == 'multiplayer_join':
+        rect = getattr(ui, 'mp_join_field_rect', None)
+    if rect is not None:
+        try:
+            from utils import set_ime_input_rect
+            set_ime_input_rect(rect)
+        except Exception:
+            pass
 
 def main():
     pygame.init()
     pygame.mixer.init()
     
     screen = pygame.display.set_mode((SCREEN_WIDTH, SCREEN_HEIGHT), pygame.RESIZABLE)
+    center_window(SCREEN_WIDTH, SCREEN_HEIGHT)
     pygame.display.set_caption("肉鸽RPG")
     
     icon_path = os.path.join(PATHS['UI'], 'icon.png')
@@ -101,6 +228,9 @@ def main():
 
     while game_state.running:
         for event in pygame.event.get():
+            if getattr(game_state, 'mp_reconnecting', False) and \
+                    event.type not in (pygame.QUIT, pygame.VIDEORESIZE):
+                continue
             if event.type == pygame.QUIT:
                 game_state.record_mode_result()
                 game_state.running = False
@@ -130,19 +260,35 @@ def main():
                     if event.button == 1:
                         # 设置界面: 鼠标点击音量滑块直接按位置设置音量
                         if game_state.state == 'settings':
-                            slider_rect = getattr(ui, 'settings_slider_rect', None)
-                            track = getattr(ui, 'settings_slider_track', None)
-                            if slider_rect and track and slider_rect.collidepoint(mouse_pos):
-                                slider_x, slider_width = track
-                                ratio = (mouse_pos[0] - slider_x) / max(1, slider_width)
-                                value = max(0, min(100, int(round(ratio * 20) * 5)))
-                                game_state.settings['sound_volume'] = value
-                                game_state.settings_selection = 0
-                                apply_volume_settings(game_state.settings)
-                                if button_click_sound:
-                                    button_click_sound.set_volume(value / 100.0)
-                                    button_click_sound.play()
+                            from music_manager import get_music_manager
+                            login_modal = get_music_manager().netease.login_active
+                            if login_modal:
                                 handled = True
+                                for button in ui.buttons:
+                                    if button['action'].startswith('music_login_') and button['rect'].collidepoint(mouse_pos):
+                                        if button_click_sound:
+                                            button_click_sound.play()
+                                        ui.set_pressed(button['action'])
+                                        dispatch_action(button['action'], game_state, ui, screen, button_click_sound)
+                                        break
+                            else:
+                                slider_map = getattr(ui, 'settings_slider_rects', None) or {}
+                                for slider_key, (slider_rect, track) in slider_map.items():
+                                    if not (slider_rect and track and slider_rect.collidepoint(mouse_pos)):
+                                        continue
+                                    slider_x, slider_width = track
+                                    ratio = (mouse_pos[0] - slider_x) / max(1, slider_width)
+                                    value = max(0, min(100, int(round(ratio * 20) * 5)))
+                                    game_state.settings[slider_key] = value
+                                    item_idx = next((i for i, it in enumerate(SETTINGS_ITEMS)
+                                                     if it.get('key') == slider_key), 0)
+                                    game_state.settings_selection = item_idx
+                                    apply_volume_settings(game_state.settings)
+                                    if button_click_sound and slider_key == 'sound_volume':
+                                        button_click_sound.set_volume(value / 100.0)
+                                        button_click_sound.play()
+                                    handled = True
+                                    break
                         for button in ([] if handled else ui.buttons):
                             if button['rect'].collidepoint(mouse_pos):
                                 if button_click_sound:
@@ -157,12 +303,42 @@ def main():
                 if event.button == 1:
                     ui.clear_pressed()
                             
+            elif event.type == pygame.TEXTINPUT:
+                # 联机聊天/房间密码/加入表单: 统一接收键盘与中文输入法提交文本
+                handle_text_input_event(game_state, event)
+
+            elif event.type == pygame.TEXTEDITING:
+                # 输入法组合预览（拼音/候选阶段）
+                handle_text_editing_event(game_state, event)
+
             elif event.type == pygame.KEYDOWN:
+                # 联机聊天输入中: 拦截全部按键, 避免触发其他快捷键
+                if getattr(game_state, 'chat_input_active', False):
+                    handle_chat_input_keydown(game_state, event, ui, screen, button_click_sound)
+                    continue
+
+                # 联机大厅房间密码输入中: 拦截全部按键
+                if getattr(game_state, 'mp_password_modal_active', False):
+                    if getattr(game_state, 'mp_password_ime_text', ''):
+                        if event.key == pygame.K_ESCAPE:
+                            game_state.mp_password_ime_text = ''
+                        continue
+                    if event.key == pygame.K_ESCAPE:
+                        dispatch_action('mp_password_cancel', game_state, ui, screen, button_click_sound)
+                    elif event.key in (pygame.K_RETURN, pygame.K_KP_ENTER):
+                        now = pygame.time.get_ticks()
+                        last = int(getattr(game_state, 'mp_password_last_textinput_ts', 0) or 0)
+                        if now - last >= 180:
+                            dispatch_action('mp_password_confirm', game_state, ui, screen, button_click_sound)
+                    elif event.key == pygame.K_BACKSPACE:
+                        game_state.mp_password_input = (getattr(game_state, 'mp_password_input', '') or '')[:-1]
+                    continue
+
                 # 通关结局界面处理
                 if game_state.state == 'ending':
                     if event.key in (pygame.K_RETURN, pygame.K_KP_ENTER,
                                      pygame.K_SPACE, pygame.K_ESCAPE):
-                        game_state.close_ending()
+                        dispatch_action('ending_continue', game_state, ui, screen, button_click_sound)
                     continue
 
                 # 主菜单处理
@@ -193,6 +369,15 @@ def main():
                             game_state.game_mode = 'chaos'
                             game_state.state = 'class_select'
                             game_state.selected_class = 0
+                        elif selected_option == 'multiplayer':
+                            game_state.state = 'multiplayer_menu'
+                            game_state.multiplayer_menu_selection = 0
+                            game_state.mp_notice_text = ''
+                            try:
+                                import mp_servers
+                                mp_servers.refresh_saved_servers(game_state)
+                            except Exception:
+                                pass
                         elif selected_option == 'tutorial':
                             game_state.tutorial_step = 0
                             game_state.tutorial_from_state = 'main_menu'
@@ -205,6 +390,77 @@ def main():
                         elif selected_option == 'quit':
                             game_state.record_mode_result()
                             game_state.running = False
+                    continue
+
+                # 联机大厅菜单
+                if game_state.state == 'multiplayer_menu':
+                    mp_actions = [action for _, action, _ in get_multiplayer_menu_options(game_state)]
+                    sel = int(getattr(game_state, 'multiplayer_menu_selection', 0) or 0) % len(mp_actions)
+                    if event.key == pygame.K_DOWN:
+                        game_state.multiplayer_menu_selection = (sel + 1) % len(mp_actions)
+                    elif event.key == pygame.K_UP:
+                        game_state.multiplayer_menu_selection = (sel - 1) % len(mp_actions)
+                    elif event.key == pygame.K_RETURN:
+                        dispatch_action(mp_actions[sel], game_state, ui, screen, button_click_sound)
+                    elif event.key == pygame.K_ESCAPE:
+                        dispatch_action('mp_back', game_state, ui, screen, button_click_sound)
+                    continue
+
+                # 加入房间输入表单（文本输入由 TEXTINPUT 统一处理，支持中文输入法）
+                if game_state.state == 'multiplayer_join':
+                    from multiplayer_session import MP_JOIN_FIELD_ATTRS
+                    if getattr(game_state, 'mp_join_ime_text', ''):
+                        # 输入法组合中：忽略 Tab/Enter/Backspace，交给输入法处理
+                        if event.key == pygame.K_ESCAPE:
+                            game_state.mp_join_ime_text = ''
+                        continue
+                    field = int(getattr(game_state, 'mp_join_field', 0) or 0)
+                    field = max(0, min(len(MP_JOIN_FIELD_ATTRS) - 1, field))
+                    if event.key == pygame.K_TAB:
+                        game_state.mp_join_field = (field + 1) % len(MP_JOIN_FIELD_ATTRS)
+                        game_state.mp_join_ime_text = ''
+                    elif event.key == pygame.K_BACKSPACE:
+                        attr = MP_JOIN_FIELD_ATTRS[field]
+                        setattr(game_state, attr, str(getattr(game_state, attr, ''))[:-1])
+                    elif event.key in (pygame.K_RETURN, pygame.K_KP_ENTER):
+                        now = pygame.time.get_ticks()
+                        last = int(getattr(game_state, 'mp_join_last_textinput_ts', 0) or 0)
+                        if now - last >= 180:
+                            dispatch_action('mp_connect', game_state, ui, screen, button_click_sound)
+                    elif event.key == pygame.K_F5:
+                        dispatch_action('mp_save_server', game_state, ui, screen, button_click_sound)
+                    elif event.key == pygame.K_ESCAPE:
+                        dispatch_action('mp_back', game_state, ui, screen, button_click_sound)
+                    continue
+
+                # 联机大厅等待界面
+                if game_state.state == 'multiplayer_lobby':
+                    if getattr(game_state, 'active_menu', None) in ('load_slot', 'save_slot'):
+                        is_mp_save = (game_state.active_menu == 'save_slot')
+                        sel = int(getattr(game_state, 'selected_save_slot', 0) or 0)
+                        sel = max(0, min(2, sel))
+                        if event.key == pygame.K_ESCAPE:
+                            dispatch_action('close_save_slot' if is_mp_save else 'close_load_slot',
+                                            game_state, ui, screen, button_click_sound)
+                        elif event.key == pygame.K_UP:
+                            game_state.selected_save_slot = max(0, sel - 1)
+                        elif event.key == pygame.K_DOWN:
+                            game_state.selected_save_slot = min(2, sel + 1)
+                        elif event.key in (pygame.K_RETURN, pygame.K_KP_ENTER):
+                            action = ('slot_save_' if is_mp_save else 'slot_load_') + str(sel)
+                            dispatch_action(action, game_state, ui, screen, button_click_sound)
+                        continue
+                    if event.key == pygame.K_RETURN:
+                        if getattr(game_state, 'multiplayer_role', None) == 'host':
+                            dispatch_action('mp_start', game_state, ui, screen, button_click_sound)
+                        else:
+                            dispatch_action('mp_ready', game_state, ui, screen, button_click_sound)
+                    elif event.key == pygame.K_r and getattr(game_state, 'multiplayer_role', None) == 'client':
+                        dispatch_action('mp_ready', game_state, ui, screen, button_click_sound)
+                    elif event.key == pygame.K_t:
+                        dispatch_action('chat_open', game_state, ui, screen, button_click_sound)
+                    elif event.key == pygame.K_ESCAPE:
+                        dispatch_action('mp_leave', game_state, ui, screen, button_click_sound)
                     continue
 
                 # 新手教程处理
@@ -241,6 +497,11 @@ def main():
 
                 # 设置界面处理
                 if game_state.state == 'settings':
+                    from music_manager import get_music_manager
+                    if get_music_manager().netease.login_active:
+                        if event.key == pygame.K_ESCAPE:
+                            get_music_manager().cancel_netease_login()
+                        continue
                     if game_state.reset_confirm:
                         if event.key == pygame.K_y:
                             game_state.settings = reset_settings()
@@ -281,36 +542,26 @@ def main():
                             game_state.unsaved_changes_confirm = False
                         continue
                     
-                    settings_items = [
-                        {'key': 'sound_volume', 'type': 'slider'},
-                        {'key': 'text_speed', 'type': 'choice'},
-                        {'key': 'difficulty', 'type': 'choice'},
-                        {'key': 'screen_size', 'type': 'screen_size'},
-                        {'key': 'show_fps', 'type': 'toggle'},
-                        {'key': 'battle_animation', 'type': 'toggle'},
-                        {'key': 'auto_save', 'type': 'toggle'},
-                        {'key': 'show_tips', 'type': 'toggle'},
-                    ]
+                    settings_items = SETTINGS_ITEMS
                     total_items = len(settings_items) + 3  # +3 for save, reset, and back buttons
                     
-                    if event.key == pygame.K_DOWN:
-                        game_state.settings_selection = (game_state.settings_selection + 1) % total_items
+                    if event.key in (pygame.K_DOWN, pygame.K_UP):
+                        if event.key == pygame.K_DOWN:
+                            game_state.settings_selection = (game_state.settings_selection + 1) % total_items
+                        else:
+                            game_state.settings_selection = (game_state.settings_selection - 1) % total_items
                         if game_state.settings_selection < len(settings_items):
-                            item_height = 45 + 15
-                            visible_height = ui.height - 180 - 130
-                            max_scroll = max(0, len(settings_items) * item_height - visible_height)
-                            target_scroll = game_state.settings_selection * item_height - visible_height // 2
+                            metrics = get_settings_scroll_metrics(ui.height, len(settings_items))
+                            step = metrics['item_height'] + metrics['item_spacing']
+                            item_top = game_state.settings_selection * step
                             if not hasattr(game_state, 'settings_scroll'):
                                 game_state.settings_scroll = 0
-                            game_state.settings_scroll = max(0, min(max_scroll, target_scroll))
-                    elif event.key == pygame.K_UP:
-                        game_state.settings_selection = (game_state.settings_selection - 1) % total_items
-                        if game_state.settings_selection < len(settings_items):
-                            item_height = 45 + 15
-                            target_scroll = game_state.settings_selection * item_height - 60
-                            if not hasattr(game_state, 'settings_scroll'):
-                                game_state.settings_scroll = 0
-                            game_state.settings_scroll = max(0, game_state.settings_scroll)
+                            scroll = game_state.settings_scroll
+                            if item_top < scroll:
+                                scroll = item_top
+                            elif item_top + metrics['item_height'] > scroll + metrics['visible_height']:
+                                scroll = item_top + metrics['item_height'] - metrics['visible_height']
+                            game_state.settings_scroll = max(0, min(metrics['max_scroll'], scroll))
                     elif event.key == pygame.K_LEFT or event.key == pygame.K_RIGHT:
                         # 调整设置值
                         if game_state.settings_selection < len(settings_items):
@@ -326,14 +577,17 @@ def main():
                                     current = 50
                                 new_value = max(0, min(100, current + delta))
                                 game_state.settings[key] = new_value
-                                if key == 'sound_volume':
+                                if key in ('sound_volume', 'music_volume'):
                                     # 音量调整立即生效, 方便实时试听
                                     apply_volume_settings(game_state.settings)
-                                    if button_click_sound:
+                                    if button_click_sound and key == 'sound_volume':
                                         button_click_sound.set_volume(new_value / 100.0)
                             elif item['type'] == 'choice':
                                 if key == 'text_speed':
                                     options = ['slow', 'normal', 'fast']
+                                elif key == 'music_source':
+                                    from music_manager import MUSIC_SOURCE_ORDER
+                                    options = MUSIC_SOURCE_ORDER
                                 else:
                                     # 困难难度需1次转生解锁, 未解锁时不进入可选项
                                     from rebirth import get_available_difficulties
@@ -346,33 +600,60 @@ def main():
                                 else:
                                     new_idx = (current_idx - 1) % len(options)
                                 game_state.settings[key] = options[new_idx]
-                            elif item['type'] == 'screen_size':
-                                max_size = len(SCREEN_SIZES) - 1
-                                try:
-                                    current = int(value) if value is not None else 1
-                                except (ValueError, TypeError):
-                                    current = 1
-                                if event.key == pygame.K_RIGHT:
-                                    new_idx = min(max_size, current + 1)
+                                if key == 'music_source':
+                                    apply_volume_settings(game_state.settings)
+                            elif item['type'] == 'music_controls':
+                                from music_manager import get_music_manager
+                                manager = get_music_manager()
+                                if event.key == pygame.K_LEFT:
+                                    manager.prev_track()
                                 else:
-                                    new_idx = max(0, current - 1)
+                                    manager.next_track()
+                            elif item['type'] == 'screen_size':
+                                try:
+                                    current = int(value) if value is not None else 0
+                                except (ValueError, TypeError):
+                                    current = 0
+                                if event.key == pygame.K_RIGHT:
+                                    new_idx = (current + 1) % len(SCREEN_SIZES)
+                                else:
+                                    new_idx = (current - 1) % len(SCREEN_SIZES)
                                 game_state.settings[key] = new_idx
                             
                             elif item['type'] == 'toggle':
                                 game_state.settings[key] = not value if value is not None else True
                     elif event.key == pygame.K_RETURN:
-                        if game_state.settings_selection == len(settings_items):
+                        if game_state.settings_selection < len(settings_items):
+                            item = settings_items[game_state.settings_selection]
+                            if item['type'] == 'music_controls':
+                                from music_manager import get_music_manager
+                                get_music_manager().toggle_play()
+                            elif item['type'] == 'music_folder':
+                                if game_state.settings.get('music_source') == 'netease':
+                                    from music_manager import get_music_manager
+                                    get_music_manager().start_netease_login()
+                                else:
+                                    from music_manager import choose_music_folder
+                                    folder = choose_music_folder(game_state.settings.get('music_folder', ''))
+                                    if folder:
+                                        game_state.settings['music_folder'] = folder
+                                        apply_volume_settings(game_state.settings)
+                        elif game_state.settings_selection == len(settings_items):
                             # 保存按钮 - 保存设置并应用界面大小设置
                             game_state.normalize_settings_difficulty()
                             save_settings(game_state.settings)
                             apply_volume_settings(game_state.settings)
                             if button_click_sound:
                                 button_click_sound.set_volume(game_state.settings.get('sound_volume', 100) / 100.0)
-                            new_size_index = game_state.settings.get('screen_size', 1)
-                            size = SCREEN_SIZES[new_size_index]
-                            screen = pygame.display.set_mode((size['width'], size['height']), pygame.RESIZABLE)
+                            new_size_index = game_state.settings.get('screen_size', 0)
+                            try:
+                                new_size_index = max(0, min(len(SCREEN_SIZES) - 1, int(new_size_index)))
+                            except (ValueError, TypeError):
+                                new_size_index = 0
+                            screen = create_screen(new_size_index, 0)
                             ui.screen = screen
-                            ui.resize(size['width'], size['height'])
+                            ui.resize(*screen.get_size())
+                            center_window(*screen.get_size())
                             game_state.show_save_notification = True
                             game_state.save_notification_time = pygame.time.get_ticks()
                         elif game_state.settings_selection == len(settings_items) + 1:
@@ -412,9 +693,17 @@ def main():
                         game_state.selected_class = selectable[(pos - 1) % len(selectable)]
                     elif event.key == pygame.K_RETURN:
                         if game_state.selected_class in selectable:
+                            chosen_key = class_keys[game_state.selected_class]
                             game_state.select_class(game_state.selected_class)
+                            from multiplayer_session import handle_class_selected
+                            handle_class_selected(game_state, chosen_key)
                     elif event.key == pygame.K_ESCAPE:
-                        game_state.state = 'main_menu'
+                        if getattr(game_state, 'multiplayer_pending_role', None):
+                            game_state.multiplayer_pending_role = None
+                            game_state.multiplayer_role = None
+                            game_state.state = 'multiplayer_menu'
+                        else:
+                            game_state.state = 'main_menu'
                     continue
                 
                 # ===== 房间选择界面 =====
@@ -424,7 +713,8 @@ def main():
                     elif event.key == pygame.K_RIGHT:
                         game_state.selected_room_index = min(len(game_state.room_choices) - 1, game_state.selected_room_index + 1)
                     elif event.key == pygame.K_RETURN:
-                        game_state.select_room(game_state.selected_room_index)
+                        dispatch_action(f'room_select_{game_state.selected_room_index}',
+                                        game_state, None, None, None)
                     elif event.key == pygame.K_ESCAPE:
                         # 不允许ESC跳过房间选择
                         pass
@@ -444,10 +734,11 @@ def main():
                             idx = event_num_keys.index(event.key)
                             if 0 <= idx < num_choices:
                                 game_state.selected_room_index = idx
-                                game_state.resolve_random_event(idx)
+                                dispatch_action(f'event_choice_{idx}', game_state, None, None, None)
                                 game_state.selected_room_index = 0
                         elif event.key in (pygame.K_RETURN, pygame.K_KP_ENTER):
-                            game_state.resolve_random_event(game_state.selected_room_index)
+                            dispatch_action(f'event_choice_{game_state.selected_room_index}',
+                                            game_state, None, None, None)
                             game_state.selected_room_index = 0
                     continue
 
@@ -455,7 +746,7 @@ def main():
                 if game_state.state == 'game' and game_state.active_menu == 'random_event_result':
                     if event.key in (pygame.K_RETURN, pygame.K_KP_ENTER,
                                      pygame.K_SPACE, pygame.K_ESCAPE):
-                        game_state.close_event_result()
+                        dispatch_action('event_result_close', game_state, None, None, None)
                     continue
                 
                 # ===== 锻造界面 =====
@@ -475,7 +766,7 @@ def main():
                             ok, msg, color = execute_craft(recipe, game_state.player, game_state)
                             game_state.add_log(f"[锻造] {msg}", color)
                     elif event.key == pygame.K_TAB:
-                        cats = ['all', 'consumable', 'enhance', 'forge']
+                        cats = ['all', 'consumable', 'enhance', 'forge', 'material']
                         cur = cats.index(game_state.crafting_category) if game_state.crafting_category in cats else 0
                         game_state.crafting_category = cats[(cur + 1) % len(cats)]
                         game_state.selected_craft_index = 0
@@ -506,6 +797,20 @@ def main():
                 if game_state.state in ('game', 'pause_menu') and game_state.active_menu in ('save_slot', 'load_slot'):
                     import save_manager
                     is_save = (game_state.active_menu == 'save_slot')
+                    if is_in_multiplayer(game_state):
+                        sel = int(getattr(game_state, 'selected_save_slot', 0) or 0)
+                        sel = max(0, min(2, sel))
+                        if event.key == pygame.K_ESCAPE:
+                            dispatch_action('close_save_slot' if is_save else 'close_load_slot',
+                                            game_state, ui, screen, button_click_sound)
+                        elif event.key == pygame.K_UP:
+                            game_state.selected_save_slot = max(0, sel - 1)
+                        elif event.key == pygame.K_DOWN:
+                            game_state.selected_save_slot = min(2, sel + 1)
+                        elif event.key in (pygame.K_RETURN, pygame.K_KP_ENTER):
+                            action = ('slot_save_' if is_save else 'slot_load_') + str(sel)
+                            dispatch_action(action, game_state, ui, screen, button_click_sound)
+                        continue
                     if event.key == pygame.K_ESCAPE:
                         if getattr(game_state, 'previous_state', None) == 'pause_menu' or game_state.state == 'pause_menu':
                             game_state.state = 'pause_menu'
@@ -647,6 +952,20 @@ def main():
                 if game_state.state == 'inventory':
                     from items import use_item, equip_item
 
+                    # 联机赠送装备: 目标选择模态框按键处理
+                    if game_state.active_menu == 'gift_target':
+                        targets = game_state.get_gift_targets()
+                        if event.key == pygame.K_ESCAPE:
+                            dispatch_action('gift_target_cancel', game_state, ui, screen, button_click_sound)
+                        elif event.key in (pygame.K_UP, pygame.K_w):
+                            game_state.gift_target_index = max(0, int(getattr(game_state, 'gift_target_index', 0)) - 1)
+                        elif event.key in (pygame.K_DOWN, pygame.K_s):
+                            game_state.gift_target_index = min(
+                                max(0, len(targets) - 1), int(getattr(game_state, 'gift_target_index', 0)) + 1)
+                        elif event.key in (pygame.K_RETURN, pygame.K_KP_ENTER, pygame.K_SPACE, pygame.K_1):
+                            dispatch_action('gift_target_confirm', game_state, ui, screen, button_click_sound)
+                        continue
+
                     inventory = game_state.player.inventory
                     # 与UI显示共用筛选+排序后的列表，避免索引错位
                     display_inventory = game_state.get_display_inventory()
@@ -681,37 +1000,20 @@ def main():
                         if game_state.selected_item_index >= 0 and game_state.selected_item_index < len(display_inventory):
                             item = display_inventory[game_state.selected_item_index]
                             if item.get('type') == 'consumable':
-                                success, message = use_item(game_state.player, item)
-                                if success:
-                                    game_state.add_log(message, (100, 255, 100))
-                                    if item.get('quantity', 1) > 1:
-                                        item['quantity'] -= 1
-                                    else:
-                                        inventory.remove(item)
-                                        game_state.selected_item_index = max(0, min(game_state.selected_item_index, len(display_inventory) - 2))
-                                    if game_state.battle_active:
-                                        from action_dispatch import finish_battle_inventory_action
-                                        finish_battle_inventory_action(game_state)
+                                dispatch_action('inventory_use', game_state, ui, screen, button_click_sound)
+                                game_state.selected_item_index = max(0, min(game_state.selected_item_index, len(display_inventory) - 2))
                             elif item.get('type') == 'equipment':
-                                success, message = equip_item(game_state.player, item)
-                                if success:
-                                    game_state.add_log(message, (100, 200, 255))
-                                    inventory.remove(item)
-                                    game_state.selected_item_index = max(0, min(game_state.selected_item_index, len(display_inventory) - 2))
-                                    if game_state.battle_active:
-                                        from action_dispatch import finish_battle_inventory_action
-                                        finish_battle_inventory_action(game_state)
-                                else:
-                                    game_state.add_log(f"装备失败: {message}", (255, 120, 120))
+                                dispatch_action('inventory_equip', game_state, ui, screen, button_click_sound)
+                                game_state.selected_item_index = max(0, min(game_state.selected_item_index, len(display_inventory) - 2))
                     elif event.key == pygame.K_g:
                         from action_dispatch import dismantle_inventory_selection
                         dismantle_inventory_selection(game_state)
+                    elif event.key == pygame.K_t:
+                        dispatch_action('inventory_gift_open', game_state, ui, screen, button_click_sound)
                     elif event.key == pygame.K_d:
                         if game_state.selected_item_index >= 0 and game_state.selected_item_index < len(display_inventory):
                             item = display_inventory[game_state.selected_item_index]
-                            from items import item_text_label
-                            game_state.add_log(f"丢弃了 {item_text_label(item)}", (255, 150, 100))
-                            inventory.remove(item)
+                            dispatch_action('inventory_discard', game_state, ui, screen, button_click_sound)
                             game_state.selected_item_index = max(0, min(game_state.selected_item_index, len(display_inventory) - 2))
                     continue
                 
@@ -745,9 +1047,7 @@ def main():
                         elif event.key == pygame.K_DOWN:
                             game_state.selected_auction_index = min(len(game_state.auction_items) - 1, game_state.selected_auction_index + 1)
                         elif event.key == pygame.K_RETURN:
-                            success, msg = game_state.buy_auction_item(game_state.selected_auction_index)
-                            color = (100, 255, 100) if success else (255, 120, 120)
-                            game_state.add_log(msg, color)
+                            dispatch_action('auction_buy', game_state, ui, screen, button_click_sound)
                         continue
                     
                     if current_tab == 'blackmarket':
@@ -761,9 +1061,7 @@ def main():
                             from auction import get_black_market_items
                             game_state.selected_bm_index = min(len(get_black_market_items()) - 1, game_state.selected_bm_index + 1)
                         elif event.key == pygame.K_RETURN:
-                            success, msg = game_state.execute_black_market_purchase(game_state.selected_bm_index)
-                            color = (255, 100, 100) if success else (150, 150, 150)
-                            game_state.add_log(msg, color)
+                            dispatch_action('bm_trade', game_state, ui, screen, button_click_sound)
                         continue
                     
                     # 普通商店操作
@@ -785,75 +1083,43 @@ def main():
                         game_state.shop_page = min(total_pages - 1, game_state.shop_page + 1)
                         game_state.selected_shop_index = min(total_items - 1, game_state.shop_page * per_page)
                     elif event.key == pygame.K_r:
-                        REFRESH_COST = 500
-                        if game_state.player.gold < REFRESH_COST:
-                            game_state.add_log(f"金币不足，刷新需要{REFRESH_COST}金币", (255, 120, 120))
-                        else:
-                            game_state.player.gold -= REFRESH_COST
-                            game_state.refresh_shop()
-                            game_state.add_log(f"商店货物已刷新（消耗{REFRESH_COST}金币）", (255, 215, 0))
+                        dispatch_action('shop_refresh', game_state, ui, screen, button_click_sound)
                     elif event.key == pygame.K_RETURN or event.key == pygame.K_1:
-                        success, message = game_state.buy_shop_item(game_state.selected_shop_index)
-                        if not success:
-                            game_state.add_log(message, (255, 120, 120))
+                        dispatch_action('shop_buy', game_state, ui, screen, button_click_sound)
                     game_state.shop_page = max(0, game_state.selected_shop_index // per_page) if total_items else 0
                     continue
                 
                 # ESC暂停菜单处理
                 if game_state.state == 'pause_menu':
-                    menu_options = ['continue', 'save', 'load', 'achievement', 'status', 'settings', 'main_menu', 'quit']
+                    menu_options = PAUSE_MENU_OPTIONS
                     if event.key == pygame.K_DOWN:
                         game_state.pause_menu_selection = (game_state.pause_menu_selection + 1) % len(menu_options)
                     elif event.key == pygame.K_UP:
                         game_state.pause_menu_selection = (game_state.pause_menu_selection - 1) % len(menu_options)
                     elif event.key == pygame.K_RETURN:
                         selected_option = menu_options[game_state.pause_menu_selection]
-                        if selected_option == 'continue':
-                            game_state.state = 'game'
-                            if game_state.battle_active and not game_state.active_menu:
-                                game_state.active_menu = 'action'
-                        elif selected_option == 'save':
-                            game_state.previous_state = 'pause_menu'
-                            game_state.state = 'game'
-                            game_state.active_menu = 'save_slot'
-                            game_state.selected_save_slot = 0
-                        elif selected_option == 'load':
-                            game_state.previous_state = 'pause_menu'
-                            game_state.state = 'game'
-                            game_state.active_menu = 'load_slot'
-                            game_state.selected_save_slot = 0
-                        elif selected_option == 'achievement':
-                            game_state.previous_state = 'pause_menu'
-                            game_state.state = 'game'
-                            game_state.active_menu = 'achievement'
-                            game_state.achievement_scroll = 0
-                        elif selected_option == 'status':
-                            game_state.previous_state = 'pause_menu'
-                            game_state.state = 'game'
-                            game_state.active_menu = 'player_status'
-                        elif selected_option == 'settings':
-                            game_state.normalize_settings_difficulty()
-                            game_state.previous_state = 'pause_menu'
-                            game_state.state = 'settings'
-                            game_state.settings_selection = 0
-                            game_state.original_settings = game_state.settings.copy()
-                        elif selected_option == 'main_menu':
-                            # 保留转生进度(解锁的刺客/困难难度/混沌模式不会丢失)
-                            game_state.reset_to_main_menu()
-                        elif selected_option == 'quit':
+                        if selected_option == 'quit':
                             game_state.record_mode_result()
                             game_state.running = False
+                        else:
+                            # 与鼠标点击共用同一套处理逻辑(含联机存档限制/返回主菜单断开会话)
+                            dispatch_action(f'pause_menu_{selected_option}', game_state, ui, screen, button_click_sound)
                     elif event.key == pygame.K_ESCAPE:
                         game_state.state = 'game'
                         if game_state.battle_active and not game_state.active_menu:
                             game_state.active_menu = 'action'
                     continue
                 
+                # 联机聊天: 战斗中按 T 打开（避免与 Enter 执行行动冲突），探索时 Enter/T 均可
+                if is_chat_open_key(game_state, event):
+                    dispatch_action('chat_open', game_state, ui, screen, button_click_sound)
+                    continue
+
                 # 战斗子菜单处理（委托给 CombatLoop）
                 if combat_loop.is_in_battle_menu():
                     if combat_loop.handle_event(event):
                         continue
-                
+
                 # 游戏中按ESC打开暂停菜单（但不在room_select/random_event/crafting/bestiary等弹层时）
                 if game_state.state == 'game' and event.key == pygame.K_ESCAPE:
                     if game_state.active_menu in ('crafting', 'bestiary'):
@@ -862,6 +1128,11 @@ def main():
                         pass  # 不允许ESC跳过房间选择和随机事件
                     elif game_state.active_menu == 'random_event_result':
                         game_state.close_event_result()
+                    elif game_state.active_menu == 'player_list':
+                        game_state.active_menu = None
+                        if getattr(game_state, 'previous_state', None) == 'pause_menu':
+                            game_state.state = 'pause_menu'
+                            game_state.previous_state = None
                     elif game_state.active_menu in ('player_status', 'equipment', 'talent', 'save_slot', 'load_slot', 'achievement', 'runes', 'world_map'):
                         if game_state.equip_confirm_dialog:
                             game_state.equip_confirm_dialog = None
@@ -874,11 +1145,12 @@ def main():
                 
                 if game_state.game_over:
                     if event.key == pygame.K_r:
-                        game_state.record_mode_result()
-                        game_state = GameState()
-                        combat_loop = CombatLoop(game_state)
-                        game_state.set_combat_loop(combat_loop)
+                        # 重新开始：联机时先断开当前会话再回到干净主菜单
+                        dispatch_action('game_restart', game_state, ui, screen, button_click_sound)
                     elif event.key == pygame.K_t:
+                        if is_in_multiplayer(game_state):
+                            game_state.add_log("[转生] 联机模式不支持转生", (255, 180, 80))
+                            continue
                         # 转生
                         try:
                             from rebirth import can_rebirth, execute_rebirth
@@ -894,34 +1166,16 @@ def main():
                 
                 if not game_state.battle_active and game_state.state == 'game':
                     if event.key == pygame.K_SPACE:
-                        # 地区刷怪时直接进入战斗, 不触发随机事件
-                        in_region = False
-                        try:
-                            from world_map import get_active_region_id
-                            in_region = get_active_region_id(game_state) != 'main'
-                        except Exception:
-                            in_region = False
-                        from random_events import should_trigger_event
-                        if (not in_region) and should_trigger_event(
-                            game_state.dungeon_floor,
-                            game_state.enemies_defeated_floor,
-                            game_state.enemies_per_floor,
-                            event_already_triggered=game_state.event_choices_made > 0,
-                        ):
-                            game_state.trigger_random_event()
-                        else:
-                            game_state.start_battle()
+                        # 联机时探索指令交由权威主机统一掷骰并广播, 避免各端各自刷出不同怪物
+                        dispatch_action('explore_step', game_state, ui, screen, button_click_sound)
+                        if game_state.battle_active:
                             combat_loop.reset()  # 重置战斗循环状态
                     elif event.key == pygame.K_i:
                         game_state.state = 'inventory'
                         game_state.selected_item_index = 0
                         game_state.inventory_page = 0
                     elif event.key == pygame.K_m:
-                        if not game_state.shop_inventory:
-                            game_state.refresh_shop()
-                        game_state.state = 'shop'
-                        game_state.selected_shop_index = 0
-                        game_state.shop_page = 0
+                        dispatch_action('explore_shop', game_state, ui, screen, button_click_sound)
                     elif event.key == pygame.K_e:
                         game_state.active_menu = 'equipment'
                         game_state.equip_notice_text = ''
@@ -967,11 +1221,17 @@ def main():
                         game_state.bestiary_scroll = 0
                         game_state.bestiary_filter = 'recorded'
                     elif event.key == pygame.K_F5:
-                        game_state.active_menu = 'save_slot'
-                        game_state.selected_save_slot = 0
+                        if is_in_multiplayer(game_state) and getattr(game_state, 'multiplayer_role', None) != 'host':
+                            game_state.add_log("[联机存档] 仅房主可以保存联机存档", (255, 180, 80))
+                        else:
+                            game_state.active_menu = 'save_slot'
+                            game_state.selected_save_slot = 0
                     elif event.key == pygame.K_F9:
-                        game_state.active_menu = 'load_slot'
-                        game_state.selected_save_slot = 0
+                        if is_in_multiplayer(game_state) and getattr(game_state, 'multiplayer_role', None) != 'host':
+                            game_state.add_log("[联机读档] 仅房主可以读取联机存档", (255, 180, 80))
+                        else:
+                            game_state.active_menu = 'load_slot'
+                            game_state.selected_save_slot = 0
                     elif event.key == pygame.K_a:
                         game_state.active_menu = 'achievement'
                         game_state.achievement_scroll = 0
@@ -982,7 +1242,25 @@ def main():
                         game_state.state = 'help'
                     elif event.key == pygame.K_TAB and game_state.active_menu == 'player_status':
                         game_state.status_detail_view = not getattr(game_state, 'status_detail_view', False)
-                    elif event.key == pygame.K_ESCAPE and game_state.active_menu in ['player_status', 'equipment', 'talent', 'skill_manage', 'class_advance', 'village', 'village_storage', 'npc_dialogue', 'save_slot', 'load_slot', 'achievement', 'rebirth', 'bestiary', 'crafting', 'runes', 'world_map', 'room_select', 'random_event']:
+                    elif (game_state.active_menu == 'player_list' and is_in_multiplayer(game_state)
+                          and event.key in (pygame.K_LEFT, pygame.K_RIGHT, pygame.K_RETURN,
+                                            pygame.K_KP_ENTER, pygame.K_1, pygame.K_2,
+                                            pygame.K_3, pygame.K_4)):
+                        # 玩家列表: 互赠金币操作
+                        if event.key == pygame.K_LEFT:
+                            dispatch_action('gift_gold_dec', game_state, ui, screen, button_click_sound)
+                        elif event.key == pygame.K_RIGHT:
+                            dispatch_action('gift_gold_inc', game_state, ui, screen, button_click_sound)
+                        elif event.key in (pygame.K_RETURN, pygame.K_KP_ENTER):
+                            dispatch_action('gift_gold_confirm', game_state, ui, screen, button_click_sound)
+                        else:
+                            dispatch_action(f'gift_target_pick_{event.key - pygame.K_1}',
+                                            game_state, ui, screen, button_click_sound)
+                    elif (game_state.active_menu == 'runes'
+                          and getattr(game_state, 'rune_gift_pending_index', -1) >= 0
+                          and event.key == pygame.K_ESCAPE):
+                        dispatch_action('rune_gift_cancel', game_state, ui, screen, button_click_sound)
+                    elif event.key == pygame.K_ESCAPE and game_state.active_menu in ['player_status', 'player_list', 'equipment', 'talent', 'skill_manage', 'class_advance', 'village', 'village_storage', 'npc_dialogue', 'save_slot', 'load_slot', 'achievement', 'rebirth', 'bestiary', 'crafting', 'runes', 'world_map', 'room_select', 'random_event']:
                         if game_state.equip_confirm_dialog:
                             game_state.equip_confirm_dialog = None
                         elif game_state.active_menu == 'npc_dialogue':
@@ -1033,34 +1311,10 @@ def main():
                                 else:
                                     talent = None
                                 if talent:
-                                    success, msg = game_state.player.learn_talent(talent['id'])
-                                    color = (255, 215, 0) if success else (255, 100, 100)
-                                    game_state.add_log(f"[天赋] {msg}", color)
+                                    dispatch_action(f'talent_learn_{bi}_{idx}', game_state, ui, screen, button_click_sound)
                         # R 重置天赋（需二次确认；费用与UI共用 talents.get_reset_cost）
                         if event.key == pygame.K_r:
-                            from talents import get_reset_cost
-                            cost = get_reset_cost(game_state.dungeon_floor)
-                            player = game_state.player
-                            if sum(player.learned_talents.values()) == 0:
-                                game_state.talent_reset_confirm = False
-                                game_state.add_log("[天赋] 尚未学习任何天赋", (200, 200, 200))
-                            elif player.gold >= cost:
-                                if not getattr(game_state, 'talent_reset_confirm', False):
-                                    game_state.talent_reset_confirm = True
-                                    game_state.add_log(
-                                        f"[天赋] 再次按 R 或点击确认重置天赋（花费 {cost} 金币）",
-                                        (255, 200, 100))
-                                else:
-                                    game_state.talent_reset_confirm = False
-                                    success, msg, refunded = player.reset_talents()
-                                    if success:
-                                        player.gold -= cost
-                                        game_state.add_log(f"[天赋] {msg} (花费 {cost} 金币)", (255, 180, 80))
-                                    else:
-                                        game_state.add_log(f"[天赋] {msg}", (200, 200, 200))
-                            else:
-                                game_state.talent_reset_confirm = False
-                                game_state.add_log(f"[天赋] 重置需要 {cost} 金币，金币不足", (255, 100, 100))
+                            dispatch_action('talent_reset', game_state, ui, screen, button_click_sound)
                         # 空格返回
                         if event.key == pygame.K_SPACE:
                             game_state.active_menu = None
@@ -1079,6 +1333,9 @@ def main():
                         if event.key == pygame.K_ESCAPE or event.key == pygame.K_SPACE:
                             game_state.active_menu = None
                         elif event.key == pygame.K_r:
+                            if is_in_multiplayer(game_state):
+                                game_state.add_log("[转生] 联机模式不支持转生", (255, 180, 80))
+                                continue
                             # 执行转生
                             try:
                                 from rebirth import can_rebirth, execute_rebirth
@@ -1095,6 +1352,9 @@ def main():
                                 game_state.add_log(f"转生失败: {e}", (255, 100, 100))
                         else:
                             # 数字键购买增益
+                            if is_in_multiplayer(game_state):
+                                game_state.add_log("[转生] 联机模式不支持转生商店", (255, 180, 80))
+                                continue
                             num_keys = [pygame.K_1, pygame.K_2, pygame.K_3, pygame.K_4, pygame.K_5,
                                         pygame.K_6, pygame.K_7, pygame.K_8, pygame.K_9, pygame.K_0]
                             for i, k in enumerate(num_keys):
@@ -1125,8 +1385,9 @@ def main():
         if game_state.settings.get('auto_save', True):
             if current_time - last_save_time >= auto_save_interval:
                 save_settings(game_state.settings)
-                # 自动保存游戏进度（如果游戏已经开始）
-                if getattr(game_state, 'player', None) and game_state.state in ('game', 'pause_menu'):
+                # 自动保存游戏进度（如果游戏已经开始；联机中不写入本地自动存档）
+                if (not is_in_multiplayer(game_state)) and getattr(game_state, 'player', None) \
+                        and game_state.state in ('game', 'pause_menu'):
                     try:
                         import save_manager
                         save_manager.save_game(game_state, 'auto')
@@ -1134,7 +1395,19 @@ def main():
                         pass
                 last_save_time = current_time
         
+        try:
+            from music_manager import get_music_manager
+            get_music_manager().tick(game_state)
+        except Exception:
+            pass
+        try:
+            from multiplayer_session import tick_multiplayer_reconnect
+            tick_multiplayer_reconnect(game_state)
+        except Exception:
+            pass
         ui.render(game_state, delta_time, fps)
+        ui.draw_multiplayer_reconnect_overlay(game_state)
+        sync_ime_candidate_rect(game_state, ui)
         ui.draw_button_feedback(getattr(ui, 'mouse_pos', None))
         ui.draw_fade_overlay()
         pygame.display.flip()
@@ -1143,6 +1416,11 @@ def main():
     try:
         from bestiary import BestiaryManager
         BestiaryManager.get().flush()
+    except Exception:
+        pass
+    try:
+        from music_manager import get_music_manager
+        get_music_manager().shutdown()
     except Exception:
         pass
     pygame.quit()

@@ -40,8 +40,25 @@
 - 敌人自动生成与 AI 系统（类型修正、特殊技能、BOSS 专属 AI、混沌词缀）
 - 转生系统（永久增益 + 1/2/3/5 次转生解锁内容）与多结局（普通 / 真结局）
 - 属性面板、装备界面、图鉴、成就与新手引导
+- 联机合作（最多 4 人）、主机权威服务器、回合倒计时与断线重连、无头专用服务端
+- 玩家战力评估系统（敌人按队伍战力与层数预期动态缩放）
 
-> 文档同步日期：2026-12-30。新增系统详见下方“近期系统更新”与 [Wiki 更新日志](wiki/更新日志.md)。
+> 文档同步日期：2026-12-31。新增系统详见下方“近期系统更新”与 [Wiki 更新日志](wiki/更新日志.md)。
+
+---
+
+## 近期系统更新（2026-12-31）
+
+- **联机完整化**（`net/protocol.py` / `net/sync.py` / `net/server.py` / `net/client.py` / `multiplayer_session.py` / `ui/multiplayer_ui.py` / `game_commands.py` / `action_dispatch.py`）：主机权威命令通道覆盖探索、房间、事件、战斗、背包、商店、锻造、符文、占卜、转生与结局；独立多玩家角色（`GameState.players`、`actor_id` 隔离）与合作回合制战斗；宝箱/事件共享奖励发放全队；牧师治疗可选队友；本地界面状态与客机隔离；成就/图鉴随快照同步。
+- **大厅与社交**：房主踢人、房间密码、复制房间码、成员延迟/准备状态、大厅聊天与快捷短语；联机聊天框（探索 `Enter`/`T`、战斗 `T`，支持输入法候选栏）；暂停菜单玩家列表与金币/装备/符文赠送。
+- **回合倒计时与断线重连**：`GameServer` 新增 `turn_time_limit`（默认 30s）、超时自动普攻/残血防御与连续超时计数，`mp_turn_deadline/mp_turn_actor_id` 随快照同步；`GameClient` 断线后 60 秒退避重连并恢复状态。
+- **增量同步**（`net/sync.py` / `net/server.py` / `net/client.py`）：递归快照差异补丁、`zlib+base64` 压缩、20ms 合并节流、无变化 `unchanged` 消息；客户端自动应用补丁并在基础序号不一致时请求完整快照。
+- **无头专用服务端**（`dedicated_server.py`）：`--host/--port/--room-code/--password/--max-players/--turn-time-limit/--no-auto-start`；无 pygame 运行；房主掉线转移、踢人、改密码、重连令牌、最后一人离开自动重置大厅；联机存档 `mp_save`/`mp_load` 写入服务端 `saves/multiplayer/` 3 槽位，读档按 `actor_id` 重绑定存档角色并清理未接管角色。
+- **保存服务器**（`mp_servers.py`）：加入房间表单「保存服务器」（`F5`）最多保存 5 条记录到 `config/mp_servers.json`，进入表单自动填充，大厅提供「快速加入（上次服务器）」。
+- **玩家战力评估系统**（`character.py` / `game_state.py`）：`calculate_player_combat_power`、`calculate_party_combat_power`、`get_expected_power_for_floor`、`get_player_power_scale`、`get_power_rating`；`create_enemy_by_config`/`get_boss_enemy` 接收 `party` 并按战力比值缩放敌人（生命全额、攻击 60%、防御 35%、速度 25%，奖励 60%；普通封顶 ×1.85、BOSS ×1.75，下限 ×0.88）；`game_state._log_power_evaluation()` 输出战力日志，角色详细属性新增「战力评估」。
+- **联机合作阵亡规则**（`game_state.py` / `combat.py` / `game_commands.py` / `net/server.py` / `ui/battle_ui.py`）：`ensure_alive_current_actor()` 在敌人回合结束、战斗命令校验前、回合倒计时刷新/超时检查时兜底推进回合；`revive_fallen_allies(0.3)` 在战斗胜利与逃跑后扶起阵亡队友（恢复 30% 最大生命、清除负面状态）；阵亡玩家顶栏提示等待扶起。
+- **其他修复**：专用服单人房背包/商店命令因 `_is_multiplayer` 判定失效；`craft_execute` 未携带客户端分类/索引导致首领锻造错给药品；读档后房主重连令牌失效与离开不移除角色；玩家离开后重新加入提示「游戏已经开始」。
+- **测试**：新增联机大厅/聊天/赠送/存档/同步/重连/专用服、战力评估、合作阵亡回合、锻造与背包等测试，全量 **469 项全部通过**。
 
 ---
 
@@ -52,7 +69,11 @@
 - **成就重置**（`achievements.py` / `game_state.py`）：`select_class()` 开始新游戏时调用 `AchievementManager.reset()`，清空进度/解锁/待弹通知并删除旧 `.bak`；成就改为每局独立。
 - **UI 与素材适配**（`resources.py` / `ui/__init__.py` 等）：`scale_contain()` + `blit_contained()` 统一立绘/图标等比缩放；`_scale_cover()` 统一背景 cover；清理未使用角色/技能素材与废弃 UI 加载，装备/背包槽共享纹理；13 张物品图标补边为正方形画布。
 - **装备/符文便捷操作**（`items.py` / `runes.py` / `ui/inventory_ui.py` / `ui/rune_ui.py`）：装备/符文词条重铸、各 2 套预设、背包批量出售/分解及二次确认，状态完整持久化。
-- **测试**：新增素材适配、职业进阶、NPC 系统、成就重置与 UI 布局回归测试，全量 311 项通过。
+- **联机前置解耦**（`game_commands.py` / `game_clock.py` / `game_state.py`）：新增 `CommandResult` 与 `apply_command(game_state, command, actor_id)` 纯逻辑命令层，`action_dispatch` 核心玩法处理器改为生成命令并播放表现；`GameState` 支持注入独立 `EventSystem`/随机源，`Player`/`Enemy` 绑定对局上下文，解除全局单例硬依赖；核心模块支持无 pygame 导入。
+- **网络同步层**（`net/protocol.py` / `net/sync.py` / `net/server.py` / `net/client.py`）：实现 TCP 长度前缀 JSON 帧、`GameServer` 主机权威命令执行与快照广播、`GameClient` 命令等待/快照应用/心跳/重连；当前远程命令默认共享 `player` 行动者，独立多人角色模型待下一步。
+- **独立多玩家角色与联机入口**（`game_state.py` / `game_commands.py` / `combat.py` / `multiplayer_session.py` / `ui/multiplayer_ui.py`）：`GameState.players` 多角色隔离、actor_id 命令切换、合作回合顺序与敌人选目标；主菜单新增联机大厅/加入表单/等待大厅，服务器为每个客户端创建独立角色并同步。
+- **全队战利品与战斗队伍面板**（`game_state.py` / `ui/battle_ui.py`）：`_loot_recipients/_next_loot_recipient/_grant_item_to_party` 实现全队经验金币共享、装备/符文轮询分配；`draw_party_panel()` 在战斗底部绘制所有队友头像/HP 条并高亮当前行动者。
+- **测试**：新增素材适配、职业进阶、NPC 系统、成就重置、核心解耦、网络同步、多玩家角色、全队战利品与 UI 布局回归测试，全量 337 项通过。
 
 ---
 
@@ -923,6 +944,6 @@ python main_mem_check.py
 
 ## 版本历史
 
-- 当前版本: 开发中（文档同步于 2026-12-30）
-- 主要功能: 战斗系统、装备系统、背包系统、商店系统、多职业、职业进阶、星轨先知 NPC、符文与成就系统
+- 当前版本: v1.3.0（文档同步于 2026-12-31）
+- 主要功能: 战斗系统、装备系统、背包系统、商店系统、多职业、职业进阶、星轨先知 NPC、符文与成就系统、联机合作与无头专用服务端、玩家战力评估系统
 - 完整更新记录见 [Wiki 更新日志](wiki/更新日志.md)

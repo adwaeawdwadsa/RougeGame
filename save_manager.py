@@ -14,6 +14,12 @@ SLOT_COUNT = 3
 SAVE_VERSION = 2
 SUPPORTED_SAVE_VERSIONS = (1, 2)
 
+# 联机独立存档：使用独立目录与槽位，避免与单机存档混用
+MP_SAVE_DIR = os.path.join(SAVE_DIR, 'multiplayer')
+MP_SLOT_COUNT = 3
+MP_SAVE_VERSION = 1
+MP_SUPPORTED_SAVE_VERSIONS = (1,)
+
 
 def _read_save_json(path):
     """读取存档 JSON；主文件损坏时回退到 .bak 备份。
@@ -204,7 +210,15 @@ def load_game(game_state, slot_index):
     ok, player_or_msg = _player_from_dict(data['player'])
     if not ok:
         return False, player_or_msg
-    game_state.player = player_or_msg
+    if hasattr(game_state, 'players'):
+        game_state.players = {}
+        game_state.local_player_id = 'player'
+        game_state.turn_order = []
+        game_state.current_actor_id = 'player'
+    if hasattr(game_state, '_bind_player'):
+        game_state._bind_player(player_or_msg, actor_id='player', make_local=True)
+    else:
+        game_state.player = player_or_msg
 
     # 战斗状态重置
     game_state.battle_active = False
@@ -283,6 +297,249 @@ def delete_slot(slot_index):
     return removed
 
 
+# ===== 联机独立存档 =====
+
+def _ensure_mp_save_dir():
+    if not os.path.exists(MP_SAVE_DIR):
+        os.makedirs(MP_SAVE_DIR, exist_ok=True)
+
+
+def _mp_slot_filename(slot_index):
+    if isinstance(slot_index, int) and 0 <= slot_index < MP_SLOT_COUNT:
+        return os.path.join(MP_SAVE_DIR, f'mp_save_slot_{slot_index}.json')
+    raise ValueError(f'非法联机存档槽位: {slot_index}')
+
+
+def list_mp_slots():
+    """返回联机独立存档的 3 个槽位信息（与单机槽位完全隔离）。"""
+    _ensure_mp_save_dir()
+    return [_read_mp_slot_info(_mp_slot_filename(i), i) for i in range(MP_SLOT_COUNT)]
+
+
+def _read_mp_slot_info(path, slot):
+    data, used_backup, _err = _read_save_json(path)
+    if data is None or not isinstance(data, dict):
+        return None
+    try:
+        players = data.get('players') or {}
+        if not isinstance(players, dict) or not players:
+            return None
+        local_id = data.get('local_player_id') or next(iter(players.keys()))
+        host_data = players.get(local_id) or next(iter(players.values()))
+        return {
+            'slot': slot,
+            'path': path,
+            'timestamp': data.get('timestamp', 0),
+            'saved_at': data.get('saved_at', ''),
+            'host_name': host_data.get('name', '冒险者'),
+            'class_name': host_data.get('class_name', 'warrior'),
+            'class_display_name': host_data.get('class_display_name') or host_data.get('class_name', 'warrior'),
+            'level': host_data.get('level', 1),
+            'gold': host_data.get('gold', 0),
+            'floor': data.get('dungeon_floor', 1),
+            'kills': data.get('total_kills', 0),
+            'player_count': len(players),
+            'difficulty': data.get('difficulty', 'normal'),
+            'game_mode': data.get('game_mode', 'normal'),
+            'recovered_from_backup': bool(used_backup),
+        }
+    except Exception:
+        return None
+
+
+def save_mp_game(game_state, slot_index):
+    """保存联机权威状态到联机独立槽位，包含队伍全员与共享进度。"""
+    _ensure_mp_save_dir()
+    path = _mp_slot_filename(slot_index)
+    players = dict(getattr(game_state, 'players', None) or {})
+    if not players and getattr(game_state, 'player', None) is not None:
+        players['player'] = game_state.player
+    players_data = {}
+    for actor_id, player in players.items():
+        if player is None:
+            continue
+        players_data[str(actor_id)] = _player_to_dict(player)
+    if not players_data:
+        return False, '队伍中没有可保存的玩家'
+    local_id = str(getattr(game_state, 'local_player_id', 'player') or 'player')
+    if local_id not in players_data:
+        local_id = next(iter(players_data.keys()))
+    player_order = [local_id] + [aid for aid in players_data.keys() if aid != local_id]
+
+    now = time.time()
+    data = {
+        'version': MP_SAVE_VERSION,
+        'timestamp': int(now),
+        'saved_at': time.strftime('%Y-%m-%d %H:%M:%S', time.localtime(now)),
+        'difficulty': (getattr(game_state, 'settings', None) or {}).get('difficulty', 'normal'),
+        'state': 'game',
+        'dungeon_floor': game_state.dungeon_floor,
+        'enemies_defeated_floor': game_state.enemies_defeated_floor,
+        'enemies_per_floor': game_state.enemies_per_floor,
+        'boss_floor_interval': getattr(game_state, 'boss_floor_interval', 3),
+        'total_kills': game_state.total_kills,
+        'boss_kills': getattr(game_state, 'boss_kills', 0),
+        'total_gold': game_state.total_gold,
+        'village_quest': getattr(game_state, 'village_quest', None),
+        'game_mode': getattr(game_state, 'game_mode', 'normal'),
+        'daily_seed': getattr(game_state, 'daily_seed', 0),
+        'current_region': getattr(game_state, 'current_region', 'main'),
+        'region_kills': getattr(game_state, 'region_kills', 0),
+        'map_unlocked': bool(getattr(game_state, 'map_unlocked', False)),
+        'ending_shown': bool(getattr(game_state, '_ending_shown', False)),
+        'rebirth_count': getattr(game_state, 'rebirth_count', 0),
+        'rebirth_points': getattr(game_state, 'rebirth_points', 0),
+        'rebirth_perks': getattr(game_state, 'rebirth_perks', {}),
+        'local_player_id': local_id,
+        'player_order': player_order,
+        'players': players_data,
+        'chat_messages': copy.deepcopy(list(getattr(game_state, 'chat_messages', None) or [])[-50:]),
+        'room_code': getattr(game_state, 'mp_room_code', ''),
+    }
+    try:
+        rng_state = random.getstate()
+        data['rng_state'] = [rng_state[0], list(rng_state[1]), rng_state[2]]
+    except Exception:
+        pass
+    atomic_write_json(path, data)
+    return True, path
+
+
+def load_mp_game(game_state, slot_index):
+    """读取联机独立存档并恢复队伍全员与共享进度，返回 (ok, message)。"""
+    path = _mp_slot_filename(slot_index)
+    data, used_backup, err_msg = _read_save_json(path)
+    if data is None:
+        return False, err_msg or '联机存档损坏'
+    if not isinstance(data, dict):
+        return False, '联机存档损坏: 根节点格式错误'
+    version = data.get('version', 0)
+    if version not in MP_SUPPORTED_SAVE_VERSIONS:
+        return False, f'不兼容的联机存档版本: {version}'
+    players_data = data.get('players')
+    if not isinstance(players_data, dict) or not players_data:
+        return False, '联机存档缺少队伍数据'
+
+    if 'difficulty' in data:
+        game_state.settings['difficulty'] = data['difficulty']
+    game_state.state = 'game'
+    game_state.dungeon_floor = data.get('dungeon_floor', 1)
+    game_state.enemies_defeated_floor = data.get('enemies_defeated_floor', 0)
+    game_state.enemies_per_floor = data.get('enemies_per_floor', 5)
+    game_state.boss_floor_interval = data.get('boss_floor_interval', 3)
+    game_state.total_kills = data.get('total_kills', 0)
+    game_state.boss_kills = int(data.get('boss_kills', 0) or 0)
+    game_state.total_gold = data.get('total_gold', 0)
+    game_state.in_village = False
+    raw_quest = data.get('village_quest')
+    game_state.village_quest = raw_quest if isinstance(raw_quest, dict) else None
+    game_state.ensure_village_quest()
+    game_state.game_mode = data.get('game_mode', 'normal')
+    game_state.daily_seed = int(data.get('daily_seed', 0) or 0)
+    game_state.current_region = data.get('current_region', 'main') or 'main'
+    game_state.region_kills = int(data.get('region_kills', 0) or 0)
+    game_state.map_unlocked = bool(data.get('map_unlocked', game_state.dungeon_floor >= 15))
+    try:
+        from world_map import get_active_region_id
+        if get_active_region_id(game_state) == 'main':
+            game_state.current_region = 'main'
+    except Exception:
+        game_state.current_region = 'main'
+    game_state.rebirth_count = data.get('rebirth_count', 0)
+    game_state.rebirth_points = data.get('rebirth_points', 0)
+    game_state.rebirth_perks = data.get('rebirth_perks', {})
+    game_state._ending_shown = bool(data.get('ending_shown', False))
+    game_state.ending_type = None
+    game_state.normalize_settings_difficulty()
+
+    # 重建队伍：保留原 actor_id 绑定，房主为本地玩家
+    local_id = str(data.get('local_player_id') or 'player')
+    if local_id not in players_data:
+        local_id = next(iter(players_data.keys()))
+    raw_order = data.get('player_order') or list(players_data.keys())
+    order = [local_id]
+    for aid in raw_order:
+        aid = str(aid)
+        if aid != local_id and aid in players_data and aid not in order:
+            order.append(aid)
+    for aid in players_data.keys():
+        if aid != local_id and aid not in order:
+            order.append(aid)
+
+    rebuilt = []
+    for aid in order:
+        ok, player_or_msg = _player_from_dict(players_data[aid])
+        if not ok:
+            return False, player_or_msg
+        rebuilt.append((aid, player_or_msg))
+
+    game_state.players = {}
+    game_state.player = None
+    game_state.local_player_id = local_id
+    game_state.turn_order = []
+    game_state.current_actor_id = local_id
+    for aid, player in rebuilt:
+        game_state._bind_player(player, actor_id=aid, make_local=(aid == local_id))
+    if game_state.players.get(local_id) is not None:
+        game_state.player = game_state.players[local_id]
+
+    # 战斗/弹层状态重置，读档后回到探索状态
+    game_state.battle_active = False
+    game_state.in_battle = False
+    game_state.active_menu = None
+    game_state.current_enemy = None
+    game_state.player_turn = True
+    game_state.turn_count = 0
+    game_state.game_over = False
+    game_state._run_recorded = False
+    game_state.pending_random_event = None
+    game_state.event_result_text = None
+    game_state.event_result_title = None
+    game_state._chaos_floor_event_pending = False
+    game_state.npc_dialogue_stage = 'greeting'
+    game_state.npc_notice_text = ''
+    game_state.npc_pending_blessing = None
+    game_state.npc_divination_cards = []
+    game_state.chat_input_active = False
+    game_state.chat_input_text = ''
+    game_state.chat_ime_text = ''
+    game_state.chat_ime_active = False
+    raw_chat = data.get('chat_messages')
+    if isinstance(raw_chat, list):
+        game_state.chat_messages = [dict(m) for m in raw_chat if isinstance(m, dict)][-50:]
+
+    try:
+        game_state.refresh_shop()
+    except Exception:
+        pass
+    try:
+        from set_effects import get_active_set_bonuses
+        for p in (game_state.players or {}).values():
+            if p and hasattr(p, 'equipped_items'):
+                p._active_set_bonuses = get_active_set_bonuses(p)
+    except Exception:
+        pass
+    try:
+        from rebirth import restore_rebirth_modifiers
+        restore_rebirth_modifiers(game_state)
+    except Exception:
+        pass
+    rng_state = data.get('rng_state')
+    if isinstance(rng_state, list) and len(rng_state) == 3:
+        try:
+            random.setstate((rng_state[0], tuple(rng_state[1]), rng_state[2]))
+        except Exception:
+            pass
+
+    if used_backup:
+        try:
+            game_state.add_log("[联机存档] 主存档损坏，已从备份存档恢复", (255, 200, 100))
+        except Exception:
+            pass
+        return True, '联机读档成功（已从备份恢复）'
+    return True, '联机读档成功'
+
+
 # ===== Player 序列化 =====
 
 def _player_to_dict(p):
@@ -355,6 +612,16 @@ def _player_to_dict(p):
         'equipment_presets': _presets_to_list(getattr(p, 'equipment_presets', None)),
         'rune_presets': _presets_to_list(getattr(p, 'rune_presets', None)),
     }
+
+
+def serialize_player(player):
+    """公开的玩家状态序列化入口（存档与网络快照共用）。"""
+    return _player_to_dict(player)
+
+
+def deserialize_player(data):
+    """公开的玩家状态反序列化入口；返回 (ok, Player|错误信息)。"""
+    return _player_from_dict(data)
 
 
 def _presets_to_list(presets):

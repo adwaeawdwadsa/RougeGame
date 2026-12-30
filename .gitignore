@@ -21,6 +21,14 @@ saves/
 *.tmp
 *.bak
 
+# 网易云登录凭据与歌曲缓存（不入库）
+config/netease_cookie.json
+music_cache/
+
+# 本机保存的联机服务器信息（可能含明文密码，不入库）与本地打包产物
+config/mp_servers.json
+server_bundle.tar.gz
+
 # IDE / 工具目录
 .trae/
 .vscode/

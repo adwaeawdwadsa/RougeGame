@@ -1,0 +1,89 @@
+肉鸽RPG 内置背景音乐署名与许可
+================================
+
+本目录中的 11 首曲目下载自 Undying Dusk 项目的 music 文件夹：
+  https://github.com/Lucas-C/undying-dusk/tree/main/music
+
+曲目版权归原作者所有，均按 Creative Commons Attribution（CC BY）许可使用。
+为便于游戏按场景加载，本地文件仅做了重命名，音频内容未作修改。
+（未使用原曲库中 CC BY-SA 3.0 的曲目。）
+
+曲目列表
+--------
+
+1. menu_title_fall_of_arcana.mp3
+   原曲：The Fall of Arcana
+   作者：Matthew Pablo
+   许可：CC BY 3.0
+   来源：https://opengameart.org/content/the-fall-of-arcana-epic-game-theme-music
+   许可链接：https://creativecommons.org/licenses/by/3.0/
+
+2. village_night_town.mp3
+   原曲：Fantasy Music / Night Town
+   作者：Angus Macnaughton
+   许可：CC BY 4.0
+   来源：https://opengameart.org/content/fantasy-music-night-town
+   许可链接：https://creativecommons.org/licenses/by/4.0/
+
+3. tower_dark_hall.mp3
+   原曲：Dark Hall
+   作者：Alexandr Zhelanov
+   许可：CC BY 3.0
+   来源：https://opengameart.org/content/north-wind-more-music-inside
+   许可链接：https://creativecommons.org/licenses/by/3.0/
+
+4. forest_mystery_forest.mp3
+   原曲：Mystery Forest
+   作者：Alexandr Zhelanov
+   许可：CC BY 4.0
+   来源：https://opengameart.org/content/mystery-forest
+   许可链接：https://creativecommons.org/licenses/by/4.0/
+
+5. volcano_defying_commodus.mp3
+   原曲：Defying Commodus
+   作者：Matthew Pablo
+   许可：CC BY 3.0
+   来源：https://opengameart.org/content/defying-commodus
+   许可链接：https://creativecommons.org/licenses/by/3.0/
+
+6. tundra_caves_of_sorrow.ogg
+   原曲：Caves of sorrow
+   作者：Alexandr Zhelanov
+   许可：CC BY 3.0
+   来源：https://opengameart.org/content/caves-of-sorrow
+   许可链接：https://creativecommons.org/licenses/by/3.0/
+
+7. highland_journey_east_rocks.ogg
+   原曲：Journey to the East Rocks
+   作者：Alexandr Zhelanov
+   许可：CC BY 3.0
+   来源：https://opengameart.org/content/journey-to-the-east-rocks
+   许可链接：https://creativecommons.org/licenses/by/3.0/
+
+8. crypt_spiritwatcher.mp3
+   原曲：Spiritwatcher
+   作者：Matthew Pablo
+   许可：CC BY 3.0
+   来源：https://opengameart.org/content/spiritwatcher
+   许可链接：https://creativecommons.org/licenses/by/3.0/
+
+9. battle_dark_descent.mp3
+   原曲：Dark Descent
+   作者：Matthew Pablo
+   许可：CC BY 3.0
+   来源：https://opengameart.org/content/dark-descent
+   许可链接：https://creativecommons.org/licenses/by/3.0/
+
+10. boss_heroic_demise.mp3
+    原曲：Heroic Demise (Updated Version)
+    作者：Matthew Pablo
+    许可：CC BY 3.0
+    来源：https://opengameart.org/content/heroic-demise-updated-version
+    许可链接：https://creativecommons.org/licenses/by/3.0/
+
+11. ending_soliloquy.mp3
+    原曲：Soliloquy
+    作者：Matthew Pablo
+    许可：CC BY 3.0
+    来源：https://opengameart.org/content/soliloquy
+    许可链接：https://creativecommons.org/licenses/by/3.0/

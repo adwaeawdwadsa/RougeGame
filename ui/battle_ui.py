@@ -5,6 +5,7 @@ from settings import *
 from utils import get_font, get_pixel_font, draw_health_bar, wrap_text, get_ui_scale
 from resources import resource_manager, scale_contain
 from . import get_attribute_name
+from . import theme
 
 _skill_icon_raw = {}
 _skill_icon_scaled = {}
@@ -81,9 +82,9 @@ class BattleUIMixin:
         """绘制顶部状态栏（玩家块 / 楼层 / 敌人块 分层排列，避免 HP/MP/EXP 文字互相挤压）"""
         bar_h = self.top_bar_height
         strip = pygame.Surface((self.width, bar_h), pygame.SRCALPHA)
-        strip.fill((16, 16, 28, 205))
+        strip.fill((*theme.CARD, 224))
         self.screen.blit(strip, (0, 0))
-        pygame.draw.line(self.screen, COLORS['GOLD'], (0, bar_h - 2), (self.width, bar_h - 2), 1)
+        pygame.draw.line(self.screen, theme.PRIMARY, (0, bar_h - 2), (self.width, bar_h - 2), 1)
 
         pad_x = int(self.width * 0.012)
         gap = int(self.height * 0.004)
@@ -261,8 +262,28 @@ class BattleUIMixin:
                     self.screen.blit(tip_surf, tip_rect)
 
         if game_state.battle_active:
-            turn_text = "◆ 玩家回合" if game_state.player_turn else "◆ 敌人回合"
-            turn_color = COLORS['GREEN'] if game_state.player_turn else COLORS['RED']
+            time_left = None
+            if getattr(game_state, 'is_coop_battle', lambda: False)():
+                local_player = game_state.get_player(getattr(game_state, 'local_player_id', None))
+                current = game_state.get_player(getattr(game_state, 'current_actor_id', None))
+                if local_player is not None and local_player.is_dead():
+                    turn_text = "◆ 你已阵亡 · 等待队友赢得战斗后自动扶起"
+                elif current is not None:
+                    is_local = getattr(current, 'actor_id', None) == getattr(game_state, 'local_player_id', None)
+                    turn_text = f"◆ {current.name}{'（你）' if is_local else ''} 的回合"
+                else:
+                    turn_text = "◆ 队伍回合"
+                getter = getattr(game_state, 'get_turn_time_left', None)
+                if callable(getter):
+                    time_left = getter()
+                if time_left is not None:
+                    turn_text += f" · 剩余 {int(time_left + 0.999)}s"
+            else:
+                turn_text = "◆ 玩家回合" if game_state.player_turn else "◆ 敌人回合"
+            if time_left is not None and time_left <= 5:
+                turn_color = COLORS['RED']
+            else:
+                turn_color = COLORS['GREEN'] if game_state.player_turn else COLORS['RED']
             turn_surf = font.render(turn_text, True, turn_color)
             self.screen.blit(turn_surf, turn_surf.get_rect(
                 center=(center_x, self.battle_top + font.get_height() // 2 + 4)))
@@ -272,8 +293,81 @@ class BattleUIMixin:
             vs_surf = vs_font.render("VS", True, COLORS['GOLD'])
             self.screen.blit(vs_surf, vs_surf.get_rect(center=(center_x, center_y)))
 
+        # 多人合作时绘制全队头像与血条，高亮当前行动者
+        if getattr(game_state, 'is_coop_battle', lambda: False)():
+            self.draw_party_panel(game_state)
+
         self._draw_battle_effects(game_state)
         self._draw_floating_texts(game_state)
+
+    def draw_party_panel(self, game_state):
+        """在战斗区域底部居中绘制全部队友头像、名称与血条。"""
+        players = [p for p in (getattr(game_state, 'players', None) or {}).values() if p is not None]
+        if len(players) <= 1:
+            return
+        from . import get_char_image
+        small_font = get_font('SMALL')
+        card_h = max(int(self.height * 0.085), small_font.get_height() * 2 + 18)
+        gap = max(4, int(self.width * 0.008))
+        max_w = int(self.width * 0.54)
+        card_w = max(96, min(int(self.width * 0.16), (max_w - gap * (len(players) - 1)) // len(players)))
+        total_w = card_w * len(players) + gap * (len(players) - 1)
+        x0 = (self.width - total_w) // 2
+        y = self.battle_bottom - card_h - max(4, int(self.height * 0.008))
+        current_id = getattr(game_state, 'current_actor_id', None)
+        local_id = getattr(game_state, 'local_player_id', None)
+        party_rects = []
+
+        for i, member in enumerate(players):
+            rect = pygame.Rect(x0 + i * (card_w + gap), y, card_w, card_h)
+            party_rects.append(rect)
+            dead = member.is_dead() if hasattr(member, 'is_dead') else member.hp <= 0
+            actor_id = getattr(member, 'actor_id', None)
+            active = (not dead) and actor_id == current_id
+            bg = pygame.Surface(rect.size, pygame.SRCALPHA)
+            bg.fill((18, 24, 42, 225))
+            self.screen.blit(bg, rect.topleft)
+            border = COLORS['GOLD'] if active else ((90, 90, 100) if dead else (90, 120, 180))
+            pygame.draw.rect(self.screen, border, rect, 2 if active else 1, border_radius=6)
+
+            avatar_size = card_h - 8
+            avatar = get_char_image(member)
+            ax = rect.x + 4
+            ay = rect.centery - avatar_size // 2
+            if avatar is not None:
+                scaled = scale_contain(avatar, avatar_size, avatar_size, smooth=True)
+                self.screen.blit(scaled, scaled.get_rect(center=(ax + avatar_size // 2, rect.centery)))
+            else:
+                pygame.draw.circle(self.screen, COLORS['BLUE'],
+                                   (ax + avatar_size // 2, rect.centery), avatar_size // 2)
+            if dead:
+                veil = pygame.Surface((avatar_size, avatar_size), pygame.SRCALPHA)
+                veil.fill((0, 0, 0, 130))
+                self.screen.blit(veil, (ax, ay))
+
+            text_x = ax + avatar_size + 6
+            text_w = max(10, rect.right - text_x - 4)
+            name = member.name + ("（你）" if actor_id == local_id else "")
+            name_surf = small_font.render(name, True, (150, 150, 160) if dead else COLORS['WHITE'])
+            if name_surf.get_width() > text_w:
+                short = name
+                while short and small_font.size(short + "…")[0] > text_w:
+                    short = short[:-1]
+                name_surf = small_font.render(short + "…", True, COLORS['WHITE'])
+            self.screen.blit(name_surf, (text_x, rect.y + 3))
+
+            hp_color = (120, 120, 130) if dead else COLORS['HP_GREEN']
+            hp_text = "阵亡" if dead else f"HP {member.hp}/{member.max_hp}"
+            hp_surf = small_font.render(hp_text, True, hp_color)
+            hp_y = rect.y + 3 + small_font.get_height() + 1
+            self.screen.blit(hp_surf, (text_x, hp_y))
+            bar_y = hp_y + small_font.get_height() + 1
+            bar_h = max(4, rect.bottom - bar_y - 3)
+            ratio = 0.0 if dead else max(0.0, min(1.0, member.hp / max(1, member.max_hp)))
+            pygame.draw.rect(self.screen, (40, 44, 58), (text_x, bar_y, text_w, bar_h))
+            pygame.draw.rect(self.screen, hp_color, (text_x, bar_y, int(text_w * ratio), bar_h))
+            pygame.draw.rect(self.screen, COLORS['DARK_GRAY'], (text_x, bar_y, text_w, bar_h), 1)
+        game_state.ui_battle_party_rects = party_rects
 
     def _draw_battle_effects(self, game_state):
         """渲染战斗特效帧动画（火/冰/雷/毒/暴击/治疗等），按锚点对齐并清理过期条目。"""
@@ -287,7 +381,8 @@ class BattleUIMixin:
             import effects as fx
         except Exception:
             return
-        now = pygame.time.get_ticks()
+        from game_clock import now_ms
+        now = now_ms()
         window_scale = max(0.5, self.height / 720.0)
         alive = []
         for entry in fx_list:
@@ -324,7 +419,8 @@ class BattleUIMixin:
             # 关闭战斗动画时直接清理飘字, 不播放动画
             game_state.battle_floating_texts = []
             return
-        now = pygame.time.get_ticks()
+        from game_clock import now_ms
+        now = now_ms()
         duration = 800
         alive = []
         for t in texts:
@@ -368,9 +464,10 @@ class BattleUIMixin:
         log_top = self.log_top + 5
         font = get_font('SMALL')
 
-        self.log_bg.set_alpha(180)
-        self.log_bg.fill(COLORS['PANEL_DARK'])
+        self.log_bg.set_alpha(196)
+        self.log_bg.fill(theme.BG)
         self.screen.blit(self.log_bg, (0, self.log_top + 2))
+        pygame.draw.line(self.screen, theme.BORDER, (0, self.log_top + 2), (self.width, self.log_top + 2), 1)
 
         y = log_top + 2
         line_h = font.get_height() + 2
@@ -457,9 +554,9 @@ class BattleUIMixin:
         panel_x = 0
 
         panel_surf = pygame.Surface((panel_w, panel_h), pygame.SRCALPHA)
-        panel_surf.fill((15, 15, 30, 215))
+        panel_surf.fill((*theme.POPOVER, 230))
         self.screen.blit(panel_surf, (panel_x, panel_y))
-        pygame.draw.line(self.screen, COLORS['GOLD'], (0, panel_y), (panel_w, panel_y), 2)
+        pygame.draw.line(self.screen, type_color, (0, panel_y), (panel_w, panel_y), 2)
 
         y = panel_y + int(self.height * 0.008)
         x = int(self.width * 0.02)
@@ -471,7 +568,8 @@ class BattleUIMixin:
             icon_x = x
             icon_y = panel_y + (panel_h - icon_size) // 2
             self.blit_contained(icon, pygame.Rect(icon_x, icon_y, icon_size, icon_size), smooth=True)
-            pygame.draw.rect(self.screen, type_color, (icon_x, icon_y, icon_size, icon_size), 2, border_radius=4)
+            pygame.draw.rect(self.screen, type_color, (icon_x, icon_y, icon_size, icon_size), 2,
+                             border_radius=theme.radius(theme.RADIUS_SM))
             x = icon_x + icon_size + int(12 * scale)
 
         name_surf = medium_font.render(f"[{idx+1}] {skill['name']}", True,
@@ -687,10 +785,12 @@ class BattleUIMixin:
         game_state.ui_enemy_info_panel_rect = None
         game_state.ui_battle_tip_rect = None
         game_state.ui_skill_card_rects = []
+        game_state.ui_heal_target_rects = []
 
-        self.action_bar_bg.set_alpha(200)
-        self.action_bar_bg.fill(COLORS['PANEL_MID'])
+        self.action_bar_bg.set_alpha(226)
+        self.action_bar_bg.fill(theme.CARD)
         self.screen.blit(self.action_bar_bg, (0, self.action_top + 2))
+        pygame.draw.line(self.screen, theme.BORDER, (0, self.action_top + 2), (self.width, self.action_top + 2), 1)
 
         if not game_state.battle_active and game_state.active_menu is None:
             btn_texts = [
@@ -810,8 +910,10 @@ class BattleUIMixin:
                 hl_rect = pygame.Rect(x - 5, y - 2, surf.get_width() + 10, surf.get_height() + 6)
                 game_state.ui_battle_action_rects.append((idx, hl_rect))
                 if idx == game_state.selected_action:
-                    pygame.draw.rect(self.screen, (42, 48, 78), hl_rect, border_radius=3)
-                    pygame.draw.rect(self.screen, COLORS['HIGHLIGHT_BORDER'], hl_rect, 2, border_radius=3)
+                    pygame.draw.rect(self.screen, theme.PRIMARY_SOFT, hl_rect,
+                                     border_radius=theme.radius(theme.RADIUS_SM))
+                    pygame.draw.rect(self.screen, theme.RING, hl_rect, 2,
+                                     border_radius=theme.radius(theme.RADIUS_SM))
                 self.screen.blit(surf, (x, y + 2))
                 x += spacing_x
 
@@ -834,13 +936,13 @@ class BattleUIMixin:
 
             # 技能面板区域使用不透明底板, 与日志区/战斗区彻底分离
             zone_surf = pygame.Surface((self.width, zone_h))
-            zone_surf.fill(COLORS['PANEL_DARK'])
+            zone_surf.fill(theme.BG)
             self.screen.blit(zone_surf, (0, zone_top))
-            pygame.draw.line(self.screen, COLORS['GOLD'], (0, zone_top), (self.width, zone_top), 2)
+            pygame.draw.line(self.screen, theme.PRIMARY, (0, zone_top), (self.width, zone_top), 2)
 
             # 标题行
             header_mid_y = zone_top + header_h // 2
-            header_text = font.render("选择技能", True, COLORS['GOLD'])
+            header_text = font.render("选择技能", True, theme.FOREGROUND)
             self.screen.blit(header_text, header_text.get_rect(midleft=(margin_x, header_mid_y)))
             back_surf = small_font.render("[ESC] 返回", True, COLORS['GRAY'])
             self.screen.blit(back_surf, back_surf.get_rect(midright=(self.width - margin_x, header_mid_y)))
@@ -883,15 +985,12 @@ class BattleUIMixin:
                 if is_hovered:
                     hovered_skill = idx
 
-                if selected:
-                    pygame.draw.rect(self.screen, COLORS['SELECTED_BG'], skill_rect, border_radius=4)
-                    pygame.draw.rect(self.screen, COLORS['GOLD'], skill_rect, 2, border_radius=4)
-                elif is_hovered:
-                    pygame.draw.rect(self.screen, COLORS['PANEL_LIGHT'], skill_rect, border_radius=4)
-                    pygame.draw.rect(self.screen, COLORS['HIGHLIGHT_BORDER'], skill_rect, 1, border_radius=4)
-                else:
-                    pygame.draw.rect(self.screen, COLORS['SLOT_BG'], skill_rect, border_radius=4)
-                pygame.draw.rect(self.screen, type_color if unlocked else COLORS['GRAY'], (x, y, 3, card_h))
+                theme.draw_card(self.screen, skill_rect, selected=selected, hover=is_hovered,
+                                accent=type_color if selected else None,
+                                fill=theme.CARD_ELEVATED if selected else None,
+                                radius_px=theme.RADIUS_MD, shadow=False)
+                pygame.draw.rect(self.screen, type_color if unlocked else COLORS['GRAY'], (x, y, 3, card_h),
+                                 border_radius=max(1, int(3 * scale) // 2))
 
                 # 左侧技能图标
                 icon_pad = max(2, int(4 * scale))
@@ -996,13 +1095,136 @@ class BattleUIMixin:
                     tip_x = 0
 
                 tip_surf = pygame.Surface((tip_width, tip_height), pygame.SRCALPHA)
-                tip_surf.fill((30, 25, 40, 235))
-                pygame.draw.rect(tip_surf, COLORS['GOLD'], (0, 0, tip_width - 1, tip_height - 1), 1)
+                tip_surf.fill((*theme.POPOVER, 246))
+                pygame.draw.rect(tip_surf, theme.BORDER_STRONG, (0, 0, tip_width - 1, tip_height - 1), 1,
+                                 border_radius=theme.radius(theme.RADIUS_SM))
                 for ti, line in enumerate(tip_lines):
                     line_color = COLORS['GOLD'] if ti == 0 else (COLORS['WHITE'] if ti < 2 else COLORS['LIGHT_GRAY'])
                     tip_text = tip_font.render(line, True, line_color)
                     tip_surf.blit(tip_text, (10, 5 + ti * tip_line_h))
                 self.screen.blit(tip_surf, (tip_x, tip_y))
+
+        elif game_state.battle_active and game_state.active_menu == 'heal_target':
+            scale = get_ui_scale()
+            margin_x = int(self.width * 0.015)
+            header_h = small_font.get_height() + int(8 * scale)
+            footer_h = small_font.get_height() + int(8 * scale)
+            zone_top = self.log_top
+            zone_h = self.height - zone_top
+
+            # 目标选择面板使用不透明底板, 与日志区彻底分离
+            zone_surf = pygame.Surface((self.width, zone_h))
+            zone_surf.fill(theme.BG)
+            self.screen.blit(zone_surf, (0, zone_top))
+            pygame.draw.line(self.screen, theme.PRIMARY, (0, zone_top), (self.width, zone_top), 2)
+
+            header_mid_y = zone_top + header_h // 2
+            skill_idx = getattr(game_state, 'heal_pending_skill_index', None)
+            skill_name = ''
+            if skill_idx is not None and game_state.player and 0 <= skill_idx < len(game_state.player.skills):
+                skill_name = game_state.player.skills[skill_idx].get('name', '')
+            title_text = f"选择生效目标 · {skill_name}" if skill_name else "选择生效目标"
+            header_text = font.render(title_text, True, COLORS['GOLD'])
+            self.screen.blit(header_text, header_text.get_rect(midleft=(margin_x, header_mid_y)))
+            back_surf = small_font.render("[右键/ESC] 返回", True, COLORS['GRAY'])
+            self.screen.blit(back_surf, back_surf.get_rect(midright=(self.width - margin_x, header_mid_y)))
+
+            choices = list(getattr(game_state, 'heal_target_choices', []) or [])
+            selected_idx = int(getattr(game_state, 'heal_target_index', 0) or 0)
+            if choices:
+                selected_idx %= len(choices)
+            grid_top = zone_top + header_h + int(2 * scale)
+            grid_bottom = self.height - footer_h
+            avail_w = self.width - margin_x * 2
+            card_gap = max(int(self.width * 0.012), 6)
+            n = max(1, len(choices))
+            card_w = max(60, min(int(self.width * 0.22), (avail_w - card_gap * (n - 1)) // n))
+            total_w = card_w * n + card_gap * (n - 1)
+            x0 = max(margin_x, (self.width - total_w) // 2)
+            area_h = max(20, grid_bottom - grid_top - int(4 * scale))
+            card_h = min(area_h, max(int(self.height * 0.16), small_font.get_height() * 4 + int(12 * scale)))
+            y = grid_top + max(0, (grid_bottom - grid_top - card_h) // 2)
+            mouse_pos = pygame.mouse.get_pos()
+            local_id = getattr(game_state, 'local_player_id', None)
+            target_rects = []
+            from data.classes import CLASSES
+            for i, actor_id in enumerate(choices):
+                member = game_state.get_player(actor_id) if hasattr(game_state, 'get_player') else None
+                if member is None:
+                    continue
+                rect = pygame.Rect(x0 + i * (card_w + card_gap), y, card_w, card_h)
+                target_rects.append((actor_id, rect))
+                selected = (i == selected_idx)
+                hovered = rect.collidepoint(mouse_pos)
+                theme.draw_card(self.screen, rect, selected=selected, hover=hovered,
+                                accent=theme.INFO if selected else None,
+                                fill=theme.CARD_ELEVATED if selected else None,
+                                radius_px=theme.RADIUS_MD, shadow=False)
+
+                num_surf = small_font.render(f"{i + 1}", True, COLORS['GOLD'] if selected else COLORS['GRAY'])
+                self.screen.blit(num_surf, (rect.x + 5, rect.y + 3))
+
+                from . import get_char_image
+                avatar_size = max(16, min(card_h - 10, int(card_h * 0.82)))
+                avatar = get_char_image(member)
+                ax = rect.x + int(6 * scale)
+                ay = rect.centery - avatar_size // 2
+                if avatar is not None:
+                    self.blit_contained(avatar, pygame.Rect(ax, ay, avatar_size, avatar_size), smooth=True)
+                else:
+                    pygame.draw.circle(self.screen, COLORS['BLUE'],
+                                       (ax + avatar_size // 2, rect.centery), avatar_size // 2)
+
+                text_x = ax + avatar_size + int(6 * scale)
+                text_w = max(10, rect.right - text_x - 4)
+                name = member.name + ("（你）" if actor_id == local_id else "")
+                name_surf = small_font.render(name, True, COLORS['WHITE'])
+                if name_surf.get_width() > text_w:
+                    short = name
+                    while short and small_font.size(short + "…")[0] > text_w:
+                        short = short[:-1]
+                    name_surf = small_font.render(short + "…", True, COLORS['WHITE'])
+                line_y = rect.y + max(2, int(3 * scale))
+                self.screen.blit(name_surf, (text_x, line_y))
+                line_y += small_font.get_height() + int(1 * scale)
+
+                class_name = CLASSES.get(getattr(member, 'char_class', ''), {}).get('name', '')
+                sub_text = f"{class_name} Lv.{getattr(member, 'level', 1)}".strip()
+                sub_surf = small_font.render(sub_text, True, COLORS['LIGHT_GRAY'])
+                if sub_surf.get_width() > text_w:
+                    sub_surf = small_font.render(class_name or f"Lv.{getattr(member, 'level', 1)}",
+                                                 True, COLORS['LIGHT_GRAY'])
+                self.screen.blit(sub_surf, (text_x, line_y))
+                line_y += small_font.get_height() + int(1 * scale)
+
+                hp_surf = small_font.render(f"HP {member.hp}/{member.max_hp}", True, COLORS['HP_GREEN'])
+                if hp_surf.get_width() > text_w:
+                    hp_surf = small_font.render(f"{member.hp}/{member.max_hp}", True, COLORS['HP_GREEN'])
+                self.screen.blit(hp_surf, (text_x, line_y))
+                line_y += small_font.get_height() + int(1 * scale)
+
+                bar_h = max(4, min(int(7 * scale), rect.bottom - line_y - 2))
+                ratio = max(0.0, min(1.0, member.hp / max(1, member.max_hp)))
+                theme.draw_progress(self.screen, pygame.Rect(text_x, line_y, text_w, bar_h),
+                                    ratio, color=theme.SUCCESS)
+
+                info_y = line_y + bar_h + int(1 * scale)
+                if info_y + small_font.get_height() <= rect.bottom - 2:
+                    extra = f"MP {member.mp}/{member.max_mp}"
+                    if getattr(member, 'shield', 0) > 0:
+                        extra += f" 盾{member.shield}"
+                    extra_surf = small_font.render(extra, True, COLORS['MP_BLUE'])
+                    if extra_surf.get_width() > text_w:
+                        extra_surf = small_font.render(f"{member.mp}/{member.max_mp}", True, COLORS['MP_BLUE'])
+                    self.screen.blit(extra_surf, (text_x, info_y))
+            game_state.ui_heal_target_rects = target_rects
+
+            footer_mid_y = grid_bottom + footer_h // 2
+            tip_surf = small_font.render("选择技能生效目标", True, COLORS['LIGHT_GRAY'])
+            self.screen.blit(tip_surf, tip_surf.get_rect(midleft=(margin_x, footer_mid_y)))
+            if game_state.settings.get('show_tips', True):
+                foot_hint = small_font.render("[数字键/方向键] 选择  [回车/点击] 确认  [右键/ESC] 返回", True, COLORS['GRAY'])
+                self.screen.blit(foot_hint, foot_hint.get_rect(midright=(self.width - margin_x, footer_mid_y)))
 
         elif game_state.battle_active and game_state.active_menu == 'escape_confirm':
             mouse_pos = pygame.mouse.get_pos()
@@ -1022,14 +1244,9 @@ class BattleUIMixin:
                     ('yes', yes_rect, "[Y] 是", COLORS['RED']),
                     ('no', no_rect, "[N] 否", COLORS['GREEN'])):
                 hovered = rect.collidepoint(mouse_pos) or getattr(game_state, 'battle_escape_hover', None) == key
-                if hovered:
-                    pygame.draw.rect(self.screen, (50, 55, 85), rect, border_radius=4)
-                    pygame.draw.rect(self.screen, COLORS['HIGHLIGHT_BORDER'], rect, 2, border_radius=4)
-                else:
-                    pygame.draw.rect(self.screen, (25, 25, 40), rect, border_radius=4)
-                    pygame.draw.rect(self.screen, base_color, rect, 1, border_radius=4)
-                label_surf = font.render(label, True, base_color)
-                self.screen.blit(label_surf, label_surf.get_rect(center=rect.center))
+                theme.draw_button(self.screen, rect, label, font,
+                                  variant='destructive' if key == 'yes' else 'default',
+                                  hover=hovered, radius_px=theme.RADIUS_SM)
 
             hint_surf = small_font.render("点击或按 Y / N / ESC", True, COLORS['GRAY'])
             hint_x = no_rect.right + int(self.width * 0.02)
@@ -1093,14 +1310,16 @@ class BattleUIMixin:
             panel_x = self.width // 2 - panel_width // 2
             panel_y = self.height // 2 - panel_height // 2
 
-            panel_surface = pygame.Surface((panel_width, panel_height), pygame.SRCALPHA)
-            panel_surface.fill((30, 30, 50, 230))
-            self.screen.blit(panel_surface, (panel_x, panel_y))
-            pygame.draw.rect(self.screen, title_color, (panel_x, panel_y, panel_width, panel_height), 3)
+            panel_rect = pygame.Rect(panel_x, panel_y, panel_width, panel_height)
+            theme.draw_dialog(self.screen, panel_rect,
+                              accent=theme.DESTRUCTIVE if is_boss else theme.GOLD)
             header_h = int(self.height * 0.04)
-            pygame.draw.rect(self.screen, title_color, (panel_x, panel_y, panel_width, header_h))
+            pygame.draw.rect(self.screen, theme.DESTRUCTIVE if is_boss else theme.GOLD,
+                             (panel_x, panel_y, panel_width, header_h),
+                             border_top_left_radius=theme.radius(theme.RADIUS_XL),
+                             border_top_right_radius=theme.radius(theme.RADIUS_XL))
 
-            title_surf = font.render(title_text, True, COLORS['WHITE'])
+            title_surf = font.render(title_text, True, theme.PRIMARY_FG)
             title_rect = title_surf.get_rect(center=(panel_x + panel_width // 2, panel_y + header_h // 2))
             self.screen.blit(title_surf, title_rect)
 
@@ -1120,11 +1339,6 @@ class BattleUIMixin:
             game_state.ui_enemy_info_panel_rect = pygame.Rect(panel_x, panel_y, panel_width, panel_height)
             close_hovered = close_rect.collidepoint(pygame.mouse.get_pos()) or getattr(
                 game_state, 'battle_enemy_close_hover', False)
-            if close_hovered:
-                pygame.draw.rect(self.screen, (55, 50, 80), close_rect, border_radius=4)
-                pygame.draw.rect(self.screen, COLORS['HIGHLIGHT_BORDER'], close_rect, 2, border_radius=4)
-            else:
-                pygame.draw.rect(self.screen, (30, 30, 50), close_rect, border_radius=4)
-                pygame.draw.rect(self.screen, COLORS['GOLD'], close_rect, 1, border_radius=4)
-            close_surf = small_font.render("[ESC] 关闭", True, COLORS['WHITE'] if close_hovered else COLORS['GRAY'])
-            self.screen.blit(close_surf, close_surf.get_rect(center=close_rect.center))
+            theme.draw_button(self.screen, close_rect, "[ESC] 关闭", small_font,
+                              variant='secondary', hover=close_hovered,
+                              radius_px=theme.RADIUS_SM)

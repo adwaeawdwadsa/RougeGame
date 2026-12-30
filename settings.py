@@ -1,5 +1,8 @@
 # settings.py
-import pygame
+try:
+    import pygame
+except ImportError:  # 无头/服务端环境允许导入配置常量
+    pygame = None
 import os
 import sys
 
@@ -14,6 +17,9 @@ if getattr(sys, 'frozen', False):
 else:
     DATA_DIR = BASE_DIR
 
+# 游戏版本号（语义化版本：主版本.次版本.修订号）
+GAME_VERSION = "1.3.0"
+
 # 窗口设置
 SCREEN_WIDTH = 1280
 SCREEN_HEIGHT = 720
@@ -23,9 +29,9 @@ FPS = 60
 MIN_WINDOW_WIDTH = 960
 MIN_WINDOW_HEIGHT = 600
 
-# 预设界面大小
+# 预设界面大小（首项为游戏启动时的默认窗口大小）
 SCREEN_SIZES = [
-    {'name': '720p', 'width': 1280, 'height': 720},
+    {'name': '启动默认', 'width': SCREEN_WIDTH, 'height': SCREEN_HEIGHT},
     {'name': '1080p', 'width': 1920, 'height': 1080},
     {'name': '2K', 'width': 2560, 'height': 1440},
     {'name': '960x600', 'width': 960, 'height': 600},
@@ -127,17 +133,20 @@ MAX_LOG_MESSAGES = 50
 
 # 窗口模式选项
 WINDOW_MODES = [
-    {'name': '窗口模式', 'flag': pygame.RESIZABLE},
+    {'name': '窗口模式', 'flag': pygame.RESIZABLE if pygame is not None else 0},
 ]
 
 # 游戏设置（默认值）
 GAME_SETTINGS = {
     'sound_volume': 100,     # 音效音量 (0-100)
+    'music_source': 'bgm',   # 音乐来源: bgm / off / local / external
+    'music_volume': 60,      # 音乐音量 (0-100)
+    'music_folder': '',      # 本地音乐文件夹路径
     'text_speed': 'normal',  # 文字速度: slow, normal, fast
     'auto_save': True,       # 自动保存
     'show_tips': True,       # 显示提示
     'difficulty': 'normal',  # 难度: easy, normal, hard
-    'screen_size': 1,        # 界面大小索引: 0-小, 1-标准, 2-大, 3-全屏
+    'screen_size': 0,        # 界面大小索引: 0-启动默认, 1-1080p, 2-2K, 3-960x600, 4-全屏
     'window_mode': 0,        # 窗口模式索引: 0-窗口, 1-全屏窗口, 2-全屏
     'show_fps': False,       # 显示帧率
     'battle_animation': True, # 战斗动画

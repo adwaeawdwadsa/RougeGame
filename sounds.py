@@ -1,6 +1,9 @@
 # sounds.py — 合成音效的加载与播放(受击/技能/升级), 音频设备不可用时静默降级
 import os
-import pygame
+try:
+    import pygame
+except ImportError:  # 无头/服务端环境静默跳过音效
+    pygame = None
 from settings import PATHS
 
 SFX_FILES = {
@@ -39,7 +42,7 @@ def init_volume(volume):
 
 def play(name):
     """播放指定音效; 音频未初始化或文件缺失时静默跳过。"""
-    if not pygame.mixer.get_init():
+    if pygame is None or not pygame.mixer.get_init():
         return
     snd = _sounds.get(name)
     if snd is None:
