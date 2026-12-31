@@ -127,6 +127,21 @@ class CombatLoop:
                     if rect.collidepoint(event.pos):
                         gs.selected_action = idx
                         return self._execute_selected_action()
+                enemy_rects = getattr(gs, 'ui_battle_enemy_rects', None) or []
+                for unit, rect in enemy_rects:
+                    if rect.collidepoint(event.pos):
+                        alive = gs.get_alive_enemies() if hasattr(gs, 'get_alive_enemies') else []
+                        if len(alive) > 1 and unit is not gs.current_enemy and hasattr(gs, 'select_enemy_target'):
+                            gs.select_enemy_target(enemy=unit)
+                            gs.add_log(f"切换目标：{unit.name}", (255, 200, 100))
+                            try:
+                                import sounds
+                                sounds.play('ui_click')
+                            except Exception:
+                                pass
+                            return True
+                        gs.active_menu = self.MENU_ENEMY_INFO
+                        return True
                 enemy_rect = getattr(gs, 'ui_battle_enemy_rect', None)
                 if enemy_rect and enemy_rect.collidepoint(event.pos):
                     gs.active_menu = self.MENU_ENEMY_INFO
@@ -178,6 +193,18 @@ class CombatLoop:
                 sounds.play('ui_click')
             except Exception:
                 pass
+            return True
+        elif event.key == pygame.K_TAB:
+            if hasattr(gs, 'cycle_enemy_target'):
+                target = gs.cycle_enemy_target(1)
+                alive = gs.get_alive_enemies() if hasattr(gs, 'get_alive_enemies') else []
+                if target is not None and len(alive) > 1:
+                    gs.add_log(f"切换目标：{target.name}", (255, 200, 100))
+                    try:
+                        import sounds
+                        sounds.play('ui_click')
+                    except Exception:
+                        pass
             return True
         elif event.key == pygame.K_LEFT:
             gs.selected_action = max(0, gs.selected_action - 1)

@@ -573,12 +573,20 @@ def make_bestiary_listener(bm):
             data = event.data or {}
             player = getattr(event, 'context', None)
             if et == EventType.BATTLE_VICTORY:
-                name = data.get('enemy_name', '未知敌人')
                 floor = data.get('floor', 1)
-                if data.get('is_boss'):
-                    bm.record_boss(name, floor, player=player)
+                names = data.get('enemy_names')
+                if isinstance(names, list) and names:
+                    for name in names:
+                        if data.get('is_boss'):
+                            bm.record_boss(name, floor, player=player)
+                        else:
+                            bm.record_enemy(name, floor, player=player)
                 else:
-                    bm.record_enemy(name, floor, player=player)
+                    name = data.get('enemy_name', '未知敌人')
+                    if data.get('is_boss'):
+                        bm.record_boss(name, floor, player=player)
+                    else:
+                        bm.record_enemy(name, floor, player=player)
             elif et == EventType.ITEM_PICKUP:
                 name = data.get('name') or data.get('item_name') or '未知物品'
                 rarity = data.get('rarity', 'common')

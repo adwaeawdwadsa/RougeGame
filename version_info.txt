@@ -17,12 +17,12 @@ VSVersionInfo(
         [
           StringStruct('CompanyName', 'RoguelikeStudio'),
           StringStruct('FileDescription', '肉鸽RPG 游戏程序'),
-          StringStruct('FileVersion', '1.7.0.0'),
+          StringStruct('FileVersion', '1.8.0.0'),
           StringStruct('InternalName', '肉鸽RPG'),
           StringStruct('LegalCopyright', 'Copyright (C) 2026 RoguelikeStudio'),
           StringStruct('OriginalFilename', '肉鸽RPG.exe'),
           StringStruct('ProductName', '肉鸽RPG'),
-          StringStruct('ProductVersion', '1.7.0')
+          StringStruct('ProductVersion', '1.8.0')
         ]
       )
     ]),

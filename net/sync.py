@@ -282,6 +282,12 @@ def serialize_game_state(game_state, include_logs=True):
         (getattr(game_state, 'settings', None) or {}).get('difficulty', 'normal'))
     state['ending_shown'] = bool(getattr(game_state, '_ending_shown', False))
     enemy_snapshot = _serialize_enemy(getattr(game_state, 'current_enemy', None))
+    if hasattr(game_state, 'get_enemies'):
+        enemies_list = game_state.get_enemies()
+    else:
+        cur = getattr(game_state, 'current_enemy', None)
+        enemies_list = [cur] if cur is not None else []
+    enemies_snapshot = [_serialize_enemy(e) for e in enemies_list if e is not None]
 
     logs = []
     if include_logs:
@@ -313,6 +319,8 @@ def serialize_game_state(game_state, include_logs=True):
         'turn_order': list(getattr(game_state, 'turn_order', []) or []),
         'current_actor_id': getattr(game_state, 'current_actor_id', 'player'),
         'current_enemy': enemy_snapshot,
+        'enemies': enemies_snapshot,
+        'selected_enemy_index': int(getattr(game_state, 'selected_enemy_index', 0) or 0),
         'room_choices': _serialize_room_choices(getattr(game_state, 'room_choices', None)),
         'pending_random_event': _serialize_pending_event(
             getattr(game_state, 'pending_random_event', None)),
@@ -398,7 +406,28 @@ def deserialize_game_state(game_state, snapshot):
     game_state.current_actor_id = snapshot.get('current_actor_id') or local_id
 
     enemy_data = snapshot.get('current_enemy')
-    game_state.current_enemy = _deserialize_enemy(enemy_data, game_state) if enemy_data else None
+    enemies_data = snapshot.get('enemies')
+    restored_enemies = []
+    if isinstance(enemies_data, list):
+        for item in enemies_data:
+            unit = _deserialize_enemy(item, game_state)
+            if unit is not None:
+                restored_enemies.append(unit)
+    if restored_enemies:
+        game_state.enemies = restored_enemies
+        sel_idx = int(snapshot.get('selected_enemy_index', 0) or 0)
+        sel_idx = max(0, min(sel_idx, len(restored_enemies) - 1))
+        game_state.selected_enemy_index = sel_idx
+        game_state.current_enemy = restored_enemies[sel_idx]
+        total = len(restored_enemies)
+        for idx, unit in enumerate(restored_enemies):
+            unit.slot_index = idx
+            unit.battle_x = game_state.enemy_slot_x(idx, total) if hasattr(game_state, 'enemy_slot_x') else 0.85
+    else:
+        game_state.enemies = []
+        game_state.current_enemy = _deserialize_enemy(enemy_data, game_state) if enemy_data else None
+        if game_state.current_enemy is not None:
+            game_state.current_enemy.battle_x = 0.85
 
     game_state.room_choices = _deserialize_room_choices(snapshot.get('room_choices'))
     game_state.pending_random_event = _deserialize_pending_event(snapshot.get('pending_random_event'))

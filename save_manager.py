@@ -264,6 +264,7 @@ def load_game(game_state, slot_index):
     game_state.in_battle = False
     game_state.active_menu = None
     game_state.current_enemy = None
+    game_state.enemies = []
     game_state.player_turn = True
     game_state.turn_count = 0
     game_state.game_over = False
@@ -537,6 +538,7 @@ def load_mp_game(game_state, slot_index):
     game_state.in_battle = False
     game_state.active_menu = None
     game_state.current_enemy = None
+    game_state.enemies = []
     game_state.player_turn = True
     game_state.turn_count = 0
     game_state.game_over = False

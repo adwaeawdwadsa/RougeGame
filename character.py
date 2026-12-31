@@ -1560,6 +1560,72 @@ class Player(Character):
         damage = self._apply_divine_crit_effects(damage, is_crit)
         return damage, is_crit
 
+    def _calc_aoe_hit(self, target, skill, skill_type, skill_mult, is_finisher, game_state):
+        """计算群体技能对副目标的伤害与附带效果，返回 (总伤害, 是否暴击)。"""
+        base_damage = self.get_attack_power()
+        multiplier = skill.get('damage_mult', 1.0) * skill_mult
+        if is_finisher:
+            multiplier = self._apply_combo_finisher(multiplier)
+        damage = int(base_damage * multiplier)
+        if skill_type in ['physical', 'fire', 'ice', 'lightning', 'shadow']:
+            from data.classes import ELEMENT_CONFIG
+            elem_cfg = ELEMENT_CONFIG.get(skill_type, ELEMENT_CONFIG['physical'])
+            damage = int(damage * elem_cfg['mult'])
+        elif skill_type == 'multi_hit':
+            damage = int(damage * skill.get('hits', 2))
+        # 群体技能对副目标造成 75% 伤害
+        damage = max(1, int(damage * 0.75))
+        damage, is_crit = self._apply_skill_offense(damage, target, game_state=game_state, skill_type=skill_type)
+        actual_damage = target.take_damage(damage, attacker=self)
+        elem_hits = self._skill_element_hits(target, skill_type, skill.get('element'))
+        elem_bonus = sum(elem_hits.values())
+        reaction_hits = self._build_skill_reaction_hits(skill_type, skill, actual_damage, elem_hits)
+        react_bonus = 0
+        if reaction_hits:
+            react_bonus, _ = self._apply_elemental_reactions(target, reaction_hits, game_state=game_state)
+        total_damage = actual_damage + elem_bonus + react_bonus
+        self._apply_element_procs(target, reaction_hits.keys())
+        if target.is_alive:
+            if skill_type == 'poison_damage':
+                target.add_status('poison', self._calc_poison_damage(skill, skill_mult),
+                                  skill.get('duration', 3), skill.get('name', ''))
+            elif skill_type == 'debuff_damage':
+                target.add_status(skill.get('debuff', 'def_down'),
+                                  int(skill.get('value', 30) * skill_mult),
+                                  skill.get('duration', 3), skill.get('name', ''))
+        return total_damage, is_crit
+
+    def _apply_aoe_followup(self, game_state, primary_target, skill, skill_type, skill_mult,
+                            is_finisher, result, message):
+        """群体技能：对除主目标外的其余存活敌人结算 75% 伤害并汇总结果。"""
+        if not skill.get('aoe') or game_state is None or not hasattr(game_state, 'get_alive_enemies'):
+            return result, message
+        others = [e for e in game_state.get_alive_enemies()
+                  if e is not primary_target and e is not None]
+        if not others:
+            return result, message
+        primary_damage = result.get('damage', 0)
+        total_damage = primary_damage
+        aoe_targets = []
+        parts = []
+        for other in others:
+            dmg, crit = self._calc_aoe_hit(other, skill, skill_type, skill_mult, is_finisher, game_state)
+            total_damage += dmg
+            try:
+                x = float(getattr(other, 'battle_x', 0.85))
+            except (TypeError, ValueError):
+                x = 0.85
+            aoe_targets.append({'name': other.name, 'damage': dmg, 'is_crit': crit, 'x': x})
+            parts.append(f"{other.name}（{dmg}伤害）")
+        result['primary_damage'] = primary_damage
+        result['damage'] = total_damage
+        result['aoe_targets'] = aoe_targets
+        if any(t.get('is_crit') for t in aoe_targets):
+            result['is_crit'] = True
+        if parts:
+            message = f"{message}，并波及 {'、'.join(parts)}"
+        return result, message
+
     def use_skill(self, skill_index, target, ally_target=None, game_state=None):
         """使用技能；治疗类技能可通过 ally_target 指定友方生效目标（默认自身）。"""
         if skill_index >= len(self.skills):
@@ -1680,8 +1746,12 @@ class Player(Character):
             poison_dmg = self._calc_poison_damage(skill, skill_mult)
             target.add_status('poison', poison_dmg, skill.get('duration', 3), name)
             crit_str = " 暴击!" if is_crit else ""
-            return {'type': 'damage', 'damage': total_damage, 'skill_name': name, 'poison': poison_dmg, 'is_finisher': is_finisher, 'is_crit': is_crit}, \
-                   f"{self.name} 使用 {name} 对 {target.name} 造成 {total_damage} 点伤害{crit_str}并使其中毒"
+            result = {'type': 'damage', 'damage': total_damage, 'skill_name': name, 'poison': poison_dmg, 'is_finisher': is_finisher, 'is_crit': is_crit}
+            message = f"{self.name} 使用 {name} 对 {target.name} 造成 {total_damage} 点伤害{crit_str}并使其中毒"
+            if skill.get('aoe'):
+                result, message = self._apply_aoe_followup(
+                    game_state, target, skill, skill_type, skill_mult, is_finisher, result, message)
+            return result, message
 
         # 伤害+减益
         if skill_type == 'debuff_damage':
@@ -1707,8 +1777,12 @@ class Player(Character):
             target.add_status(debuff_type, value, skill.get('duration', 3), name)
             debuff_name = '防御力' if debuff_type == 'def_down' else '攻击力'
             crit_str = " 暴击!" if is_crit else ""
-            return {'type': 'damage', 'damage': total_damage, 'skill_name': name, 'debuff': debuff_type, 'is_finisher': is_finisher, 'is_crit': is_crit}, \
-                   f"{self.name} 使用 {name} 对 {target.name} 造成 {total_damage} 点伤害{crit_str}并降低其{debuff_name}"
+            result = {'type': 'damage', 'damage': total_damage, 'skill_name': name, 'debuff': debuff_type, 'is_finisher': is_finisher, 'is_crit': is_crit}
+            message = f"{self.name} 使用 {name} 对 {target.name} 造成 {total_damage} 点伤害{crit_str}并降低其{debuff_name}"
+            if skill.get('aoe'):
+                result, message = self._apply_aoe_followup(
+                    game_state, target, skill, skill_type, skill_mult, is_finisher, result, message)
+            return result, message
 
         # 多次攻击
         if skill_type == 'multi_hit':
@@ -1737,8 +1811,12 @@ class Player(Character):
             total += elem_bonus + react_bonus
             self._apply_element_procs(target, reaction_hits.keys())
             crit_str = " 暴击!" if any_crit else ""
-            return {'type': 'damage', 'damage': total, 'skill_name': name, 'hits': hits, 'is_finisher': is_finisher, 'is_crit': any_crit}, \
-                   f"{self.name} 使用 {name}，{hits}连击对 {target.name} 共造成 {total} 点伤害{crit_str}"
+            result = {'type': 'damage', 'damage': total, 'skill_name': name, 'hits': hits, 'is_finisher': is_finisher, 'is_crit': any_crit}
+            message = f"{self.name} 使用 {name}，{hits}连击对 {target.name} 共造成 {total} 点伤害{crit_str}"
+            if skill.get('aoe'):
+                result, message = self._apply_aoe_followup(
+                    game_state, target, skill, skill_type, skill_mult, is_finisher, result, message)
+            return result, message
 
         # 吸血
         if skill_type == 'drain':
@@ -1762,8 +1840,12 @@ class Player(Character):
             drain_ratio = skill.get('drain', 0.5)
             healed = self.heal(int(actual_damage * drain_ratio))
             crit_str = " 暴击!" if is_crit else ""
-            return {'type': 'damage', 'damage': total_damage, 'skill_name': name, 'drain': healed, 'is_finisher': is_finisher, 'is_crit': is_crit}, \
-                   f"{self.name} 使用 {name} 对 {target.name} 造成 {total_damage} 点伤害{crit_str}并吸取 {healed} HP"
+            result = {'type': 'damage', 'damage': total_damage, 'skill_name': name, 'drain': healed, 'is_finisher': is_finisher, 'is_crit': is_crit}
+            message = f"{self.name} 使用 {name} 对 {target.name} 造成 {total_damage} 点伤害{crit_str}并吸取 {healed} HP"
+            if skill.get('aoe'):
+                result, message = self._apply_aoe_followup(
+                    game_state, target, skill, skill_type, skill_mult, is_finisher, result, message)
+            return result, message
 
         # 普通元素伤害
         if skill_type in ['physical', 'fire', 'ice', 'lightning', 'shadow']:
@@ -1791,8 +1873,12 @@ class Player(Character):
             # 技能主元素与装备元素附伤均可触发冰冻/麻痹/暗蚀状态(反应结算之后)
             self._apply_element_procs(target, reaction_hits.keys())
             crit_str = " 暴击!" if is_crit else ""
-            return {'type': 'damage', 'damage': total_damage, 'skill_name': name, 'is_finisher': is_finisher, 'is_crit': is_crit}, \
-                   f"{self.name} 使用 {name} 对 {target.name} 造成 {total_damage} 点伤害{crit_str}"
+            result = {'type': 'damage', 'damage': total_damage, 'skill_name': name, 'is_finisher': is_finisher, 'is_crit': is_crit}
+            message = f"{self.name} 使用 {name} 对 {target.name} 造成 {total_damage} 点伤害{crit_str}"
+            if skill.get('aoe'):
+                result, message = self._apply_aoe_followup(
+                    game_state, target, skill, skill_type, skill_mult, is_finisher, result, message)
+            return result, message
         
         return None, "技能效果未知"
 

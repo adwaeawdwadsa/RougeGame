@@ -246,52 +246,77 @@ class BattleUIMixin:
         hp_text = small_font.render(f"HP: {player.hp}/{player.max_hp}", True, COLORS['HP_GREEN'])
         self._draw_battle_label(player_x, image_bottom + 2, name_surf, hp_text, small_font)
 
-        enemy_rect = None
-        if enemy and enemy.is_alive:
-            enemy_x = self.width - int(self.width * 0.15)
-            enemy_y = center_y
-
-            enemy_image = resource_manager.get_enemy_frame(enemy.image_name) if hasattr(enemy, 'image_name') and enemy.image_name else None
-
+        if hasattr(game_state, 'get_enemies'):
+            battle_enemies = game_state.get_enemies()
+        else:
+            battle_enemies = [enemy] if enemy is not None else []
+        alive_enemies = [e for e in battle_enemies if e is not None and getattr(e, 'is_alive', False)]
+        total_enemies = max(1, len(battle_enemies))
+        enemy_rects = []
+        selected_rect = None
+        enemy_y = center_y
+        for unit in battle_enemies:
+            if unit is None or not getattr(unit, 'is_alive', False):
+                continue
+            enemy_x = int(self.width * float(getattr(unit, 'battle_x', 0.85)))
+            enemy_image = (resource_manager.get_enemy_frame(unit.image_name)
+                           if hasattr(unit, 'image_name') and unit.image_name else None)
+            size_scale = 1.0 if total_enemies <= 1 else (0.78 if total_enemies == 2 else 0.62)
             if enemy_image:
-                max_w = int(min(self.width, self.height) * 0.22)
-                max_h = max(int((self.battle_bottom - self.battle_top) * 0.72), int(min(self.width, self.height) * 0.18))
+                max_w = int(min(self.width, self.height) * 0.22 * size_scale)
+                max_h = max(int((self.battle_bottom - self.battle_top) * 0.72 * size_scale),
+                            int(min(self.width, self.height) * 0.18 * size_scale))
                 scaled_image = scale_contain(enemy_image, max_w, max_h, smooth=False)
                 image_rect = scaled_image.get_rect(center=(enemy_x, enemy_y))
                 self.screen.blit(scaled_image, image_rect)
                 enemy_bottom = image_rect.bottom
-                enemy_rect = image_rect
+                unit_rect = image_rect
             else:
-                if "魔王" in enemy.name or "龙" in enemy.name:
+                if "魔王" in unit.name or "龙" in unit.name:
                     color = COLORS['RED']
-                elif "狼" in enemy.name or "蝙蝠" in enemy.name:
+                elif "狼" in unit.name or "蝙蝠" in unit.name:
                     color = (150, 150, 150)
-                elif "哥布林" in enemy.name:
+                elif "哥布林" in unit.name:
                     color = (50, 200, 80)
-                elif "骷髅" in enemy.name or "亡灵" in enemy.name:
+                elif "骷髅" in unit.name or "亡灵" in unit.name:
                     color = COLORS['FLOOR_GRAY']
                 else:
                     color = (100, 200, 100)
 
-                circle_radius = int(min(self.width, self.height) * 0.06)
+                circle_radius = int(min(self.width, self.height) * 0.06 * size_scale)
                 pygame.draw.circle(self.screen, color, (enemy_x, enemy_y), circle_radius)
                 pygame.draw.circle(self.screen, COLORS['LIGHT_GRAY'], (enemy_x, enemy_y), circle_radius, 2)
                 enemy_bottom = enemy_y + circle_radius
-                enemy_rect = pygame.Rect(enemy_x - circle_radius, enemy_y - circle_radius,
-                                         circle_radius * 2, circle_radius * 2)
+                unit_rect = pygame.Rect(enemy_x - circle_radius, enemy_y - circle_radius,
+                                        circle_radius * 2, circle_radius * 2)
 
-            name_surf = small_font.render(enemy.name, True, COLORS['WHITE'])
-            hp_text = small_font.render(f"HP: {enemy.hp}/{enemy.max_hp}", True, COLORS['HP_RED'])
+            is_target = (unit is game_state.current_enemy)
+            if is_target and len(alive_enemies) > 1:
+                pygame.draw.rect(self.screen, COLORS['GOLD'], unit_rect.inflate(14, 14), 3, border_radius=8)
+                target_surf = small_font.render("目标", True, COLORS['GOLD'])
+                self.screen.blit(target_surf, target_surf.get_rect(
+                    center=(unit_rect.centerx, unit_rect.top - 12)))
+            enemy_rects.append((unit, unit_rect))
+            if is_target:
+                selected_rect = unit_rect
+
+            name_surf = small_font.render(unit.name, True, COLORS['GOLD'] if is_target else COLORS['WHITE'])
+            hp_text = small_font.render(f"HP: {unit.hp}/{unit.max_hp}", True, COLORS['HP_RED'])
             self._draw_battle_label(enemy_x, enemy_bottom + 2, name_surf, hp_text, small_font)
+        enemy_rect = selected_rect
         game_state.ui_battle_enemy_rect = enemy_rect
+        game_state.ui_battle_enemy_rects = enemy_rects
 
-        # 行动菜单中鼠标悬停角色/敌人立绘: 高亮边框并提示可点击查看信息
+        # 行动菜单中鼠标悬停角色/敌人立绘: 高亮边框并提示可点击查看信息/切换目标
         if (game_state.battle_active and game_state.active_menu in ('action', None)
                 and game_state.settings.get('show_tips', True)):
             mouse_pos = pygame.mouse.get_pos()
             hover_targets = [(player_rect, "点击查看角色状态")]
-            if enemy_rect:
-                hover_targets.append((enemy_rect, "点击查看敌人信息"))
+            for unit, rect in enemy_rects:
+                if len(alive_enemies) > 1 and unit is not game_state.current_enemy:
+                    hover_targets.append((rect, "点击切换攻击目标"))
+                else:
+                    hover_targets.append((rect, "点击查看敌人信息"))
             for rect, tip_text in hover_targets:
                 if rect and rect.collidepoint(mouse_pos):
                     pygame.draw.rect(self.screen, COLORS['GOLD'], rect.inflate(12, 12), 2, border_radius=6)
@@ -330,7 +355,7 @@ class BattleUIMixin:
             self.screen.blit(turn_surf, turn_surf.get_rect(
                 center=(center_x, self.battle_top + font.get_height() // 2 + 4)))
 
-        if enemy and enemy.is_alive:
+        if alive_enemies:
             vs_font = get_font('TITLE')
             vs_surf = vs_font.render("VS", True, COLORS['GOLD'])
             self.screen.blit(vs_surf, vs_surf.get_rect(center=(center_x, center_y)))
@@ -698,7 +723,11 @@ class BattleUIMixin:
             if skill_type == 'multi_hit':
                 raw *= skill.get('hits', 2)
             est = max(1, int(raw * (100.0 / (100.0 + enemy.defense))))
-            est_surf = small_font.render(f"预计伤害: {est}", True, (255, 220, 130))
+            est_text = f"预计伤害: {est}"
+            if skill.get('aoe'):
+                alive_count = len(game_state.get_alive_enemies()) if hasattr(game_state, 'get_alive_enemies') else 1
+                est_text += f" (群体 x{max(1, alive_count)})"
+            est_surf = small_font.render(est_text, True, (255, 220, 130))
             self.screen.blit(est_surf, (info_x, info_y))
             info_y += line_h
 

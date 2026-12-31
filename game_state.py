@@ -79,6 +79,10 @@ class GameState:
         self.mp_join_last_textinput_ts = 0
         self.multiplayer_pending_role = None
         self.current_enemy = None
+        # 多敌人编队: enemies 保存本场全部敌人; current_enemy 始终指向当前选中的目标
+        self.enemies = []
+        self.selected_enemy_index = 0
+        self.ui_battle_enemy_rects = []
         self.battle_active = False
         self.player_turn = True
         self.turn_count = 0
@@ -601,6 +605,96 @@ class GameState:
     def all_players_dead(self):
         return len(self.get_alive_players()) == 0
 
+    # ----- 多敌人编队辅助 -----
+
+    @staticmethod
+    def enemy_slot_x(index, total):
+        """多敌人时每个敌人立绘的水平位置(屏幕宽度比例)。"""
+        total = max(1, int(total or 1))
+        if total <= 1:
+            return 0.85
+        if total == 2:
+            return (0.73, 0.91)[max(0, min(1, index))]
+        if total == 3:
+            return (0.64, 0.80, 0.93)[max(0, min(2, index))]
+        left, right = 0.60, 0.94
+        step = (right - left) / (total - 1)
+        return left + step * max(0, min(total - 1, index))
+
+    def get_enemies(self):
+        """返回当前战斗的全部敌人列表(兼容直接赋值 current_enemy 的单敌人旧逻辑/测试)。"""
+        if self.enemies:
+            return list(self.enemies)
+        if self.current_enemy is not None:
+            return [self.current_enemy]
+        return []
+
+    def get_alive_enemies(self):
+        return [e for e in self.get_enemies()
+                if e is not None and getattr(e, 'is_alive', False) and getattr(e, 'hp', 0) > 0]
+
+    def all_enemies_dead(self):
+        return len(self.get_alive_enemies()) == 0
+
+    def set_battle_enemies(self, enemies, target_index=0):
+        """设置本场战斗的敌人编队，并刷新位置与当前目标。"""
+        self.enemies = [e for e in (enemies or []) if e is not None]
+        total = len(self.enemies)
+        for idx, enemy in enumerate(self.enemies):
+            enemy.slot_index = idx
+            enemy.battle_x = self.enemy_slot_x(idx, total)
+            enemy.game_state = self
+        if not self.enemies:
+            self.current_enemy = None
+            self.selected_enemy_index = 0
+            return None
+        target_index = max(0, min(int(target_index or 0), total - 1))
+        self.selected_enemy_index = target_index
+        self.current_enemy = self.enemies[target_index]
+        return self.current_enemy
+
+    def select_enemy_target(self, index=None, enemy=None):
+        """选择攻击目标(仅限存活敌人)。"""
+        alive = self.get_alive_enemies()
+        if not alive:
+            return None
+        chosen = None
+        if enemy is not None and enemy in alive:
+            chosen = enemy
+        elif index is not None:
+            chosen = alive[int(index) % len(alive)]
+        else:
+            chosen = alive[0]
+        all_enemies = self.get_enemies()
+        try:
+            self.selected_enemy_index = all_enemies.index(chosen)
+        except ValueError:
+            self.selected_enemy_index = 0
+        self.current_enemy = chosen
+        return chosen
+
+    def get_target_enemy(self):
+        """返回当前有效攻击目标；目标倒下时自动切换到下一个存活敌人。"""
+        cur = self.current_enemy
+        if cur is not None and getattr(cur, 'is_alive', False) and getattr(cur, 'hp', 0) > 0:
+            return cur
+        alive = self.get_alive_enemies()
+        if alive:
+            return self.select_enemy_target(enemy=alive[0])
+        return None
+
+    def cycle_enemy_target(self, delta=1):
+        """按存活敌人顺序循环切换目标，返回新目标。"""
+        alive = self.get_alive_enemies()
+        if len(alive) <= 1:
+            return self.get_target_enemy()
+        cur = self.current_enemy
+        if cur in alive:
+            idx = (alive.index(cur) + int(delta)) % len(alive)
+        else:
+            idx = 0
+        return self.select_enemy_target(enemy=alive[idx])
+
     def is_coop_battle(self):
         return bool(self.battle_active and (
             len(self.players) > 1 or getattr(self, 'mp_dedicated', False)))
@@ -941,6 +1035,40 @@ class GameState:
             pass
         return enemy
 
+    @staticmethod
+    def get_formation_size(floor):
+        """普通战斗的敌人编队数量: 1层1只, 2-4层2只, 5层及以上3只。"""
+        try:
+            floor = int(floor or 1)
+        except (TypeError, ValueError):
+            floor = 1
+        if floor <= 1:
+            return 1
+        if floor <= 4:
+            return 2
+        return 3
+
+    def _scale_formation_enemies(self, enemies):
+        """多敌人编队时下调单个敌人的属性与奖励, 使整队总强度接近单敌人。"""
+        count = len(enemies or [])
+        scales = {
+            2: (0.60, 0.80, 0.85, 0.72),
+            3: (0.45, 0.68, 0.80, 0.55),
+        }.get(count)
+        if not scales:
+            return
+        hp_m, atk_m, def_m, reward_m = scales
+        for e in enemies:
+            if e is None:
+                continue
+            e.max_hp = max(1, int(e.max_hp * hp_m))
+            e.hp = e.max_hp
+            e.attack = max(1, int(e.attack * atk_m))
+            e.defense = max(0, int(e.defense * def_m))
+            e.exp_reward = max(1, int(e.exp_reward * reward_m))
+            e.gold_reward = max(0, int(e.gold_reward * reward_m))
+            e.formation_scaled = True
+
     def start_battle(self, enemy=None):
         """开始战斗；可注入指定敌人（如BOSS密室），默认生成普通敌人。"""
         if not self.battle_active:
@@ -970,31 +1098,44 @@ class GameState:
             region_id = self._get_active_region_id()
             region_boss_ready = (enemy is None and region_id != 'main'
                                  and getattr(self, 'region_boss_pending', False))
+            battle_enemies = []
             if region_boss_ready:
                 try:
                     from world_map import create_region_boss_enemy
-                    self.current_enemy = create_region_boss_enemy(
+                    region_boss = create_region_boss_enemy(
                         region_id, self.dungeon_floor, self.get_difficulty(),
                         self.player, getattr(self, 'consecutive_defeats', 0),
                         party=getattr(self, 'players', None))
+                    if region_boss is not None:
+                        battle_enemies = [region_boss]
+                        injected = True
                 except Exception:
-                    self.current_enemy = None
-                if self.current_enemy is not None:
-                    injected = True
-            if self.current_enemy is None or enemy is not None:
-                self.current_enemy = enemy or get_random_enemy(
-                    self.dungeon_floor,
-                    self.get_difficulty(),
-                    self.player,
-                    getattr(self, 'consecutive_defeats', 0),
-                    party=getattr(self, 'players', None),
-                    region_id=region_id if region_id != 'main' else None,
-                )
-            if not injected:
-                self._apply_region_effects_to_enemy(self.current_enemy)
-            self._apply_endgame_enemy_effects(self.current_enemy)
-            if self.current_enemy is not None:
-                self.current_enemy.game_state = self
+                    battle_enemies = []
+            if enemy is not None:
+                battle_enemies = [enemy]
+            elif not battle_enemies:
+                # 普通战斗按层数生成 1-3 只敌人编队
+                count = self.get_formation_size(self.dungeon_floor)
+                for _ in range(count):
+                    spawned = get_random_enemy(
+                        self.dungeon_floor,
+                        self.get_difficulty(),
+                        self.player,
+                        getattr(self, 'consecutive_defeats', 0),
+                        party=getattr(self, 'players', None),
+                        region_id=region_id if region_id != 'main' else None,
+                    )
+                    if spawned is not None:
+                        battle_enemies.append(spawned)
+                if len(battle_enemies) > 1:
+                    self._scale_formation_enemies(battle_enemies)
+            for unit in battle_enemies:
+                if not injected:
+                    self._apply_region_effects_to_enemy(unit)
+                self._apply_endgame_enemy_effects(unit)
+            self.set_battle_enemies(battle_enemies)
+            boss_unit = next((u for u in battle_enemies
+                              if getattr(u, 'is_boss', False) or getattr(u, 'is_region_boss', False)), None)
             self.battle_active = True
             self._init_coop_turn_order()
             self.player_turn = True
@@ -1005,10 +1146,10 @@ class GameState:
             self.battle_effects = []  # 清空上一场战斗残留特效
             self.reset_battle_stats()
             self.last_battle_was_region = False
-            if getattr(self.current_enemy, 'is_boss', False) or getattr(self.current_enemy, 'is_region_boss', False):
+            if boss_unit is not None:
                 try:
                     from story import get_boss_dialogue
-                    self.boss_dialogue = get_boss_dialogue(self, self.current_enemy)
+                    self.boss_dialogue = get_boss_dialogue(self, boss_unit)
                 except Exception:
                     self.boss_dialogue = None
             else:
@@ -1029,22 +1170,30 @@ class GameState:
             relics.reset_battle_relic_state(self.player)
             # 装备"每战护盾"词条
             self._grant_equipment_battle_shield()
-            # 混沌/梦魇/折磨词缀
-            self._apply_mode_enemy_affixes(self.current_enemy)
-            if hasattr(self.current_enemy, 'choose_intent'):
-                self.current_enemy.choose_intent()
-            self.add_log(f"遭遇了 {self.current_enemy.name}！", (255, 200, 100))
-            self.add_log(f"等级 {self.current_enemy.level} 的敌人")
-            if hasattr(self.current_enemy, 'get_element_names'):
-                elem_names = self.current_enemy.get_element_names()
-                if elem_names:
-                    self.add_log(f"敌人元素：{'、'.join(elem_names)}", (200, 220, 255))
+            # 混沌/梦魇/折磨词缀 + 敌方意图（对编队内每名敌人生效）
+            for unit in battle_enemies:
+                self._apply_mode_enemy_affixes(unit)
+                if hasattr(unit, 'choose_intent'):
+                    unit.choose_intent()
+            names = '、'.join(u.name for u in battle_enemies) if battle_enemies else '敌人'
+            self.add_log(f"遭遇了 {names}！", (255, 200, 100))
+            if len(battle_enemies) > 1:
+                self.add_log(f"敌方编队共 {len(battle_enemies)} 名敌人，按 [Tab] 或点击敌人切换目标！", (255, 180, 120))
+            if battle_enemies:
+                self.add_log(f"等级 {battle_enemies[0].level} 的敌人")
+                for unit in battle_enemies:
+                    if hasattr(unit, 'get_element_names'):
+                        elem_names = unit.get_element_names()
+                        if elem_names:
+                            prefix = f"{unit.name} " if len(battle_enemies) > 1 else ""
+                            self.add_log(f"{prefix}元素：{'、'.join(elem_names)}", (200, 220, 255))
             self._log_power_evaluation()
-            if getattr(self.current_enemy, 'is_elite', False):
-                trait_name = getattr(self.current_enemy, 'elite_trait_name', '')
-                if trait_name:
-                    self.add_log(f"精英特性：{trait_name}", (255, 180, 80))
-            if getattr(self.current_enemy, 'is_boss', False):
+            for unit in battle_enemies:
+                if getattr(unit, 'is_elite', False):
+                    trait_name = getattr(unit, 'elite_trait_name', '')
+                    if trait_name:
+                        self.add_log(f"精英特性：{trait_name}", (255, 180, 80))
+            if boss_unit is not None:
                 try:
                     import sounds
                     sounds.play('boss_intro')
@@ -1060,7 +1209,9 @@ class GameState:
             from character import get_power_rating, calculate_enemy_combat_power
             rating = get_power_rating(self.player, self.dungeon_floor, party=getattr(self, 'players', None))
             scale = float(rating.get('scale', 1.0) or 1.0)
-            enemy_power = calculate_enemy_combat_power(self.current_enemy)
+            enemy_power = sum(calculate_enemy_combat_power(e) for e in self.get_alive_enemies())
+            if enemy_power <= 0 and self.current_enemy is not None:
+                enemy_power = calculate_enemy_combat_power(self.current_enemy)
             base = (f"【战力评估】我方战力 {rating['power']} / 敌方战力 {enemy_power}"
                     f"（{self.dungeon_floor}层预期 {rating['expected']}，{rating['label']}）")
             if abs(scale - 1.0) < 0.05:
@@ -1092,7 +1243,29 @@ class GameState:
                     pass
             self._apply_endgame_enemy_effects(enemy)
             enemy.game_state = self
-            self.current_enemy = enemy
+            battle_enemies = [enemy]
+            # 2 层起精英战附带 1 只普通随从，组成 2 人编队
+            if self.get_formation_size(self.dungeon_floor) >= 2:
+                try:
+                    escort = get_random_enemy(
+                        self.dungeon_floor, self.get_difficulty(), self.player,
+                        getattr(self, 'consecutive_defeats', 0),
+                        party=getattr(self, 'players', None),
+                        region_id=region_id if region_id != 'main' else None)
+                    if escort is not None:
+                        escort.max_hp = max(1, int(escort.max_hp * 0.5))
+                        escort.hp = escort.max_hp
+                        escort.attack = max(1, int(escort.attack * 0.65))
+                        escort.defense = max(0, int(escort.defense * 0.8))
+                        escort.exp_reward = max(1, int(escort.exp_reward * 0.5))
+                        escort.gold_reward = max(0, int(escort.gold_reward * 0.5))
+                        self._apply_region_effects_to_enemy(escort, allow_elite_roll=False)
+                        self._apply_endgame_enemy_effects(escort)
+                        escort.game_state = self
+                        battle_enemies.append(escort)
+                except Exception:
+                    pass
+            self.set_battle_enemies(battle_enemies)
             self.battle_active = True
             self._init_coop_turn_order()
             self.player_turn = True
@@ -1119,18 +1292,24 @@ class GameState:
             relics.reset_battle_relic_state(self.player)
             # 装备"每战护盾"词条
             self._grant_equipment_battle_shield()
-            # 混沌/梦魇/折磨词缀
-            self._apply_mode_enemy_affixes(self.current_enemy)
-            if hasattr(self.current_enemy, 'choose_intent'):
-                self.current_enemy.choose_intent()
-            self.add_log(f"遭遇了 {self.current_enemy.name}！", (255, 100, 100))
-            self.add_log(f"等级 {self.current_enemy.level} 的精英敌人")
-            if hasattr(self.current_enemy, 'get_element_names'):
-                elem_names = self.current_enemy.get_element_names()
-                if elem_names:
-                    self.add_log(f"敌人元素：{'、'.join(elem_names)}", (200, 220, 255))
+            # 混沌/梦魇/折磨词缀 + 敌方意图
+            for unit in battle_enemies:
+                self._apply_mode_enemy_affixes(unit)
+                if hasattr(unit, 'choose_intent'):
+                    unit.choose_intent()
+            names = '、'.join(u.name for u in battle_enemies)
+            self.add_log(f"遭遇了 {names}！", (255, 100, 100))
+            if len(battle_enemies) > 1:
+                self.add_log(f"精英编队共 {len(battle_enemies)} 名敌人，按 [Tab] 或点击敌人切换目标！", (255, 180, 120))
+            self.add_log(f"等级 {enemy.level} 的精英敌人")
+            for unit in battle_enemies:
+                if hasattr(unit, 'get_element_names'):
+                    elem_names = unit.get_element_names()
+                    if elem_names:
+                        prefix = f"{unit.name} " if len(battle_enemies) > 1 else ""
+                        self.add_log(f"{prefix}元素：{'、'.join(elem_names)}", (200, 220, 255))
             self._log_power_evaluation()
-            trait_name = getattr(self.current_enemy, 'elite_trait_name', '')
+            trait_name = getattr(enemy, 'elite_trait_name', '')
             if trait_name:
                 self.add_log(f"精英特性：{trait_name}", (255, 180, 80))
             # 重置战斗循环状态
@@ -1295,6 +1474,7 @@ class GameState:
                                                     self.player, getattr(self, 'consecutive_defeats', 0),
                                                     party=getattr(self, 'players', None))
             self._apply_endgame_enemy_effects(self.current_enemy)
+            self.set_battle_enemies([self.current_enemy] if self.current_enemy is not None else [])
             if self.current_enemy:
                 self.current_enemy.game_state = self
                 try:
@@ -1331,6 +1511,7 @@ class GameState:
                     self._combat_loop.reset()
             else:
                 self.current_enemy = None
+                self.enemies = []
         else:
             # 非BOSS层：弹出房间选择界面（roguelike核心机制）
             from room_system import generate_room_choices
@@ -1341,6 +1522,7 @@ class GameState:
             self.player.heal(15)
             self.player.restore_mp(10)
             self.current_enemy = None
+            self.enemies = []
 
     def select_room(self, room_index):
         """选择房间并执行效果"""
@@ -1602,6 +1784,14 @@ class GameState:
                     f"✦ {getattr(member, 'name', '队友')} 被队友扶起，恢复 {member.hp} HP，可以继续冒险！",
                     (120, 255, 150))
             enemy = self.current_enemy
+            battle_enemies = [e for e in self.get_enemies() if e is not None]
+            if enemy is None and battle_enemies:
+                enemy = battle_enemies[0]
+            boss_enemy = next((e for e in battle_enemies
+                               if getattr(e, 'is_boss', False) or getattr(e, 'is_region_boss', False)), None)
+            elite_enemy = next((e for e in battle_enemies
+                                if getattr(e, 'is_elite', False) or str(getattr(e, 'name', '')).startswith('精英·')), None)
+            ending_enemy = boss_enemy or enemy
             battle_floor = self.dungeon_floor  # 记录战斗所在层(层数推进前)
             diff_mod = self.get_difficulty_mod()
             
@@ -1618,9 +1808,16 @@ class GameState:
             self.last_battle_was_region = bool(in_region)
 
             # 难度加成：经验 × player_exp 系数；金币 × player_gold 系数（再乘天赋加成）
-            actual_exp = int(enemy.exp_reward * diff_mod.get('player_exp', 1.0) * combo_mult)
+            # 多敌人编队: 汇总本场全部敌人的基础奖励
+            if battle_enemies:
+                base_exp_reward = sum(int(getattr(e, 'exp_reward', 0) or 0) for e in battle_enemies)
+                base_gold_reward = sum(int(getattr(e, 'gold_reward', 0) or 0) for e in battle_enemies)
+            else:
+                base_exp_reward = int(getattr(enemy, 'exp_reward', 0) or 0)
+                base_gold_reward = int(getattr(enemy, 'gold_reward', 0) or 0)
+            actual_exp = int(base_exp_reward * diff_mod.get('player_exp', 1.0) * combo_mult)
             gold_bonus_mult = 1.0 + self.player.get_talent_stat('gold_bonus', 0) / 100.0 if hasattr(self.player, 'get_talent_stat') else 1.0
-            actual_gold = int(enemy.gold_reward * gold_bonus_mult * diff_mod.get('player_gold', 1.0) * combo_mult)
+            actual_gold = int(base_gold_reward * gold_bonus_mult * diff_mod.get('player_gold', 1.0) * combo_mult)
             # 每周挑战词缀奖励倍率
             try:
                 from endgame import get_weekly_reward_mults
@@ -1666,19 +1863,20 @@ class GameState:
                 member.gold += actual_gold
             self.total_kills += 1
             self.total_gold += actual_gold
-            is_boss = bool(hasattr(enemy, 'is_boss') and enemy.is_boss)
+            is_boss = boss_enemy is not None or bool(hasattr(enemy, 'is_boss') and enemy.is_boss)
+            primary_name = getattr(ending_enemy, 'name', None) if is_boss else getattr(enemy, 'name', None)
             self.record_village_quest_kill(
-                enemy_name=getattr(enemy, 'name', None),
+                enemy_name=primary_name,
                 region_id=(region_id if in_region else 'main'),
                 is_boss=is_boss,
             )
             if is_boss:
                 self.boss_kills = int(getattr(self, 'boss_kills', 0) or 0) + 1
-                if getattr(enemy, 'is_abyss_boss', False):
+                if getattr(ending_enemy, 'is_abyss_boss', False):
                     self.abyss_boss_defeated = True
                 try:
                     from story import get_boss_defeat_world_change
-                    world_line = get_boss_defeat_world_change(self, battle_floor, enemy)
+                    world_line = get_boss_defeat_world_change(self, battle_floor, ending_enemy)
                     if world_line:
                         self.add_log(f"【世界变化】{world_line}", (255, 220, 150))
                 except Exception:
@@ -1738,18 +1936,24 @@ class GameState:
             
             self.trigger_event(EventType.EXP_GAINED, {'amount': actual_exp, 'source': 'enemy'})
             self.trigger_event(EventType.GOLD_GAINED, {'amount': actual_gold, 'source': 'enemy'})
+            defeated_names = '、'.join(getattr(e, 'name', '') for e in battle_enemies) if battle_enemies else enemy.name
             self.trigger_event(EventType.BATTLE_VICTORY, {
-                'enemy_name': enemy.name, 'is_boss': is_boss,
+                'enemy_name': defeated_names,
+                'enemy_names': [getattr(e, 'name', '') for e in battle_enemies],
+                'is_boss': is_boss,
                 'floor': self.dungeon_floor, 'combo': self.current_combo,
                 'no_hit_streak': self.no_hit_streak,
             })
             if is_boss:
-                self.trigger_event(EventType.BOSS_DEFEATED, {'enemy_name': enemy.name, 'floor': self.dungeon_floor})
+                self.trigger_event(EventType.BOSS_DEFEATED, {
+                    'enemy_name': getattr(ending_enemy, 'name', defeated_names),
+                    'floor': self.dungeon_floor,
+                })
             
             from items import drop_random_item, ITEM_RARITY, generate_boss_drop, item_text_label
             player_class = getattr(self.player, 'char_class', None)
             
-            if hasattr(enemy, 'is_boss') and enemy.is_boss:
+            if is_boss:
                 boss_bonus_gold = int(50 * self.dungeon_floor * diff_mod.get('player_gold', 1.0))
                 # 连击加成应用于BOSS奖励
                 if combo_mult > 1.0:
@@ -1785,12 +1989,12 @@ class GameState:
                 # BOSS 高概率掉落符文
                 self._try_drop_rune(is_boss=True, bonus_chance=region.get('rune_drop_bonus', 0.0) if in_region else 0.0)
                 # 地区首领专属奖励：地区套装装备、地区符文、地区材料与声望
-                if getattr(enemy, 'is_region_boss', False) and in_region:
+                if getattr(ending_enemy, 'is_region_boss', False) and in_region:
                     self._grant_region_boss_rewards(region_id, region, recipients)
                 # BOSS 必定掉落一件局内遗物/深渊契约
                 self._try_drop_relic(recipients, chance=1.0, source='BOSS')
             else:
-                is_elite_enemy = getattr(enemy, 'is_elite', False) or str(getattr(enemy, 'name', '')).startswith('精英·')
+                is_elite_enemy = elite_enemy is not None
                 drop_mult = region.get('drop_mult', 1.0) if in_region else 1.0
                 if hasattr(self.player, 'get_talent_stat'):
                     drop_mod = relics.get_relic_mod(self.player, 'drop_rate_pct')
@@ -1930,13 +2134,17 @@ class GameState:
                 self._enter_new_floor()
             else:
                 self.current_enemy = None
+                self.enemies = []
+            if not self.battle_active:
+                self.current_enemy = None
+                self.enemies = []
 
             # 通关结局: 击败第 ENDING_FLOOR 层及以上的BOSS触发(3次转生解锁真结局)
             # 无尽模式与试炼塔不触发结局, 保持挑战连续进行
             try:
                 from rebirth import ENDING_FLOOR
                 if (is_boss and battle_floor >= ENDING_FLOOR
-                        and not getattr(enemy, 'is_abyss_boss', False)
+                        and not getattr(ending_enemy, 'is_abyss_boss', False)
                         and self.game_mode not in ('endless', 'boss_rush')
                         and not getattr(self, '_ending_shown', False)):
                     self._trigger_ending()
@@ -1966,6 +2174,7 @@ class GameState:
             self.no_hit_streak = 0
             self._combo_finisher_mult = 1.0
             self.current_enemy = None
+            self.enemies = []
             
             # 记录游戏模式成绩(统一入口, 避免与结局/返回菜单/退出重复记录)
             self.record_mode_result()
@@ -2004,7 +2213,7 @@ class GameState:
         from game_modes import record_current_run
         record_current_run(self, result='ending')
         try:
-            from endgame import (BOSS_RUSH_TOTAL, calculate_boss_rush_score,
+            from endgame import (calculate_boss_rush_score,
                                  format_boss_rush_time, get_boss_rush_elapsed)
             elapsed = get_boss_rush_elapsed(self)
             score = calculate_boss_rush_score(
@@ -2052,7 +2261,10 @@ class GameState:
             if relics.has_relic_flag(self.player, 'no_flee'):
                 self.add_log("【黑市契约】无法逃离战斗！", (255, 120, 120))
                 return False
-            success_rate = 0.5 + (self.player.speed - self.current_enemy.speed) * 0.02
+            alive_enemies = self.get_alive_enemies()
+            target = self.get_target_enemy() or self.current_enemy
+            fastest_speed = max([getattr(e, 'speed', 0) for e in alive_enemies] or [getattr(target, 'speed', 0)])
+            success_rate = 0.5 + (self.player.speed - fastest_speed) * 0.02
             success_rate = min(0.9, max(0.2, success_rate))
             
             if random.random() < success_rate:
@@ -2061,6 +2273,7 @@ class GameState:
                 self.in_battle = False
                 self.active_menu = None
                 self.current_enemy = None
+                self.enemies = []
                 self.last_battle_was_region = False
                 self._boss_chamber_active = False
                 # 逃跑后清理战斗内临时状态, 避免竞技场奖励/连击计数泄漏到后续战斗
@@ -2272,6 +2485,8 @@ class GameState:
                 'level': self.current_enemy.level,
                 'exp_reward': self.current_enemy.exp_reward,
                 'gold_reward': self.current_enemy.gold_reward,
+                'enemy_count': len(self.get_enemies()),
+                'enemies_alive': len(self.get_alive_enemies()),
             }
         return None
 

@@ -445,9 +445,13 @@ class GameServer:
         alive_ids = tuple(sorted(
             pid for pid, p in players.items()
             if p is not None and not p.is_dead()))
-        enemy = getattr(gs, 'current_enemy', None)
+        if hasattr(gs, 'get_enemies'):
+            enemy_ids = tuple(id(e) for e in gs.get_enemies() if e is not None)
+        else:
+            enemy = getattr(gs, 'current_enemy', None)
+            enemy_ids = (id(enemy),) if enemy is not None else ()
         signature = (
-            id(enemy) if enemy is not None else None,
+            enemy_ids,
             alive_ids,
             getattr(gs, 'dungeon_floor', 0),
             getattr(gs, 'game_mode', None),
@@ -647,6 +651,7 @@ class GameServer:
             gs.game_over = False
             gs.ending_type = None
             gs.current_enemy = None
+            gs.enemies = []
             gs.room_choices = []
             gs.pending_random_event = None
             gs.event_result_text = None
