@@ -3849,9 +3849,6 @@ def discover_items():
         ITEMS[item_id] = item
         new_count += 1
 
-    if new_count > 0:
-        print(f"[物品系统] 自动发现 {new_count} 个物品")
-
 # 启动时执行自动生成
 discover_items()
 

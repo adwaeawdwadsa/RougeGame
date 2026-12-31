@@ -42,8 +42,6 @@ class ResourceManager:
                 sheet = pygame.image.load(player_path).convert_alpha()
                 sheet_width, sheet_height = sheet.get_size()
                 
-                print(f"图片尺寸: {sheet_width}x{sheet_height}")
-                
                 if self.smart_split_player_image(frame_width, frame_height):
                     return True
                 
@@ -62,12 +60,10 @@ class ResourceManager:
                     
                     if self.player_frames:
                         self.images['player'] = self.player_frames[0]
-                        print(f"网格分割成功: {len(self.player_frames)} 帧")
                     return True
                 
                 self.player_frames = [pygame.transform.scale(sheet, (frame_width, frame_height))]
                 self.images['player'] = self.player_frames[0]
-                print("使用整张图片")
                 return True
                 
             except Exception as e:
@@ -88,7 +84,6 @@ class ResourceManager:
             contours = self.find_contours(pixels)
             
             if not contours:
-                print("未检测到任何元素，使用整张图片")
                 self.player_frames = [pygame.transform.scale(sheet, (target_width, target_height))]
                 self.images['player'] = self.player_frames[0]
                 return True
@@ -120,11 +115,9 @@ class ResourceManager:
             
             if self.player_frames:
                 self.images['player'] = self.player_frames[0]
-                print(f"智能分割成功: {len(self.player_frames)} 个元素")
             else:
                 self.player_frames = [pygame.transform.scale(sheet, (target_width, target_height))]
                 self.images['player'] = self.player_frames[0]
-                print("智能分割失败，使用整张图片")
             
             return True
         except Exception as e:
@@ -199,7 +192,6 @@ class ResourceManager:
                     self.player_frames[char_class] = [image]
                     self.current_frame[char_class] = 0
                     self.animation_timer[char_class] = 0
-                    print(f"成功加载职业图片: {char_class} ({class_image_path})")
                     return True
                 except Exception as e:
                     print(f"加载职业图片失败: {e}")
@@ -224,7 +216,6 @@ class ResourceManager:
                         self.player_frames[char_class].append(frame)
                     self.current_frame[char_class] = 0
                     self.animation_timer[char_class] = 0
-                    print(f"成功加载职业动画: {char_class} ({len(frame_files)}帧)")
                     return True
                 except Exception as e:
                     print(f"加载职业动画失败: {e}")
@@ -286,7 +277,6 @@ class ResourceManager:
                 image = pygame.image.load(found_path)
                 image = scale_contain(image, frame_width, frame_height)
                 self.enemy_frames[image_name] = [image]
-                print(f"成功加载敌人图片: {image_name}")
                 return True
             except Exception as e:
                 print(f"加载敌人图片失败: {e}")

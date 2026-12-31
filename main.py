@@ -197,7 +197,6 @@ def main():
             button_click_sound = pygame.mixer.Sound(click_sound_path)
             sound_vol = game_state.settings.get('sound_volume', 100) / 100.0
             button_click_sound.set_volume(sound_vol)
-            print(f"成功加载按钮点击音效: {click_sound_path}")
         except Exception as e:
             print(f"加载按钮点击音效失败: {e}")
     
