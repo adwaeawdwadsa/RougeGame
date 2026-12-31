@@ -3,13 +3,16 @@
 覆盖：遗物定义与携带上限、规则型效果、掉落来源、随机事件、
 存档/联机快照往返、详细属性总览与 UI 渲染。
 """
+import os
 import unittest
 from unittest import mock
 
 from tests.helpers import make_game, ensure_screen
-from relics import (RELICS, RELIC_ORDER, MAX_RELICS, add_relic, get_relic_mod,
-                    has_relic_flag, grant_random_relic, reset_battle_relic_state,
-                    get_relic_stat_rows)
+from relics import (RELICS, RELIC_ORDER, MAX_RELICS, RELIC_ICON_DIR,
+                    RELIC_KIND_LABELS, RELIC_RARITY_COLORS,
+                    add_relic, get_relic_mod, has_relic_flag, grant_random_relic,
+                    reset_battle_relic_state, get_relic_stat_rows,
+                    get_relic_icon_path, get_relic_slots)
 from character import Enemy
 from combat import CombatSystem
 from items import create_item_instance, use_item
@@ -401,6 +404,101 @@ class RelicPersistenceAndUITests(unittest.TestCase):
             rect = screen.get_rect()
             for btn in renderer.buttons:
                 self.assertTrue(rect.contains(btn['rect']), (size, btn))
+
+
+class RelicIconAndOverviewTests(unittest.TestCase):
+    def test_all_relics_have_unique_existing_icons(self):
+        icons = set()
+        for rid, relic in RELICS.items():
+            self.assertTrue(relic.get('icon'), rid)
+            path = get_relic_icon_path(rid)
+            self.assertTrue(path and os.path.isfile(path), (rid, relic.get('icon')))
+            icons.add(relic['icon'])
+        self.assertEqual(len(icons), len(RELICS))
+        pngs = {f for f in os.listdir(RELIC_ICON_DIR) if f.endswith('.png')}
+        self.assertEqual(icons, pngs)
+        self.assertIsNone(get_relic_icon_path('not_exist'))
+        self.assertIsNone(get_relic_icon_path(None))
+
+    def test_relic_slots_include_icon_and_labels(self):
+        gs = make_game(0)
+        p = gs.player
+        add_relic(p, 'abyss_echo', gs)
+        slots = get_relic_slots(p)
+        self.assertEqual(len(slots), MAX_RELICS)
+        self.assertIsNotNone(slots[0])
+        self.assertEqual(slots[0]['id'], 'abyss_echo')
+        self.assertEqual(slots[0]['kind_label'], RELIC_KIND_LABELS[RELICS['abyss_echo']['kind']])
+        self.assertEqual(slots[0]['rarity_color'], RELIC_RARITY_COLORS[RELICS['abyss_echo']['rarity']])
+        self.assertTrue(slots[0]['icon_path'] and os.path.isfile(slots[0]['icon_path']))
+        self.assertTrue(slots[0]['desc'])
+        self.assertTrue(all(s is None for s in slots[1:]))
+
+    def test_status_screen_has_relic_button_and_dispatch(self):
+        from ui import UIRenderer
+        from action_dispatch import dispatch_action
+
+        screen = ensure_screen((800, 600))
+        renderer = UIRenderer(screen)
+        gs = make_game(0)
+        gs.state = 'game'
+        gs.active_menu = 'player_status'
+        gs.relic_overview_open = False
+        renderer.render(gs, 0.016, 60)
+        actions = [b['action'] for b in renderer.buttons]
+        self.assertIn('open_relic_overview', actions)
+        self.assertIn('toggle_status_detail', actions)
+        self.assertIn('close_player_status', actions)
+
+        dispatch_action('open_relic_overview', gs, renderer, screen)
+        self.assertTrue(gs.relic_overview_open)
+        renderer.render(gs, 0.016, 60)
+        actions = [b['action'] for b in renderer.buttons]
+        self.assertNotIn('open_relic_overview', actions)
+        self.assertIn('close_relic_overview', actions)
+
+        dispatch_action('close_relic_overview', gs, renderer, screen)
+        self.assertFalse(gs.relic_overview_open)
+        dispatch_action('toggle_relic_overview', gs, renderer, screen)
+        self.assertTrue(gs.relic_overview_open)
+        dispatch_action('close_player_status', gs, renderer, screen)
+        self.assertFalse(gs.relic_overview_open)
+
+    def test_relic_overview_renders_icons_without_click_through(self):
+        from ui import UIRenderer
+
+        for size in ((800, 600), (1024, 600), (1280, 720)):
+            screen = ensure_screen(size)
+            renderer = UIRenderer(screen)
+            gs = make_game(0)
+            add_relic(gs.player, 'abyss_echo', gs)
+            add_relic(gs.player, 'abyss_vampire', gs)
+            gs.state = 'game'
+            gs.active_menu = 'player_status'
+            gs.relic_overview_open = True
+            renderer.render(gs, 0.016, 60)
+            actions = [b['action'] for b in renderer.buttons]
+            self.assertIn('close_relic_overview', actions)
+            self.assertNotIn('close_player_status', actions)
+            self.assertNotIn('toggle_status_detail', actions)
+            self.assertNotIn('open_relic_overview', actions)
+            rect = screen.get_rect()
+            for btn in renderer.buttons:
+                self.assertTrue(rect.contains(btn['rect']), (size, btn))
+            self.assertTrue(getattr(renderer, '_relic_icon_cache', {}))
+
+    def test_relic_overview_empty_slots_render(self):
+        from ui import UIRenderer
+
+        screen = ensure_screen((800, 600))
+        renderer = UIRenderer(screen)
+        gs = make_game(0)
+        gs.state = 'game'
+        gs.active_menu = 'player_status'
+        gs.relic_overview_open = True
+        renderer.render(gs, 0.016, 60)
+        actions = [b['action'] for b in renderer.buttons]
+        self.assertEqual(actions, ['close_relic_overview'])
 
 
 if __name__ == '__main__':

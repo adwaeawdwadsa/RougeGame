@@ -99,12 +99,24 @@ class RebirthUnlockTests(unittest.TestCase):
         gs2 = GameState()
         gs2.rebirth_count = 3
         gs2.select_class(0)
+        # 真结局隐藏条件：击败全部地区首领 + 完成星轨先知支线
+        gs2.player.region_boss_defeated = {
+            'forest': 1, 'volcano': 1, 'tundra': 1, 'highland': 1, 'crypt': 1,
+        }
+        gs2.player.npc_sidequests = {'astral_seer': {'done': True, 'claimed': False}}
         gs2._trigger_ending()
         self.assertEqual(gs2.ending_type, 'true')
         self.assertEqual(gs2.state, 'ending')
         gs2.close_ending()
         self.assertEqual(gs2.state, 'game')
         self.assertIsNone(gs2.ending_type)
+
+        # 仅满足 3 次转生但未满足隐藏条件时，只能达成普通结局
+        gs3 = GameState()
+        gs3.rebirth_count = 3
+        gs3.select_class(0)
+        gs3._trigger_ending()
+        self.assertEqual(gs3.ending_type, 'normal')
 
 
 if __name__ == '__main__':

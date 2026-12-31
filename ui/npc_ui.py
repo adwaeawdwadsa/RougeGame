@@ -55,9 +55,12 @@ class NpcUIMixin:
         self.screen.blit(surf, surf.get_rect(center=(rect.centerx, rect.bottom - int(18 * get_ui_scale()))))
 
     def draw_npc_dialogue_screen(self, game_state):
-        from npc_system import (DIVINATION_BATTLES, NPC_NAME, NPC_PORTRAIT, NPC_TITLE,
+        from npc_system import (DIVINATION_BATTLES,
                                 format_blessing_bonus_lines, get_divination_cost,
-                                get_greeting_text, get_prophecy)
+                                get_prophecy, get_greeting_text as get_seer_greeting)
+        from village_npcs import (get_npc, get_greeting_text as get_npc_greeting,
+                                  get_npc_choices, get_sidequest, ensure_npc_state,
+                                  format_service_buff_lines)
 
         scale = get_ui_scale()
         med_font = get_font('MEDIUM')
@@ -67,13 +70,27 @@ class NpcUIMixin:
         player = getattr(game_state, 'player', None)
         if player is None:
             return
+        ensure_npc_state(player)
 
-        # 星空背景（保留星轨主题）
-        theme.draw_page_backdrop(self.screen, self.overlay, self.width, self.height,
-                                 tint=(8, 10, 26), alpha=232, glow=(70, 62, 150), glow_alpha=34)
-        for fx, fy, radius in _STAR_FIELD:
-            color = (210, 218, 255) if radius == 1 else (255, 240, 200)
-            pygame.draw.circle(self.screen, color, (int(self.width * fx), int(self.height * fy)), radius)
+        target_id = getattr(game_state, 'npc_dialogue_target', 'astral_seer') or 'astral_seer'
+        npc = get_npc(target_id)
+        is_seer = target_id == 'astral_seer'
+        NPC_NAME = npc['name']
+        NPC_TITLE = npc['title']
+        NPC_PORTRAIT = npc['portrait']
+        NPC_COLOR = npc.get('color', COLORS['GOLD'])
+
+        # 背景：星轨先知保留星空主题，其余 NPC 使用对应色调的暗色背景
+        if is_seer:
+            theme.draw_page_backdrop(self.screen, self.overlay, self.width, self.height,
+                                     tint=(8, 10, 26), alpha=232, glow=(70, 62, 150), glow_alpha=34)
+            for fx, fy, radius in _STAR_FIELD:
+                color = (210, 218, 255) if radius == 1 else (255, 240, 200)
+                pygame.draw.circle(self.screen, color, (int(self.width * fx), int(self.height * fy)), radius)
+        else:
+            theme.draw_page_backdrop(self.screen, self.overlay, self.width, self.height,
+                                     tint=(12, 14, 22), alpha=230,
+                                     glow=NPC_COLOR, glow_alpha=26)
 
         footer_top = self.get_footer_top()
         panel_x = int(self.width * 0.03)
@@ -106,13 +123,13 @@ class NpcUIMixin:
         if portrait:
             self.blit_contained(portrait, portrait_rect, smooth=True)
         else:
-            fallback = med_font.render("星轨先知", True, COLORS['GOLD'])
+            fallback = med_font.render(NPC_NAME, True, NPC_COLOR)
             self.screen.blit(fallback, fallback.get_rect(center=portrait_rect.center))
 
         # 名牌
         plate_y = left_y + left_h - name_plate_h
         pygame.draw.line(self.screen, (90, 78, 140), (left_x + 12, plate_y), (left_x + left_w - 12, plate_y), 1)
-        name_surf = small_font.render(NPC_NAME, True, COLORS['GOLD'])
+        name_surf = small_font.render(NPC_NAME, True, NPC_COLOR)
         self.screen.blit(name_surf, name_surf.get_rect(center=(left_x + left_w // 2,
                                                                plate_y + int(10 * scale) + name_surf.get_height() // 2)))
         title_surf = tiny_font.render(NPC_TITLE, True, (165, 165, 195))
@@ -126,7 +143,7 @@ class NpcUIMixin:
         inner_pad = int(16 * scale)
         header_x = right_x + inner_pad
         header_y = right_y + int(12 * scale)
-        header_surf = med_font.render(NPC_NAME, True, COLORS['GOLD'])
+        header_surf = med_font.render(NPC_NAME, True, NPC_COLOR)
         self.screen.blit(header_surf, (header_x, header_y))
         sub_surf = tiny_font.render(NPC_TITLE, True, (150, 150, 180))
         self.screen.blit(sub_surf, (header_x, header_y + header_surf.get_height() + int(2 * scale)))
@@ -137,7 +154,7 @@ class NpcUIMixin:
         body_bottom = right_y + right_h - int(12 * scale)
         body_w = right_w - inner_pad * 2
 
-        stage = getattr(game_state, 'npc_dialogue_stage', 'greeting')
+        stage = getattr(game_state, 'npc_dialogue_stage', 'greeting') if is_seer else 'greeting'
         cost = get_divination_cost(game_state)
         active_blessing = getattr(player, 'npc_blessing', None)
         notice = getattr(game_state, 'npc_notice_text', '')
@@ -224,8 +241,8 @@ class NpcUIMixin:
             self._draw_npc_bottom_choices(choices, small_font, header_x, right_x + right_w - inner_pad,
                                           body_bottom, notice, notice_color, scale)
 
-        else:
-            text = get_greeting_text(game_state)
+        elif is_seer:
+            text = get_seer_greeting(game_state)
             text_bottom = draw_text_block(text, body_top, (225, 225, 238))
             choices = [("聆听星轨预言", 'npc_talk_prophecy', (170, 210, 255))]
             if isinstance(active_blessing, dict):
@@ -233,7 +250,53 @@ class NpcUIMixin:
                 choices.append((f"星辉生效中（剩余 {left} 场）", 'npc_open_divination', (130, 130, 150)))
             else:
                 choices.append((f"星轨占卜（{cost} 金币）", 'npc_open_divination', (220, 180, 255)))
+            seer_q = get_sidequest(player, 'astral_seer')
+            if seer_q and seer_q.get('done') and not seer_q.get('claimed'):
+                choices.append(("领取支线奖励", 'npc_claim_sidequest', (255, 215, 120)))
             choices.append(("离开", 'close_npc_dialogue', (200, 200, 210)))
+            self._draw_npc_bottom_choices(choices, small_font, header_x, right_x + right_w - inner_pad,
+                                          body_bottom, notice, notice_color, scale)
+
+        else:
+            # 铁匠 / 炼金师 / 酒馆老板：问候 + 支线卡片 + 服务增益 + 服务选项
+            text = get_npc_greeting(game_state, target_id)
+            y = draw_text_block(text, body_top, (225, 225, 238), max_lines=3)
+            q = get_sidequest(player, target_id)
+            if q:
+                card_y = y + int(6 * scale)
+                card_h = small_font.get_height() * 2 + int(16 * scale)
+                card_rect = pygame.Rect(header_x, card_y, body_w, card_h)
+                done = bool(q.get('done'))
+                theme.draw_card(self.screen, card_rect,
+                                accent=theme.SUCCESS if done else NPC_COLOR,
+                                fill=(26, 28, 44), radius_px=theme.RADIUS_MD, shadow=False)
+                status = "已完成" if done else f"{q.get('progress', 0)}/{q.get('target', 1)}"
+                q_title = f"支线【{q.get('name', '')}】{status}"
+                self.screen.blit(small_font.render(q_title, True, (255, 220, 150) if done else NPC_COLOR),
+                                 (card_rect.x + int(10 * scale), card_rect.y + int(6 * scale)))
+                q_sub = q.get('desc', '')
+                if done and target_id in ('blacksmith', 'alchemist', 'tavern'):
+                    from village_npcs import SIDEQUEST_DEFS
+                    q_sub = "已解锁：" + SIDEQUEST_DEFS[target_id]['unlock_desc']
+                q_sub = theme.truncate_text(q_sub, tiny_font, card_rect.width - int(20 * scale))
+                self.screen.blit(tiny_font.render(q_sub, True, (190, 196, 220)),
+                                 (card_rect.x + int(10 * scale),
+                                  card_rect.y + int(10 * scale) + small_font.get_height()))
+                y = card_rect.bottom + int(8 * scale)
+            # 生效中的服务增益
+            buffs = getattr(player, 'service_buffs', None) or {}
+            for buff in list(buffs.values())[:2]:
+                if not isinstance(buff, dict):
+                    continue
+                if y + small_font.get_height() > body_bottom - int(60 * scale):
+                    break
+                parts = format_service_buff_lines(buff)
+                buff_text = (f"{buff.get('name', '增益')}（剩 {int(buff.get('battles_left', 0) or 0)} 场）："
+                             + " ".join(parts))
+                buff_text = theme.truncate_text(buff_text, tiny_font, body_w)
+                self.screen.blit(tiny_font.render(buff_text, True, (255, 210, 150)), (header_x, y))
+                y += tiny_font.get_height() + int(2 * scale)
+            choices = get_npc_choices(game_state, target_id)
             self._draw_npc_bottom_choices(choices, small_font, header_x, right_x + right_w - inner_pad,
                                           body_bottom, notice, notice_color, scale)
 
@@ -248,14 +311,11 @@ class NpcUIMixin:
         total_h = len(choices) * btn_h + max(0, len(choices) - 1) * gap
         y = bottom_y - total_h
         if notice:
-            notice_surf = font.render(notice, True, notice_color)
-            max_w = right_x - left_x
-            if notice_surf.get_width() > max_w:
-                trunc = notice
-                while trunc and font.size(trunc + '…')[0] > max_w:
-                    trunc = trunc[:-1]
-                notice_surf = font.render((trunc + '…') if trunc else '…', True, notice_color)
-            self.screen.blit(notice_surf, (left_x, max(0, y - notice_surf.get_height() - int(6 * scale))))
+            notice_lines = wrap_text(notice, font, right_x - left_x)[:2]
+            notice_y = y - len(notice_lines) * (font.get_height() + 2) - int(4 * scale)
+            for line in notice_lines:
+                self.screen.blit(font.render(line, True, notice_color), (left_x, max(0, notice_y)))
+                notice_y += font.get_height() + int(2 * scale)
         btn_w = min(int((right_x - left_x) * 0.78), int(330 * scale))
         for idx, (label, action, color) in enumerate(choices):
             rect = pygame.Rect(left_x, y + idx * (btn_h + gap), btn_w, btn_h)

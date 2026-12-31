@@ -241,9 +241,28 @@ def get_recipes_by_category(category='all'):
     return [r for r in CRAFTING_RECIPES if r.get('category') == category]
 
 
-def get_scaled_cost(recipe, floor=1):
-    """锻造成本随层数膨胀，避免后期金币无效化"""
-    return max(1, int(recipe['cost_gold'] * (1.0 + max(0, floor - 1) * 0.1)))
+def get_scaled_cost(recipe, floor=1, player=None):
+    """锻造成本随层数膨胀，避免后期金币无效化；铁匠支线特权可享神品锻造 8 折。"""
+    cost = recipe['cost_gold'] * (1.0 + max(0, floor - 1) * 0.1)
+    if player is not None:
+        try:
+            from village_npcs import get_craft_discount
+            cost *= get_craft_discount(player, recipe)
+        except Exception:
+            pass
+    return max(1, int(cost))
+
+
+def _after_craft_success(recipe, player, game_state, item=None):
+    """锻造/强化成功后推进铁匠支线，并为神品装备附加铁匠特权额外词条。"""
+    try:
+        from village_npcs import record_blacksmith_work, add_extra_affix, get_perk
+        record_blacksmith_work(player, game_state)
+        if item is not None and get_perk(player, 'blacksmith_extra_affix'):
+            if item.get('rarity') == 'divine' and add_extra_affix(item):
+                game_state.add_log(f"【铁匠特权】{item.get('name', '神品')} 获得额外词条！", (255, 180, 100))
+    except Exception:
+        pass
 
 
 def count_item_in_inventory(player, item_id):
@@ -297,7 +316,7 @@ def refund_materials(player, recipe):
 
 def can_craft(recipe, player, floor=1):
     """检查玩家是否满足锻造条件（金币 + 材料）"""
-    cost = get_scaled_cost(recipe, floor)
+    cost = get_scaled_cost(recipe, floor, player)
     if player.gold < cost:
         return False, "金币不足"
     materials = recipe.get('materials') or {}
@@ -321,7 +340,7 @@ def execute_craft(recipe, player, game_state):
     if not ok:
         return False, msg, (255, 120, 120)
 
-    cost = get_scaled_cost(recipe, floor)
+    cost = get_scaled_cost(recipe, floor, player)
     player.gold -= cost
     if recipe.get('materials') and not consume_materials(player, recipe):
         player.gold += cost
@@ -373,6 +392,7 @@ def execute_craft(recipe, player, game_state):
             _apply_flat_stat(player, stat, val)
 
         stat_names = {'attack': '攻击力', 'defense': '防御力', 'max_hp': '最大HP', 'max_mp': '最大MP', 'speed': '速度'}
+        _after_craft_success(recipe, player, game_state, item)
         return True, f"强化成功！{item.get('name', '装备')} 的{stat_names.get(stat, stat)} +{val}！", (255, 215, 0)
     
     elif result_type == 'forge_equipment':
@@ -404,6 +424,7 @@ def execute_craft(recipe, player, game_state):
             item = create_item_instance(item_id, preferred_element=CLASS_ELEMENT_PREFERENCE.get(player_class))
             if item:
                 player.inventory.append(item)
+                _after_craft_success(recipe, player, game_state, item)
                 return True, f"锻造出 {item_text_label(item)}！", (255, 215, 0)
         
         # 兜底：生成一件随机装备
@@ -411,6 +432,7 @@ def execute_craft(recipe, player, game_state):
         item = drop_random_item(floor, player_class=getattr(player, 'char_class', None))
         if item:
             player.inventory.append(item)
+            _after_craft_success(recipe, player, game_state, item)
             return True, f"锻造出 {item_text_label(item)}！", (255, 215, 0)
         
         player.gold += cost  # 退还
@@ -424,6 +446,7 @@ def execute_craft(recipe, player, game_state):
         class_item = generate_class_equipment(class_key, floor)
         if class_item:
             player.inventory.append(class_item)
+            _after_craft_success(recipe, player, game_state, class_item)
             return True, f"锻造出 {item_text_label(class_item)}！", (255, 215, 0)
         player.gold += cost  # 退还
         refund_materials(player, recipe)
@@ -435,6 +458,7 @@ def execute_craft(recipe, player, game_state):
         class_key = getattr(player, 'char_class', None)
         divine_item = generate_divine_weapon(class_key, floor)
         if divine_item:
+            _after_craft_success(recipe, player, game_state, divine_item)
             player.inventory.append(divine_item)
             return True, f"神品出世！锻造出 {item_text_label(divine_item)}！", (255, 80, 80)
         player.gold += cost
@@ -447,6 +471,7 @@ def execute_craft(recipe, player, game_state):
         class_key = getattr(player, 'char_class', None)
         divine_item = generate_divine_armor(floor, class_key=class_key)
         if divine_item:
+            _after_craft_success(recipe, player, game_state, divine_item)
             player.inventory.append(divine_item)
             return True, f"神品出世！锻造出 {item_text_label(divine_item)}！", (255, 80, 80)
         player.gold += cost
@@ -459,6 +484,7 @@ def execute_craft(recipe, player, game_state):
         class_key = getattr(player, 'char_class', None)
         divine_item = generate_divine_accessory(floor, class_key=class_key)
         if divine_item:
+            _after_craft_success(recipe, player, game_state, divine_item)
             player.inventory.append(divine_item)
             return True, f"神品出世！锻造出 {item_text_label(divine_item)}！", (255, 80, 80)
         player.gold += cost
@@ -473,6 +499,7 @@ def execute_craft(recipe, player, game_state):
         item = generate_boss_forged_equipment(floor, player_class=class_key, slot_kind=slot_kind)
         if item:
             player.inventory.append(item)
+            _after_craft_success(recipe, player, game_state, item)
             return True, f"首领装备出世！锻造出 {item_text_label(item)}！", (255, 180, 60)
         player.gold += cost
         refund_materials(player, recipe)

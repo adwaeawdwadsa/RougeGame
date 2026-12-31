@@ -4,9 +4,13 @@
 遗物只在当前这一局生效（随存档保存、新开一局/转生后清空），
 每局最多携带 MAX_RELICS 件；效果以改变规则为主，而不仅是纯数值加成。
 """
+import os
 import random
 
+from settings import PATHS
+
 MAX_RELICS = 5
+RELIC_ICON_DIR = os.path.join(PATHS['IMAGES'], 'relics')
 
 # kind: relic=遗物, contract=深渊契约
 # rarity: common/rare/epic/cursed（仅用于日志与界面配色）
@@ -193,11 +197,60 @@ RELICS = {
 
 RELIC_ORDER = list(RELICS.keys())
 
+# 30 件遗物/契约与 DCSS RLTiles 候选图标的对应关系
+_RELIC_ICON_FILES = {
+    'abyss_combo': 'relic_golden_staff.png',
+    'abyss_undying': 'relic_aegis_brooch.png',
+    'abyss_echo': 'relic_elemental_rift.png',
+    'abyss_potion': 'relic_astral_orb.png',
+    'abyss_auto_potion': 'relic_vitality_gem.png',
+    'abyss_merchant': 'relic_golden_ziggurat.png',
+    'abyss_glass': 'relic_phantom_mirror.png',
+    'abyss_vampire': 'relic_bloodlust.png',
+    'abyss_thorns': 'relic_lightning_rod.png',
+    'abyss_crit': 'relic_true_sight.png',
+    'abyss_execute': 'relic_death_whisper.png',
+    'abyss_mana': 'relic_star_mage_ring.png',
+    'abyss_spell': 'relic_star_staff.png',
+    'abyss_combo_fury': 'relic_octa_flame_ring.png',
+    'abyss_elemental': 'relic_dream_prism.png',
+    'abyss_poison': 'relic_medusa_eye.png',
+    'abyss_frost': 'relic_storm_heart.png',
+    'abyss_fire': 'relic_dragon_soul.png',
+    'abyss_shadow': 'relic_book_of_dead.png',
+    'abyss_venom_elem': 'relic_veil_crystal.png',
+    'abyss_boss': 'relic_abyss_orb.png',
+    'abyss_elite': 'relic_skull_lantern.png',
+    'abyss_greed': 'relic_scarab_sigil.png',
+    'abyss_lucky': 'relic_fate_feather.png',
+    'abyss_scholar': 'relic_hermit_star.png',
+    'abyss_guard': 'relic_tortoise_ring.png',
+    'abyss_berserk': 'relic_beast_box.png',
+    'abyss_tower': 'relic_rune_stone.png',
+    'abyss_region': 'relic_hare_ring.png',
+    'abyss_resolve': 'relic_fortress_core.png',
+}
+for _rid, _icon in _RELIC_ICON_FILES.items():
+    if _rid in RELICS:
+        RELICS[_rid]['icon'] = _icon
+
 RELIC_RARITY_COLORS = {
     'common': (200, 220, 230),
     'rare': (100, 200, 255),
     'epic': (200, 140, 255),
     'cursed': (255, 140, 100),
+}
+
+RELIC_RARITY_LABELS = {
+    'common': '普通',
+    'rare': '稀有',
+    'epic': '史诗',
+    'cursed': '诅咒',
+}
+
+RELIC_KIND_LABELS = {
+    'relic': '遗物',
+    'contract': '深渊契约',
 }
 
 
@@ -212,6 +265,45 @@ def ensure_relics(player):
 
 def get_relic_def(relic_id):
     return RELICS.get(relic_id)
+
+
+def get_relic_icon_path(relic_or_id):
+    """返回遗物图标绝对路径；定义无效或文件缺失时返回 None。"""
+    relic = RELICS.get(relic_or_id) if isinstance(relic_or_id, str) else relic_or_id
+    if not isinstance(relic, dict):
+        return None
+    icon = relic.get('icon')
+    if not icon:
+        return None
+    path = os.path.join(RELIC_ICON_DIR, icon)
+    return path if os.path.isfile(path) else None
+
+
+def get_relic_slots(player):
+    """返回长度固定为 MAX_RELICS 的遗物栏位列表(空栏位为 None)，供图标界面渲染。"""
+    ids = ensure_relics(player)
+    slots = []
+    for idx in range(MAX_RELICS):
+        rid = ids[idx] if idx < len(ids) else None
+        relic = RELICS.get(rid) if rid else None
+        if relic is None:
+            slots.append(None)
+            continue
+        rarity = relic.get('rarity', 'common')
+        kind = relic.get('kind', 'relic')
+        slots.append({
+            'id': rid,
+            'name': relic.get('name', rid),
+            'kind': kind,
+            'kind_label': RELIC_KIND_LABELS.get(kind, '遗物'),
+            'rarity': rarity,
+            'rarity_label': RELIC_RARITY_LABELS.get(rarity, '普通'),
+            'rarity_color': RELIC_RARITY_COLORS.get(rarity, (255, 220, 150)),
+            'desc': relic.get('desc', ''),
+            'icon': relic.get('icon', ''),
+            'icon_path': get_relic_icon_path(relic),
+        })
+    return slots
 
 
 def get_player_relics(player):

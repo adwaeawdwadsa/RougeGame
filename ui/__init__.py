@@ -140,9 +140,10 @@ from .village_ui import VillageUIMixin
 from .multiplayer_ui import MultiplayerUIMixin
 from .class_ui import ClassUIMixin
 from .npc_ui import NpcUIMixin
+from .story_ui import StoryUIMixin
 
 
-class UIRenderer(BattleUIMixin, MenuUIMixin, InventoryUIMixin, ProgressUIMixin, GameUIMixin, RuneUIMixin, MapUIMixin, SkillUIMixin, VillageUIMixin, ClassUIMixin, NpcUIMixin, MultiplayerUIMixin):
+class UIRenderer(BattleUIMixin, MenuUIMixin, InventoryUIMixin, ProgressUIMixin, GameUIMixin, RuneUIMixin, MapUIMixin, SkillUIMixin, VillageUIMixin, ClassUIMixin, NpcUIMixin, StoryUIMixin, MultiplayerUIMixin):
     """UI渲染器"""
 
     def __init__(self, screen):
@@ -777,6 +778,16 @@ class UIRenderer(BattleUIMixin, MenuUIMixin, InventoryUIMixin, ProgressUIMixin, 
             self.draw_npc_dialogue_screen(game_state)
             return
 
+        if game_state.active_menu == 'story':
+            self.draw_background(game_state)
+            self.draw_story_screen(game_state)
+            return
+
+        if game_state.active_menu == 'ending_gallery':
+            self.draw_background(game_state)
+            self.draw_ending_gallery_screen(game_state)
+            return
+
         if game_state.active_menu == 'village':
             self.draw_background(game_state)
             self.draw_village_screen(game_state)
@@ -789,7 +800,10 @@ class UIRenderer(BattleUIMixin, MenuUIMixin, InventoryUIMixin, ProgressUIMixin, 
 
         if game_state.active_menu == 'player_status':
             self.draw_background(game_state)
-            self.draw_player_status_standalone(game_state)
+            if getattr(game_state, 'relic_overview_open', False):
+                self.draw_relic_overview(game_state)
+            else:
+                self.draw_player_status_standalone(game_state)
             return
 
         if game_state.active_menu == 'player_list':

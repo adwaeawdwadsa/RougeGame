@@ -529,6 +529,9 @@ class Player(Character):
         self.class_advanced = False
         # NPC 星轨占卜祝福: {'id','name','desc','battles_left','bonuses'}
         self.npc_blessing = None
+        self.npc_sidequests = {}
+        self.npc_perks = {}
+        self.service_buffs = {}
         # 所属对局与事件总线（由 GameState._bind_player 注入，解除全局单例依赖）
         self.game_state = None
         self.event_bus = None
@@ -625,6 +628,30 @@ class Player(Character):
         current['battles_left'] = left
         self._sync_npc_blessing_modifiers()
         return f"{name}剩余 {left} 场战斗"
+
+    # ===== 村庄服务增益（炼金涂油/药剂、酒馆佣兵/情报）=====
+
+    def _sync_service_buff_modifiers(self):
+        """重建 _service_ 百分比通道，确保服务增益生效/过期时对称增减。"""
+        from village_npcs import SERVICE_BUFF_DEFS
+        all_stats = set()
+        for defn in SERVICE_BUFF_DEFS.values():
+            all_stats.update((defn.get('bonuses') or {}).keys())
+        for stat in all_stats:
+            setattr(self, f'_service_{stat}', 0)
+        buffs = getattr(self, 'service_buffs', None)
+        if isinstance(buffs, dict):
+            for buff in buffs.values():
+                if not isinstance(buff, dict):
+                    continue
+                for stat, value in (buff.get('bonuses') or {}).items():
+                    key = f'_service_{stat}'
+                    setattr(self, key, (getattr(self, key, 0) or 0) + int(value))
+
+    def tick_service_buffs(self):
+        """战斗胜利后消耗服务增益场次，返回提示文本列表。"""
+        from village_npcs import tick_service_buffs
+        return tick_service_buffs(self)
 
     # ===== 职业进阶 =====
 
@@ -1054,6 +1081,8 @@ class Player(Character):
         total += getattr(self, f'_rune_set_{stat_name}', 0) or 0
         # 合并 NPC 星辉祝福临时加成
         total += getattr(self, f'_blessing_{stat_name}', 0) or 0
+        # 合并村庄服务增益（炼金涂油/药剂、酒馆佣兵/情报）临时加成
+        total += getattr(self, f'_service_{stat_name}', 0) or 0
         return total
 
     def get_talent_rate(self, stat_name, default=0.0):

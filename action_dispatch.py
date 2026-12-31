@@ -683,6 +683,7 @@ def _h_explore_talent(game_state, ui, screen, sound):
 def _h_explore_status(game_state, ui, screen, sound):
     if not game_state.battle_active and game_state.state == 'game':
         game_state.active_menu = 'player_status'
+        game_state.relic_overview_open = False
     return True
 
 
@@ -1394,9 +1395,72 @@ def _h_village_goto_crafting(game_state, ui, screen, sound):
 
 def _h_npc_open_dialogue(game_state, ui, screen, sound):
     if not game_state.battle_active and game_state.state == 'game':
+        game_state.npc_dialogue_target = 'astral_seer'
         game_state.active_menu = 'npc_dialogue'
         game_state.in_village = True
         _cmd(game_state, 'npc_reset_dialogue')
+    return True
+
+
+def _h_npc_open_dialogue_target(action, game_state, ui, screen, sound):
+    """打开指定 NPC 对话: npc_open_dialogue_{npc_id}"""
+    from village_npcs import NPC_DATA
+    target = action[len('npc_open_dialogue_'):]
+    if target not in NPC_DATA:
+        return False
+    if not game_state.battle_active and game_state.state == 'game':
+        game_state.npc_dialogue_target = target
+        game_state.active_menu = 'npc_dialogue'
+        game_state.in_village = True
+        _cmd(game_state, 'npc_reset_dialogue')
+    return True
+
+
+def _h_npc_service(action, game_state, ui, screen, sound):
+    """炼金师/酒馆/支线奖励服务按钮。"""
+    if game_state.active_menu != 'npc_dialogue':
+        return False
+    result = _cmd(game_state, action)
+    if result.data.get('sound'):
+        try:
+            import sounds
+            sounds.play(result.data['sound'])
+        except Exception:
+            pass
+    return True
+
+
+def _h_npc_goto_crafting(game_state, ui, screen, sound):
+    if game_state.active_menu != 'npc_dialogue':
+        return False
+    game_state.in_village = False
+    game_state.active_menu = 'crafting'
+    game_state.crafting_category = 'all'
+    game_state.selected_craft_index = 0
+    game_state.crafting_scroll = 0
+    return True
+
+
+def _h_story_continue(game_state, ui, screen, sound):
+    if game_state.active_menu != 'story':
+        return False
+    _cmd(game_state, 'story_continue')
+    return True
+
+
+def _h_open_ending_gallery(game_state, ui, screen, sound):
+    if game_state.battle_active or game_state.state != 'game':
+        return False
+    game_state.active_menu = 'ending_gallery'
+    game_state.in_village = True
+    return True
+
+
+def _h_close_ending_gallery(game_state, ui, screen, sound):
+    if game_state.active_menu != 'ending_gallery':
+        return False
+    game_state.active_menu = 'village'
+    game_state.in_village = True
     return True
 
 
@@ -1717,10 +1781,28 @@ def _h_close_achievement(game_state, ui, screen, sound):
 
 
 def _h_close_player_status(game_state, ui, screen, sound):
+    game_state.relic_overview_open = False
     game_state.active_menu = None
     if getattr(game_state, 'previous_state', None) == 'pause_menu':
         game_state.state = 'pause_menu'
         game_state.previous_state = None
+    return True
+
+
+def _h_open_relic_overview(game_state, ui, screen, sound):
+    if game_state.active_menu == 'player_status':
+        game_state.relic_overview_open = True
+    return True
+
+
+def _h_close_relic_overview(game_state, ui, screen, sound):
+    game_state.relic_overview_open = False
+    return True
+
+
+def _h_toggle_relic_overview(game_state, ui, screen, sound):
+    if game_state.active_menu == 'player_status':
+        game_state.relic_overview_open = not getattr(game_state, 'relic_overview_open', False)
     return True
 
 
@@ -2364,6 +2446,7 @@ def _h_pause_menu(action, game_state, ui, screen, sound):
         game_state.previous_state = 'pause_menu'
         game_state.state = 'game'
         game_state.active_menu = 'player_status'
+        game_state.relic_overview_open = False
     elif option_key == 'player_list':
         game_state.previous_state = 'pause_menu'
         game_state.state = 'game'
@@ -2658,6 +2741,9 @@ _ACTION_REGISTRY = {
     'close_player_status': _h_close_player_status,
     'close_player_list': _h_close_player_list,
     'toggle_status_detail': _h_toggle_status_detail,
+    'open_relic_overview': _h_open_relic_overview,
+    'close_relic_overview': _h_close_relic_overview,
+    'toggle_relic_overview': _h_toggle_relic_overview,
     'close_equipment': _h_close_equipment,
     'close_talent': _h_close_talent,
     'talent_reset': _h_talent_reset,
@@ -2673,6 +2759,17 @@ _ACTION_REGISTRY = {
     'npc_talk_prophecy': _h_npc_talk_prophecy,
     'npc_open_divination': _h_npc_open_divination,
     'npc_back_greeting': _h_npc_back_greeting,
+    'npc_alchemist_brew': lambda gs, ui, sc, snd: _h_npc_service('npc_alchemist_brew', gs, ui, sc, snd),
+    'npc_alchemist_oil': lambda gs, ui, sc, snd: _h_npc_service('npc_alchemist_oil', gs, ui, sc, snd),
+    'npc_alchemist_elixir': lambda gs, ui, sc, snd: _h_npc_service('npc_alchemist_elixir', gs, ui, sc, snd),
+    'npc_tavern_recruit': lambda gs, ui, sc, snd: _h_npc_service('npc_tavern_recruit', gs, ui, sc, snd),
+    'npc_tavern_refresh': lambda gs, ui, sc, snd: _h_npc_service('npc_tavern_refresh', gs, ui, sc, snd),
+    'npc_tavern_rumor': lambda gs, ui, sc, snd: _h_npc_service('npc_tavern_rumor', gs, ui, sc, snd),
+    'npc_claim_sidequest': lambda gs, ui, sc, snd: _h_npc_service('npc_claim_sidequest', gs, ui, sc, snd),
+    'npc_goto_crafting': _h_npc_goto_crafting,
+    'story_continue': _h_story_continue,
+    'open_ending_gallery': _h_open_ending_gallery,
+    'close_ending_gallery': _h_close_ending_gallery,
     'village_rest': _h_village_rest,
     'village_claim_quest': _h_village_claim_quest,
     'village_open_storage': _h_village_open_storage,
@@ -2754,6 +2851,7 @@ _PREFIX_HANDLERS = {
     'village_store_': _h_village_store,
     'village_take_': _h_village_take,
     'npc_pick_': _h_npc_pick_card,
+    'npc_open_dialogue_': _h_npc_open_dialogue_target,
     'village_inv_page_': _h_village_page,
     'village_storage_page_': _h_village_page,
     'ach_cat_': _h_ach_cat,

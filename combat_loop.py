@@ -556,7 +556,13 @@ class CombatLoop:
         if event.type != pygame.KEYDOWN:
             return False
         if event.key in (pygame.K_ESCAPE, pygame.K_BACKSPACE):
+            if getattr(gs, 'relic_overview_open', False):
+                gs.relic_overview_open = False
+                return True
             gs.active_menu = self.MENU_ACTION
+            return True
+        if event.key == pygame.K_r:
+            gs.relic_overview_open = not getattr(gs, 'relic_overview_open', False)
             return True
         if event.key == pygame.K_TAB:
             gs.status_detail_view = not getattr(gs, 'status_detail_view', False)

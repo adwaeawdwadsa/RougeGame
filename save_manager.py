@@ -118,6 +118,8 @@ def save_game(game_state, slot_index):
         'total_gold': game_state.total_gold,
         'in_village': getattr(game_state, 'in_village', False),
         'village_quest': getattr(game_state, 'village_quest', None),
+        'story_seen': list(getattr(game_state, 'story_seen', None) or []),
+        'pending_story_id': getattr(game_state, 'pending_story_id', None),
         'game_mode': getattr(game_state, 'game_mode', 'normal'),
         'daily_seed': getattr(game_state, 'daily_seed', 0),
         'current_region': getattr(game_state, 'current_region', 'main'),
@@ -176,6 +178,10 @@ def load_game(game_state, slot_index):
     raw_quest = data.get('village_quest')
     game_state.village_quest = raw_quest if isinstance(raw_quest, dict) else None
     game_state.ensure_village_quest()
+    raw_seen = data.get('story_seen')
+    game_state.story_seen = [str(x) for x in raw_seen] if isinstance(raw_seen, list) else []
+    game_state.pending_story_id = data.get('pending_story_id')
+    game_state.story_chapter = None
     game_state.game_mode = data.get('game_mode', 'normal')
     game_state.daily_seed = int(data.get('daily_seed', 0) or 0)
     # 每日挑战: 恢复种子与随机数状态, 保证读档后对局可复现
@@ -383,6 +389,8 @@ def save_mp_game(game_state, slot_index):
         'boss_kills': getattr(game_state, 'boss_kills', 0),
         'total_gold': game_state.total_gold,
         'village_quest': getattr(game_state, 'village_quest', None),
+        'story_seen': list(getattr(game_state, 'story_seen', None) or []),
+        'pending_story_id': getattr(game_state, 'pending_story_id', None),
         'game_mode': getattr(game_state, 'game_mode', 'normal'),
         'daily_seed': getattr(game_state, 'daily_seed', 0),
         'current_region': getattr(game_state, 'current_region', 'main'),
@@ -437,6 +445,10 @@ def load_mp_game(game_state, slot_index):
     raw_quest = data.get('village_quest')
     game_state.village_quest = raw_quest if isinstance(raw_quest, dict) else None
     game_state.ensure_village_quest()
+    raw_seen = data.get('story_seen')
+    game_state.story_seen = [str(x) for x in raw_seen] if isinstance(raw_seen, list) else []
+    game_state.pending_story_id = data.get('pending_story_id')
+    game_state.story_chapter = None
     game_state.game_mode = data.get('game_mode', 'normal')
     game_state.daily_seed = int(data.get('daily_seed', 0) or 0)
     game_state.current_region = data.get('current_region', 'main') or 'main'
@@ -581,6 +593,9 @@ def _player_to_dict(p):
         'class_name': getattr(p, 'char_class', 'warrior'),
         'class_advanced': bool(getattr(p, 'class_advanced', False)),
         'npc_blessing': copy.deepcopy(getattr(p, 'npc_blessing', None)),
+        'npc_sidequests': copy.deepcopy(getattr(p, 'npc_sidequests', None) or {}),
+        'npc_perks': copy.deepcopy(getattr(p, 'npc_perks', None) or {}),
+        'service_buffs': copy.deepcopy(getattr(p, 'service_buffs', None) or {}),
         'class_display_name': p.get_class_display_name() if hasattr(p, 'get_class_display_name') else getattr(p, 'char_class', 'warrior'),
         'level': p.level,
         'exp': p.exp,
@@ -822,6 +837,30 @@ def _player_from_dict(d):
             'bonuses': bonuses,
         }
     p._sync_npc_blessing_modifiers()
+    raw_sidequests = d.get('npc_sidequests')
+    p.npc_sidequests = copy.deepcopy(raw_sidequests) if isinstance(raw_sidequests, dict) else {}
+    raw_perks = d.get('npc_perks')
+    p.npc_perks = {str(k): bool(v) for k, v in raw_perks.items()} if isinstance(raw_perks, dict) else {}
+    raw_buffs = d.get('service_buffs')
+    p.service_buffs = {}
+    if isinstance(raw_buffs, dict):
+        for bid, buff in raw_buffs.items():
+            if not isinstance(buff, dict):
+                continue
+            p.service_buffs[str(bid)] = {
+                'id': str(buff.get('id', bid)),
+                'name': str(buff.get('name', '增益')),
+                'desc': str(buff.get('desc', '')),
+                'battles_left': max(0, int(buff.get('battles_left', 0) or 0)),
+                'bonuses': {str(k): int(v) for k, v in (buff.get('bonuses') or {}).items()},
+            }
+        p.service_buffs = {k: v for k, v in p.service_buffs.items() if v.get('battles_left', 0) > 0}
+    try:
+        from village_npcs import ensure_npc_state
+        ensure_npc_state(p)
+    except Exception:
+        pass
+    p._sync_service_buff_modifiers()
 
     # 装备/符文预设(旧存档无字段时保持空预设)
     p.equipment_presets = [None, None]

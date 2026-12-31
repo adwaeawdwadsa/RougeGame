@@ -674,9 +674,10 @@ class DivineForgeTests(unittest.TestCase):
                 player.inventory.append(create_item_instance('blueprint_divine_weapon'))
                 player.inventory.append(create_item_instance('forge_essence', quantity=need_essence))
                 gold_before = player.gold
+                expected_cost = get_scaled_cost(recipe, 8, player)
                 ok, msg, _ = execute_craft(recipe, player, gs)
                 self.assertTrue(ok, msg)
-                self.assertEqual(player.gold, gold_before - get_scaled_cost(recipe, 8))
+                self.assertEqual(player.gold, gold_before - expected_cost)
                 self.assertEqual(count_item_in_inventory(player, 'blueprint_divine_weapon'), 0)
                 self.assertEqual(count_item_in_inventory(player, 'forge_essence'), 0)
                 item = player.inventory[-1]

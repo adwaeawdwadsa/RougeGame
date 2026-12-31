@@ -595,6 +595,8 @@ class CombatSystem:
         # 玩家行动
         result = CombatSystem.process_player_action(game_state, action_type, skill_index,
                                                     target_actor_id=target_actor_id)
+        if result:
+            game_state.turn_count = int(getattr(game_state, 'turn_count', 0) or 0) + 1
         
         # 如果战斗结束或玩家死亡，返回
         if result == 'victory' or result == 'defeat' or result == 'escaped':

@@ -1154,10 +1154,13 @@ def main():
                             game_state.state = 'pause_menu'
                             game_state.previous_state = None
                     elif game_state.active_menu in ('player_status', 'equipment', 'talent', 'save_slot', 'load_slot', 'achievement', 'runes', 'world_map'):
-                        if game_state.equip_confirm_dialog:
+                        if game_state.active_menu == 'player_status' and getattr(game_state, 'relic_overview_open', False):
+                            game_state.relic_overview_open = False
+                        elif game_state.equip_confirm_dialog:
                             game_state.equip_confirm_dialog = None
                         else:
                             game_state.active_menu = None
+                            game_state.relic_overview_open = False
                     else:
                         game_state.state = 'pause_menu'
                         game_state.pause_menu_selection = 0
@@ -1223,6 +1226,7 @@ def main():
                         game_state.ensure_village_quest()
                     elif event.key == pygame.K_s:
                         game_state.active_menu = 'player_status'
+                        game_state.relic_overview_open = False
                     elif event.key == pygame.K_c:
                         game_state.active_menu = 'crafting'
                         game_state.crafting_category = 'all'
@@ -1236,7 +1240,9 @@ def main():
                         idx = {pygame.K_1: 0, pygame.K_2: 1, pygame.K_3: 2,
                                pygame.K_KP1: 0, pygame.K_KP2: 1, pygame.K_KP3: 2}[event.key]
                         dispatch_action(f'region_exchange_offer_{idx}', game_state, ui, screen, button_click_sound)
-                    elif event.key == pygame.K_r and game_state.active_menu not in ('talent', 'rebirth', 'region_exchange', 'world_map'):
+                    elif event.key == pygame.K_r and game_state.active_menu == 'player_status':
+                        dispatch_action('toggle_relic_overview', game_state, ui, screen, button_click_sound)
+                    elif event.key == pygame.K_r and game_state.active_menu not in ('talent', 'rebirth', 'region_exchange', 'world_map', 'player_status'):
                         game_state.active_menu = 'runes'
                         game_state.rune_page = 0
                         game_state.rune_notice_text = ''
@@ -1292,8 +1298,17 @@ def main():
                           and getattr(game_state, 'rune_gift_pending_index', -1) >= 0
                           and event.key == pygame.K_ESCAPE):
                         dispatch_action('rune_gift_cancel', game_state, ui, screen, button_click_sound)
-                    elif event.key == pygame.K_ESCAPE and game_state.active_menu in ['player_status', 'player_list', 'equipment', 'talent', 'skill_manage', 'class_advance', 'village', 'village_storage', 'npc_dialogue', 'save_slot', 'load_slot', 'achievement', 'rebirth', 'bestiary', 'crafting', 'runes', 'world_map', 'region_exchange', 'room_select', 'random_event']:
-                        if game_state.equip_confirm_dialog:
+                    elif game_state.active_menu == 'story' and event.key in (pygame.K_RETURN, pygame.K_KP_ENTER, pygame.K_SPACE):
+                        dispatch_action('story_continue', game_state, ui, screen, button_click_sound)
+                    elif event.key == pygame.K_ESCAPE and game_state.active_menu in ['player_status', 'player_list', 'equipment', 'talent', 'skill_manage', 'class_advance', 'village', 'village_storage', 'npc_dialogue', 'story', 'ending_gallery', 'save_slot', 'load_slot', 'achievement', 'rebirth', 'bestiary', 'crafting', 'runes', 'world_map', 'region_exchange', 'room_select', 'random_event']:
+                        if game_state.active_menu == 'story':
+                            game_state.finish_story()
+                        elif game_state.active_menu == 'ending_gallery':
+                            game_state.active_menu = 'village'
+                            game_state.in_village = True
+                        elif game_state.active_menu == 'player_status' and getattr(game_state, 'relic_overview_open', False):
+                            game_state.relic_overview_open = False
+                        elif game_state.equip_confirm_dialog:
                             game_state.equip_confirm_dialog = None
                         elif game_state.active_menu == 'region_exchange':
                             game_state.active_menu = 'world_map'
@@ -1310,6 +1325,7 @@ def main():
                             game_state.village_notice_text = ''
                         else:
                             game_state.active_menu = None
+                            game_state.relic_overview_open = False
                             game_state.skill_reset_confirm = False
                             game_state.class_advance_confirm = False
                             game_state.in_village = False
@@ -1437,6 +1453,11 @@ def main():
         try:
             from multiplayer_session import tick_multiplayer_reconnect
             tick_multiplayer_reconnect(game_state)
+        except Exception:
+            pass
+        try:
+            if game_state.state == 'game' and not game_state.battle_active:
+                game_state.check_pending_story()
         except Exception:
             pass
         ui.render(game_state, delta_time, fps)

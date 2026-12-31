@@ -175,6 +175,18 @@ class BattleUIMixin:
                     stat_surf = small_font.render(stat_text, True, (150, 220, 255))
                     self.screen.blit(stat_surf, stat_surf.get_rect(
                         center=(self.width // 2, y0 + font.get_height() + 4)))
+            # BOSS 战前登场台词横幅（前 2 回合展示）
+            boss_line = getattr(game_state, 'boss_dialogue', None)
+            if (boss_line and getattr(game_state, 'battle_active', False)
+                    and getattr(game_state, 'turn_count', 0) <= 2):
+                line_text = f"{boss_line.get('speaker', 'BOSS')}：「{boss_line.get('text', '')}」"
+                line_text = theme.truncate_text(line_text, small_font, int(self.width * 0.56))
+                line_surf = small_font.render(line_text, True, (255, 210, 150))
+                line_rect = line_surf.get_rect(center=(self.width // 2, y0 + font.get_height() + 4))
+                bg_rect = line_rect.inflate(16, 6)
+                pygame.draw.rect(self.screen, (40, 26, 24), bg_rect, border_radius=6)
+                pygame.draw.rect(self.screen, (200, 120, 90), bg_rect, 1, border_radius=6)
+                self.screen.blit(line_surf, line_rect)
             # 敌方意图预告(普通/精英为下回合实际行动, BOSS为阶段与技能预告)
             if enemy and enemy.is_alive and getattr(game_state, 'battle_active', False) and hasattr(enemy, 'get_intent_label'):
                 intent = enemy.get_intent_label()

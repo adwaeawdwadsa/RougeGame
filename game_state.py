@@ -121,6 +121,7 @@ class GameState:
         self.ach_cat_tab = 0
         self.ach_rarity_tab = 0
         self.status_detail_view = False  # 状态界面: False=基础属性, True=详细属性
+        self.relic_overview_open = False  # 状态界面内: 遗物/深渊契约图标总览
         # 职业进阶界面状态
         self.class_notice_text = ''
         self.class_notice_color = (255, 255, 255)
@@ -242,11 +243,18 @@ class GameState:
         self.village_storage_page = 0
 
         # 星轨先知 NPC 对话/占卜状态
+        self.npc_dialogue_target = 'astral_seer'  # 当前对话的 NPC id
         self.npc_dialogue_stage = 'greeting'  # greeting / prophecy / divination / result
         self.npc_notice_text = ''
         self.npc_notice_color = (255, 255, 255)
         self.npc_pending_blessing = None
         self.npc_divination_cards = []
+
+        # 剧情演出状态
+        self.pending_story_id = None   # 待触发的剧情章节 id
+        self.story_chapter = None      # 当前打开的剧情章节
+        self.story_seen = []           # 本局已观看的剧情章节
+        self.boss_dialogue = None      # BOSS 战前登场台词 {'speaker','text'}
 
         # 教程/帮助系统
         self.tutorial_step = 0          # 当前教程步骤索引
@@ -311,14 +319,79 @@ class GameState:
     # ===== 村庄/据点系统 =====
 
     def _make_village_quest(self):
+        """生成多样化悬赏：任意击杀 / 指定地区 / 指定怪物 / BOSS / 限时挑战。"""
         floor = max(1, int(getattr(self, 'dungeon_floor', 1) or 1))
-        return {
+        base_gold = 100 + floor * 25
+        base_shards = 3 + floor // 3
+        qtype = 'kill_any'
+        roll = random.random()
+        region_ids = []
+        region_names = {}
+        enemy_names = []
+        try:
+            from world_map import REGIONS
+            for rid, region in (REGIONS or {}).items():
+                if rid != 'main':
+                    region_ids.append(rid)
+                    region_names[rid] = region.get('name', rid)
+            from character import ENEMY_CONFIG
+            for cfg in ENEMY_CONFIG.values():
+                name = cfg.get('name', '')
+                if name and not str(name).startswith('BOSS') and cfg.get('type') != 'boss':
+                    if name not in enemy_names:
+                        enemy_names.append(name)
+        except Exception:
+            pass
+        if floor >= 3 and roll < 0.18:
+            qtype = 'kill_boss'
+        elif region_ids and roll < 0.42:
+            qtype = 'kill_region'
+        elif enemy_names and roll < 0.62:
+            qtype = 'kill_enemy'
+        elif roll < 0.82:
+            qtype = 'timed'
+
+        quest = {
+            'type': qtype,
             'target_kills': 5 + floor // 5,
             'kills': 0,
-            'reward_gold': 100 + floor * 25,
-            'reward_shards': 3 + floor // 3,
+            'reward_gold': base_gold,
+            'reward_shards': base_shards,
             'claimed': False,
         }
+        if qtype == 'kill_region':
+            rid = random.choice(region_ids)
+            quest['region_id'] = rid
+            quest['region_name'] = region_names.get(rid, rid)
+            quest['target_kills'] = 4 + floor // 6
+            quest['reward_gold'] = int(base_gold * 1.3)
+            quest['desc'] = f"在{quest['region_name']}击杀 {quest['target_kills']} 只敌人"
+        elif qtype == 'kill_enemy':
+            name = random.choice(enemy_names)
+            quest['enemy_name'] = name
+            quest['target_kills'] = 2 + (1 if floor >= 8 else 0)
+            quest['reward_gold'] = int(base_gold * 1.25)
+            quest['desc'] = f"击杀 {name} {quest['target_kills']} 只"
+        elif qtype == 'kill_boss':
+            quest['target_kills'] = 1
+            quest['reward_gold'] = int(base_gold * 1.8)
+            quest['reward_shards'] = base_shards + 2
+            quest['desc'] = "击败任意 BOSS 1 次"
+        elif qtype == 'timed':
+            quest['target_kills'] = 5 + floor // 5
+            quest['time_limit'] = quest['target_kills'] + 2
+            quest['battles_left'] = quest['time_limit']
+            quest['reward_gold'] = int(base_gold * 1.4)
+            quest['reward_shards'] = base_shards + 1
+            quest['desc'] = f"限时挑战：{quest['time_limit']} 场战斗内击杀 {quest['target_kills']} 只敌人"
+        else:
+            quest['desc'] = f"击杀任意敌人 {quest['target_kills']} 只"
+        return quest
+
+    def refresh_village_quest(self):
+        """刷新村庄悬赏（酒馆服务/领取奖励后调用）。"""
+        self.village_quest = self._make_village_quest()
+        return self.village_quest
 
     def ensure_village_quest(self):
         """确保村庄悬赏任务存在(旧存档或初始化时自动生成)。"""
@@ -330,12 +403,30 @@ class GameState:
         q.setdefault('claimed', False)
         return q
 
-    def record_village_quest_kill(self):
-        """战斗胜利后推进村庄悬赏击杀进度。"""
+    def record_village_quest_kill(self, enemy_name=None, region_id=None, is_boss=False):
+        """战斗胜利后推进村庄悬赏进度（支持任意/地区/指定怪物/BOSS/限时悬赏）。"""
         q = self.ensure_village_quest()
+        qtype = q.get('type', 'kill_any')
         target = max(1, int(q.get('target_kills', 5) or 5))
-        if int(q.get('kills', 0) or 0) < target:
+        legacy_call = enemy_name is None and region_id is None and not is_boss
+        matched = False
+        if legacy_call or qtype in ('kill_any', 'timed'):
+            matched = True
+        elif qtype == 'kill_region':
+            matched = (region_id == q.get('region_id'))
+        elif qtype == 'kill_enemy':
+            want = q.get('enemy_name', '')
+            got = str(enemy_name or '')
+            matched = bool(want and got and (want in got or got in want))
+        elif qtype == 'kill_boss':
+            matched = bool(is_boss)
+        if matched and int(q.get('kills', 0) or 0) < target:
             q['kills'] = int(q.get('kills', 0) or 0) + 1
+        if qtype == 'timed' and int(q.get('battles_left', 1) or 0) > 0:
+            q['battles_left'] = int(q.get('battles_left', 1) or 0) - 1
+            if q['battles_left'] <= 0 and int(q.get('kills', 0) or 0) < target:
+                self.village_quest = self._make_village_quest()
+                self.add_log("限时悬赏超时失败，酒馆已刷新新的悬赏。", (255, 160, 120))
 
     def claim_village_quest(self):
         """领取已完成的村庄悬赏，返回 (成功, 消息, 金币, 符文碎片)。"""
@@ -355,6 +446,7 @@ class GameState:
             recipient.rune_shards = int(getattr(recipient, 'rune_shards', 0) or 0) + shards
         self.total_gold += gold * max(1, len(recipients))
         self.village_quest = self._make_village_quest()
+        self.village_quest['claimed'] = False
         if len(recipients) > 1:
             msg = f"完成悬赏：全队各获得 {gold} 金币、{shards} 符文碎片"
         else:
@@ -649,6 +741,10 @@ class GameState:
                     self.add_log(f"初始装备穿戴失败：{gear['name']}", (255, 120, 120))
             
             self.state = 'game'
+            self.story_seen = []
+            self.pending_story_id = 'prologue'
+            self.story_chapter = None
+            self.boss_dialogue = None
             self.refresh_shop()
             self.add_log(f"欢迎来到肉鸽RPG！你选择了 {CLASSES[class_key]['name']} 职业")
             self.add_log("按 [空格] 开始战斗")
@@ -838,6 +934,14 @@ class GameState:
             self.battle_effects = []  # 清空上一场战斗残留特效
             self.reset_battle_stats()
             self.last_battle_was_region = False
+            if getattr(self.current_enemy, 'is_boss', False) or getattr(self.current_enemy, 'is_region_boss', False):
+                try:
+                    from story import get_boss_dialogue
+                    self.boss_dialogue = get_boss_dialogue(self, self.current_enemy)
+                except Exception:
+                    self.boss_dialogue = None
+            else:
+                self.boss_dialogue = None
             self.heal_target_choices = []
             self.heal_target_index = 0
             self.heal_pending_skill_index = None
@@ -1034,8 +1138,49 @@ class GameState:
             self._chaos_floor_event_pending = False
             self._continue_floor_entry()
 
+    def queue_story_for_floor(self):
+        """到达主线楼层(3/5/10/15)时排入剧情章节（每局仅观看一次）。"""
+        try:
+            from story import get_chapter_for_floor
+            chapter = get_chapter_for_floor(self.dungeon_floor)
+            if chapter and chapter['id'] not in (getattr(self, 'story_seen', None) or []):
+                self.pending_story_id = chapter['id']
+        except Exception:
+            pass
+
+    def check_pending_story(self):
+        """由主循环调用: 空闲状态下若有待触发剧情则打开剧情界面。"""
+        if (getattr(self, 'pending_story_id', None) and self.state == 'game'
+                and not self.battle_active and self.active_menu is None
+                and not self.game_over):
+            from story import get_chapter
+            chapter = get_chapter(self.pending_story_id)
+            self.pending_story_id = None
+            if chapter:
+                self.story_chapter = chapter
+                self.active_menu = 'story'
+                return True
+        return False
+
+    def finish_story(self):
+        """关闭当前剧情章节并记录已观看。"""
+        chapter = getattr(self, 'story_chapter', None)
+        if chapter:
+            cid = chapter.get('id')
+            seen = getattr(self, 'story_seen', None)
+            if not isinstance(seen, list):
+                seen = []
+                self.story_seen = seen
+            if cid and cid not in seen:
+                seen.append(cid)
+            self.add_log(f"【剧情】{chapter.get('title', '')}", (210, 190, 255))
+        self.story_chapter = None
+        if self.active_menu == 'story':
+            self.active_menu = None
+
     def _enter_new_floor(self):
-        """进入新楼层流程入口: 混沌模式先触发一次本层随机事件, 关闭结果后再继续"""
+        """进入新楼层流程入口: 先排队主线剧情, 混沌模式先触发一次本层随机事件, 关闭结果后再继续"""
+        self.queue_story_for_floor()
         if getattr(self, 'game_mode', 'normal') == 'chaos':
             self._chaos_floor_event_pending = True
             self.open_room_random_event()
@@ -1066,6 +1211,11 @@ class GameState:
                                                 party=getattr(self, 'players', None))
             if self.current_enemy:
                 self.current_enemy.game_state = self
+                try:
+                    from story import get_boss_dialogue
+                    self.boss_dialogue = get_boss_dialogue(self, self.current_enemy)
+                except Exception:
+                    self.boss_dialogue = None
                 self.battle_active = True
                 self._init_coop_turn_order()
                 self.in_battle = True
@@ -1420,10 +1570,21 @@ class GameState:
                 member.gold += actual_gold
             self.total_kills += 1
             self.total_gold += actual_gold
-            self.record_village_quest_kill()
             is_boss = bool(hasattr(enemy, 'is_boss') and enemy.is_boss)
+            self.record_village_quest_kill(
+                enemy_name=getattr(enemy, 'name', None),
+                region_id=(region_id if in_region else 'main'),
+                is_boss=is_boss,
+            )
             if is_boss:
                 self.boss_kills = int(getattr(self, 'boss_kills', 0) or 0) + 1
+                try:
+                    from story import get_boss_defeat_world_change
+                    world_line = get_boss_defeat_world_change(self, battle_floor, enemy)
+                    if world_line:
+                        self.add_log(f"【世界变化】{world_line}", (255, 220, 150))
+                except Exception:
+                    pass
             if not is_boss:
                 if in_region:
                     self.region_kills += 1
@@ -1608,6 +1769,12 @@ class GameState:
                             self.add_log(f"【星辉】{blessing_msg}", (200, 170, 255))
                 except Exception:
                     pass
+                try:
+                    if hasattr(member, 'tick_service_buffs'):
+                        for buff_msg in member.tick_service_buffs():
+                            self.add_log(f"【村庄增益】{buff_msg}", (255, 210, 150))
+                except Exception:
+                    pass
 
             # 拍卖行限时: 每次战斗胜利后推进倒计时, 到期物品下架
             try:
@@ -1673,15 +1840,28 @@ class GameState:
             self.record_mode_result()
     
     def _trigger_ending(self):
-        """触发通关结局: 3次转生解锁真结局剧情, 否则为普通结局"""
+        """触发通关结局: 满足 3 次转生 + 隐藏条件(全地区首领/星轨支线) 为真结局，否则普通结局"""
         # 通关结局同样属于一局结束, 记录模式成绩
         self.record_mode_result()
         from rebirth import is_unlocked
-        true_ending = is_unlocked(self, 'unlock_ending')
+        true_ending = False
+        if is_unlocked(self, 'unlock_ending'):
+            try:
+                from story import check_true_ending_conditions
+                true_ending, missing = check_true_ending_conditions(self)
+                if not true_ending:
+                    self.add_log("真结局隐藏条件尚未满足：" + "、".join(missing), (255, 200, 120))
+            except Exception:
+                true_ending = True
         self._ending_shown = True
         self.ending_type = 'true' if true_ending else 'normal'
         self.state = 'ending'
         self.add_log("★ 真结局 · 轮回的终章" if true_ending else "★ 通关结局 · 黎明之前", (255, 215, 0))
+        try:
+            from story import record_ending_unlocked
+            record_ending_unlocked(self.ending_type)
+        except Exception:
+            pass
         try:
             self.trigger_event(EventType.ENDING_REACHED, {'ending': self.ending_type, 'floor': self.dungeon_floor})
         except Exception:

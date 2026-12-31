@@ -70,7 +70,11 @@ class VillageUIMixin:
         q_target = max(1, int(quest.get('target_kills', 5) or 5))
         q_kills = int(quest.get('kills', 0) or 0)
         q_ready = q_kills >= q_target
-        q_desc = f"击杀任意敌人 {min(q_kills, q_target)}/{q_target}，奖励 {quest.get('reward_gold', 0)} 金币 + {quest.get('reward_shards', 0)} 符文碎片"
+        q_title = quest.get('desc') or f"击杀任意敌人 {q_target} 只"
+        q_desc = f"{q_title}（{min(q_kills, q_target)}/{q_target}），奖励 {quest.get('reward_gold', 0)} 金币 + {quest.get('reward_shards', 0)} 符文碎片"
+        if quest.get('type') == 'timed':
+            q_desc = (f"{q_title}（{min(q_kills, q_target)}/{q_target}，剩余 {max(0, int(quest.get('battles_left', 0) or 0))} 场），"
+                      f"奖励 {quest.get('reward_gold', 0)} 金币 + {quest.get('reward_shards', 0)} 符文碎片")
         if q_ready:
             q_desc = f"悬赏已完成！奖励 {quest.get('reward_gold', 0)} 金币 + {quest.get('reward_shards', 0)} 符文碎片"
 
@@ -109,49 +113,72 @@ class VillageUIMixin:
             },
         ]
 
-        # 星轨先知 NPC 横幅（位于设施网格上方）
+        # 结局回廊入口（右上角）
         scale = get_ui_scale()
-        npc_bar_x = int(self.width * 0.04)
-        npc_bar_w = int(self.width * 0.92)
-        npc_bar_y = int(self.height * 0.158)
-        npc_bar_h = max(int(46 * scale), int(self.height * 0.078))
-        npc_rect = pygame.Rect(npc_bar_x, npc_bar_y, npc_bar_w, npc_bar_h)
-        npc_hover = npc_rect.collidepoint(pygame.mouse.get_pos())
-        theme.draw_card(self.screen, npc_rect, radius_px=theme.RADIUS_LG, fill=(26, 22, 48),
-                        hover=npc_hover, accent=theme.PURPLE, shadow=True, scale=scale)
-        portrait_size = npc_bar_h - int(8 * scale)
-        portrait_rect = pygame.Rect(npc_rect.x + int(8 * scale), npc_rect.y + int(4 * scale),
-                                    portrait_size, portrait_size)
-        npc_img = get_npc_image('063_card_0.png')
-        if npc_img:
-            self.blit_contained(npc_img, portrait_rect, smooth=True)
-        text_x = portrait_rect.right + int(10 * scale)
-        npc_name_surf = med_font.render("星轨先知 · 奥瑞恩", True, (220, 195, 255))
-        self.screen.blit(npc_name_surf, (text_x, npc_rect.y + int(5 * scale)))
-        blessing = getattr(player, 'npc_blessing', None)
-        if isinstance(blessing, dict):
-            left = int(blessing.get('battles_left', 0) or 0)
-            npc_desc = f"星辉祝福：{blessing.get('name', '星辉')}（剩余 {left} 场战斗）"
-            desc_color = (255, 220, 150)
-        else:
-            npc_desc = "星轨的低语者，可聆听预言或进行星轨占卜，获得持续 3 场战斗的星辉祝福。"
-            desc_color = (190, 190, 215)
-        npc_btn_w = max(int(96 * scale), small_font.size("对话")[0] + int(32 * scale))
-        npc_btn_h = max(int(30 * scale), small_font.get_height() + int(10 * scale))
-        npc_btn_rect = pygame.Rect(npc_rect.right - npc_btn_w - int(10 * scale),
-                                   npc_rect.centery - npc_btn_h // 2, npc_btn_w, npc_btn_h)
-        desc_max_w = npc_btn_rect.x - text_x - int(10 * scale)
-        npc_desc_surf = small_font.render(npc_desc, True, desc_color)
-        if npc_desc_surf.get_width() > desc_max_w:
-            trunc = npc_desc
-            while trunc and small_font.size(trunc + '…')[0] > desc_max_w:
-                trunc = trunc[:-1]
-            npc_desc_surf = small_font.render((trunc + '…') if trunc else '…', True, desc_color)
-        self.screen.blit(npc_desc_surf, (text_x, npc_rect.y + int(7 * scale) + npc_name_surf.get_height()))
-        self._draw_village_button(npc_btn_rect, "对话", 'npc_open_dialogue', small_font,
-                                  enabled=True, color=(210, 180, 255))
+        eg_label = "结局回廊"
+        eg_w = max(int(92 * scale), small_font.size(eg_label)[0] + int(26 * scale))
+        eg_h = max(int(28 * scale), small_font.get_height() + int(8 * scale))
+        eg_rect = pygame.Rect(int(self.width * 0.96) - eg_w, int(self.height * 0.036), eg_w, eg_h)
+        self._draw_village_button(eg_rect, eg_label, 'open_ending_gallery', small_font,
+                                  enabled=True, color=(210, 190, 255))
 
-        top_y = npc_rect.bottom + int(self.height * 0.018)
+        # 四位 NPC 卡片行（星轨先知 / 铁匠 / 炼金师 / 酒馆老板）
+        from village_npcs import get_npc_list, get_sidequest, ensure_npc_state
+        ensure_npc_state(player)
+        npc_row_x = int(self.width * 0.04)
+        npc_row_w = int(self.width * 0.92)
+        npc_row_y = int(self.height * 0.158)
+        npc_row_h = max(int(44 * scale), int(self.height * 0.082))
+        npc_gap = int(self.width * 0.012)
+        npc_w = (npc_row_w - npc_gap * 3) // 4
+        for idx, npc in enumerate(get_npc_list()):
+            rect = pygame.Rect(npc_row_x + idx * (npc_w + npc_gap), npc_row_y, npc_w, npc_row_h)
+            hover = rect.collidepoint(pygame.mouse.get_pos())
+            fill = (26, 22, 48) if npc['id'] == 'astral_seer' else (24, 26, 42)
+            theme.draw_card(self.screen, rect, radius_px=theme.RADIUS_LG, fill=fill,
+                            hover=hover, accent=npc['color'] if hover else None,
+                            shadow=False, scale=scale)
+            portrait_size = npc_row_h - int(8 * scale)
+            portrait_rect = pygame.Rect(rect.x + int(6 * scale), rect.y + int(4 * scale),
+                                        portrait_size, portrait_size)
+            npc_img = get_npc_image(npc.get('portrait'))
+            if npc_img:
+                self.blit_contained(npc_img, portrait_rect, smooth=True)
+            else:
+                pygame.draw.rect(self.screen, theme.MUTED, portrait_rect,
+                                 border_radius=theme.radius(theme.RADIUS_MD))
+            text_x = portrait_rect.right + int(8 * scale)
+            text_max_w = max(24, rect.right - text_x - int(8 * scale))
+            name_text = theme.truncate_text(npc['name'], med_font, text_max_w)
+            name_surf = med_font.render(name_text, True, npc['color'])
+            self.screen.blit(name_surf, (text_x, rect.y + int(4 * scale)))
+            # 状态行：星轨先知显示祝福剩余，其余显示支线进度
+            if npc['id'] == 'astral_seer':
+                blessing = getattr(player, 'npc_blessing', None)
+                if isinstance(blessing, dict):
+                    status = f"祝福：{blessing.get('name', '星辉')}（{int(blessing.get('battles_left', 0) or 0)} 场）"
+                    status_color = (255, 220, 150)
+                else:
+                    status = npc.get('short', '')
+                    status_color = (190, 190, 215)
+            else:
+                q = get_sidequest(player, npc['id'])
+                if q and q.get('done'):
+                    status = "支线已完成，可领奖" if not q.get('claimed') else "支线已完成"
+                    status_color = (255, 215, 120)
+                elif q:
+                    status = f"{q.get('name', '支线')} {q.get('progress', 0)}/{q.get('target', 1)}"
+                    status_color = (200, 200, 225)
+                else:
+                    status = npc.get('short', '')
+                    status_color = (190, 190, 215)
+            status = theme.truncate_text(status, small_font, text_max_w)
+            status_surf = small_font.render(status, True, status_color)
+            self.screen.blit(status_surf, (text_x, rect.y + int(8 * scale) + name_surf.get_height()))
+            action = 'npc_open_dialogue' if npc['id'] == 'astral_seer' else f"npc_open_dialogue_{npc['id']}"
+            self.buttons.append({'action': action, 'rect': rect})
+
+        top_y = npc_row_y + npc_row_h + int(self.height * 0.018)
         bottom_y = int(self.height * 0.895)
         gap_x = int(self.width * 0.025)
         gap_y = int(self.height * 0.02)

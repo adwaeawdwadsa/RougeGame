@@ -1108,7 +1108,7 @@ class ProgressUIMixin:
                 y += row_h
 
     def _draw_status_footer_buttons(self, game_state, panel_y, panel_h, scale, med_font):
-        """绘制状态界面底部按钮: 详细属性切换 + 关闭"""
+        """绘制状态界面底部按钮: 详细属性切换 + 遗物总览 + 关闭"""
         show_detail = bool(getattr(game_state, 'status_detail_view', False))
         close_btn_w = max(int(120 * scale), med_font.size("关闭 [ESC]")[0] + int(24 * scale))
         close_btn_h = max(int(35 * scale), med_font.get_height() + int(10 * scale))
@@ -1127,6 +1127,17 @@ class ProgressUIMixin:
                           accent=theme.GOLD, radius_px=theme.RADIUS_MD)
         self.buttons.append({'action': 'toggle_status_detail', 'rect': toggle_rect})
 
+        relic_text = "遗物总览 [R]"
+        relic_w = max(int(128 * scale), med_font.size(relic_text)[0] + int(24 * scale))
+        relic_x = toggle_x - relic_w - gap
+        if relic_x < int(8 * scale):
+            relic_x = close_btn_x + close_btn_w + gap
+        relic_rect = pygame.Rect(relic_x, close_btn_y, relic_w, close_btn_h)
+        theme.draw_button(self.screen, relic_rect, relic_text, med_font, variant='secondary',
+                          hover=relic_rect.collidepoint(pygame.mouse.get_pos()),
+                          accent=theme.PURPLE, radius_px=theme.RADIUS_MD)
+        self.buttons.append({'action': 'open_relic_overview', 'rect': relic_rect})
+
         close_btn_img = self.equip_close_btn
         close_btn_rect = pygame.Rect(close_btn_x, close_btn_y, close_btn_w, close_btn_h)
         if close_btn_img:
@@ -1140,6 +1151,158 @@ class ProgressUIMixin:
         if close_btn_img:
             close_s = med_font.render("关闭 [ESC]", True, COLORS['WHITE'])
             self.screen.blit(close_s, close_s.get_rect(center=(close_btn_x + close_btn_w // 2, close_btn_y + close_btn_h // 2)))
+
+    def _get_relic_icon_surface(self, path):
+        """加载并缓存遗物图标，加载失败返回 None 由界面回退为符号占位。"""
+        if not path:
+            return None
+        cache = getattr(self, '_relic_icon_cache', None)
+        if cache is None:
+            cache = {}
+            self._relic_icon_cache = cache
+        if path in cache:
+            return cache[path]
+        try:
+            surf = pygame.image.load(path).convert_alpha()
+        except Exception:
+            surf = None
+        cache[path] = surf
+        return surf
+
+    def _wrap_relic_text(self, text, font, max_w):
+        """按像素宽度逐字换行，兼容中文与英文混排。"""
+        lines, cur = [], ''
+        for ch in str(text or ''):
+            if ch == '\n':
+                lines.append(cur)
+                cur = ''
+                continue
+            test = cur + ch
+            if font.size(test)[0] <= max_w or not cur:
+                cur = test
+            else:
+                lines.append(cur)
+                cur = ch
+        if cur:
+            lines.append(cur)
+        return lines
+
+    def draw_relic_overview(self, game_state):
+        """全屏遗物/深渊契约总览：以图标卡片展示本局携带的 5 个遗物栏位。"""
+        from relics import MAX_RELICS, get_relic_slots
+
+        theme.draw_page_backdrop(self.screen, self.overlay, self.width, self.height,
+                                 tint=(12, 10, 24), alpha=228, glow=(150, 110, 220), glow_alpha=32)
+        title_font = get_font('TITLE')
+        med_font = get_font('MEDIUM')
+        small_font = get_font('SMALL')
+        tiny_font = get_font('TINY')
+        scale = get_ui_scale()
+
+        player = getattr(game_state, 'player', None)
+        slots = get_relic_slots(player) if player is not None else [None] * MAX_RELICS
+        owned = sum(1 for slot in slots if slot)
+
+        title_surf = title_font.render("遗物 / 深渊契约", True, theme.PURPLE)
+        title_rect = title_surf.get_rect(midtop=(self.width // 2, int(self.height * 0.026)))
+        self.screen.blit(title_surf, title_rect)
+
+        subtitle = (f"本局携带 {owned}/{MAX_RELICS} · 仅在当前这一局生效 · "
+                    "BOSS 必定掉落 / 精英 25% 概率掉落 / 遗物祭坛")
+        sub_surf = small_font.render(theme.truncate_text(subtitle, small_font, int(self.width * 0.86)),
+                                     True, theme.MUTED_FG)
+        sub_rect = sub_surf.get_rect(center=(self.width // 2, title_rect.bottom + int(8 * scale)))
+        self.screen.blit(sub_surf, sub_rect)
+
+        panel_x = int(self.width * 0.07)
+        panel_w = self.width - panel_x * 2
+        panel_top = sub_rect.bottom + int(10 * scale)
+        footer_top = self.get_footer_top()
+        panel_bottom = footer_top - int(10 * scale)
+        panel_rect = pygame.Rect(panel_x, panel_top, panel_w, max(int(120 * scale), panel_bottom - panel_top))
+        theme.draw_card(self.screen, panel_rect, fill=(20, 22, 36), radius_px=theme.RADIUS_LG, shadow=False)
+
+        pad = max(8, int(14 * scale))
+        gap = max(6, int(8 * scale))
+        row_h = (panel_rect.height - pad * 2 - gap * (MAX_RELICS - 1)) // MAX_RELICS
+        row_h = max(row_h, int(48 * scale))
+
+        for idx, slot in enumerate(slots):
+            y = panel_rect.y + pad + idx * (row_h + gap)
+            row_rect = pygame.Rect(panel_rect.x + pad, y, panel_rect.width - pad * 2, row_h)
+            icon_size = max(int(36 * scale), min(row_h - int(10 * scale), int(84 * scale)))
+            icon_rect = pygame.Rect(row_rect.x + int(10 * scale),
+                                    row_rect.y + (row_rect.height - icon_size) // 2,
+                                    icon_size, icon_size)
+            text_x = icon_rect.right + int(12 * scale)
+            text_w = max(int(60 * scale), row_rect.right - text_x - int(10 * scale))
+
+            if slot:
+                rc = slot.get('rarity_color') or theme.GOLD
+                theme.draw_card(self.screen, row_rect, fill=(30, 28, 48), border=rc,
+                                radius_px=theme.RADIUS_MD, shadow=False, accent=rc)
+                pygame.draw.rect(self.screen, (16, 18, 30), icon_rect,
+                                 border_radius=theme.radius(theme.RADIUS_SM, scale))
+                pygame.draw.rect(self.screen, rc, icon_rect, 1,
+                                 border_radius=theme.radius(theme.RADIUS_SM, scale))
+                icon_surf = self._get_relic_icon_surface(slot.get('icon_path'))
+                if icon_surf is not None:
+                    inner = icon_rect.inflate(-max(4, int(6 * scale)), -max(4, int(6 * scale)))
+                    self.blit_contained(icon_surf, inner, smooth=False)
+                else:
+                    glyph = med_font.render("◆", True, rc)
+                    self.screen.blit(glyph, glyph.get_rect(center=icon_rect.center))
+
+                name_surf = med_font.render(slot.get('name', ''), True, theme.FOREGROUND)
+                name_y = row_rect.y + int(8 * scale)
+                self.screen.blit(name_surf, (text_x, name_y))
+                tag_text = f"{slot.get('kind_label', '遗物')} · {slot.get('rarity_label', '普通')}"
+                tag_surf = tiny_font.render(tag_text, True, rc)
+                tag_x = text_x + name_surf.get_width() + int(10 * scale)
+                if tag_x + tag_surf.get_width() > row_rect.right - int(10 * scale):
+                    tag_x = text_x
+                    tag_y = name_y + name_surf.get_height() + int(1 * scale)
+                else:
+                    tag_y = name_y + max(0, (name_surf.get_height() - tag_surf.get_height()) // 2)
+                self.screen.blit(tag_surf, (tag_x, tag_y))
+
+                desc_y = max(name_y + name_surf.get_height() + int(3 * scale),
+                             tag_y + tag_surf.get_height() + int(2 * scale))
+                line_h = max(1, tiny_font.get_height() + int(2 * scale))
+                avail_h = row_rect.bottom - desc_y - int(4 * scale)
+                max_lines = max(1, avail_h // line_h)
+                desc_lines = self._wrap_relic_text(slot.get('desc', ''), tiny_font, text_w)
+                if len(desc_lines) > max_lines:
+                    desc_lines = desc_lines[:max_lines]
+                    desc_lines[-1] = theme.truncate_text(desc_lines[-1] + '…', tiny_font, text_w)
+                for li, line in enumerate(desc_lines):
+                    line_surf = tiny_font.render(line, True, theme.MUTED_FG)
+                    self.screen.blit(line_surf, (text_x, desc_y + li * line_h))
+            else:
+                theme.draw_card(self.screen, row_rect, fill=(18, 20, 32), border=theme.BORDER,
+                                radius_px=theme.RADIUS_MD, shadow=False)
+                pygame.draw.rect(self.screen, (16, 18, 30), icon_rect,
+                                 border_radius=theme.radius(theme.RADIUS_SM, scale))
+                pygame.draw.rect(self.screen, theme.BORDER, icon_rect, 1,
+                                 border_radius=theme.radius(theme.RADIUS_SM, scale))
+                glyph = med_font.render("◇", True, theme.MUTED_FG)
+                self.screen.blit(glyph, glyph.get_rect(center=icon_rect.center))
+                empty_title = small_font.render(f"空遗物栏位 {idx + 1}/{MAX_RELICS}", True, theme.MUTED_FG)
+                self.screen.blit(empty_title, (text_x, row_rect.y + int(8 * scale)))
+                hint = "击败 BOSS 必定掉落，精英 25% 概率掉落；也可通过遗物祭坛或地区事件获得。"
+                hint_lines = self._wrap_relic_text(hint, tiny_font, text_w)
+                hint_y = row_rect.y + int(8 * scale) + empty_title.get_height() + int(3 * scale)
+                line_h = max(1, tiny_font.get_height() + int(2 * scale))
+                max_lines = max(1, (row_rect.bottom - hint_y - int(4 * scale)) // line_h)
+                if len(hint_lines) > max_lines:
+                    hint_lines = hint_lines[:max_lines]
+                    hint_lines[-1] = theme.truncate_text(hint_lines[-1] + '…', tiny_font, text_w)
+                for li, line in enumerate(hint_lines):
+                    self.screen.blit(tiny_font.render(line, True, theme.MUTED_FG),
+                                     (text_x, hint_y + li * line_h))
+
+        self.draw_footer_hint("[R/ESC] 返回状态界面 · 遗物与深渊契约仅在本局生效", theme.MUTED_FG)
+        self.draw_close_button('close_relic_overview', label="返回 [ESC]")
 
     def draw_player_status_standalone(self, game_state):
         """独立绘制玩家状态界面（左侧头像 + 右侧属性 + 底部装备；Tab 可切换详细属性）"""

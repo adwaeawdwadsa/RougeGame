@@ -1041,6 +1041,12 @@ def _cmd_npc_pick_card(game_state, cmd, actor_id):
     blessing = cards[idx]
     player.gold -= cost
     player.apply_npc_blessing(blessing)
+    try:
+        from village_npcs import advance_sidequest
+        if advance_sidequest(player, 'astral_seer'):
+            game_state.add_log("[村庄支线] 星轨先知支线【星轨的回应】完成！可前往先知处领取奖励", (210, 180, 255))
+    except Exception:
+        pass
     game_state.npc_pending_blessing = dict(blessing)
     game_state.npc_dialogue_stage = 'result'
     color = blessing.get('color', (200, 170, 255))
@@ -1078,6 +1084,113 @@ def _cmd_npc_back_greeting(game_state, cmd, actor_id):
     game_state.npc_pending_blessing = None
     game_state.npc_divination_cards = []
     return CommandResult(True, 'greeting')
+
+
+@register_command('npc_alchemist_brew')
+def _cmd_npc_alchemist_brew(game_state, cmd, actor_id):
+    player = _actor(game_state, actor_id)
+    if player is None:
+        return CommandResult(False, 'unknown_actor', '无法识别行动者')
+    from village_npcs import use_alchemist_brew
+    ok, msg = use_alchemist_brew(game_state, player)
+    color = (150, 232, 168) if ok else (255, 120, 120)
+    game_state.npc_notice_text = msg
+    game_state.npc_notice_color = color
+    return CommandResult(ok, 'service_ok' if ok else 'service_failed', msg, color,
+                         {'sound': 'potion' if ok else ''})
+
+
+@register_command('npc_alchemist_oil')
+def _cmd_npc_alchemist_oil(game_state, cmd, actor_id):
+    player = _actor(game_state, actor_id)
+    if player is None:
+        return CommandResult(False, 'unknown_actor', '无法识别行动者')
+    from village_npcs import use_alchemist_oil
+    ok, msg = use_alchemist_oil(game_state, player)
+    color = (150, 232, 168) if ok else (255, 120, 120)
+    game_state.npc_notice_text = msg
+    game_state.npc_notice_color = color
+    return CommandResult(ok, 'service_ok' if ok else 'service_failed', msg, color,
+                         {'sound': 'buy' if ok else ''})
+
+
+@register_command('npc_alchemist_elixir')
+def _cmd_npc_alchemist_elixir(game_state, cmd, actor_id):
+    player = _actor(game_state, actor_id)
+    if player is None:
+        return CommandResult(False, 'unknown_actor', '无法识别行动者')
+    from village_npcs import use_alchemist_elixir
+    ok, msg = use_alchemist_elixir(game_state, player)
+    color = (150, 232, 168) if ok else (255, 120, 120)
+    game_state.npc_notice_text = msg
+    game_state.npc_notice_color = color
+    return CommandResult(ok, 'service_ok' if ok else 'service_failed', msg, color,
+                         {'sound': 'buy' if ok else ''})
+
+
+@register_command('npc_tavern_recruit')
+def _cmd_npc_tavern_recruit(game_state, cmd, actor_id):
+    player = _actor(game_state, actor_id)
+    if player is None:
+        return CommandResult(False, 'unknown_actor', '无法识别行动者')
+    from village_npcs import use_tavern_recruit
+    ok, msg = use_tavern_recruit(game_state, player)
+    color = (255, 204, 128) if ok else (255, 120, 120)
+    game_state.npc_notice_text = msg
+    game_state.npc_notice_color = color
+    return CommandResult(ok, 'service_ok' if ok else 'service_failed', msg, color,
+                         {'sound': 'buy' if ok else ''})
+
+
+@register_command('npc_tavern_refresh')
+def _cmd_npc_tavern_refresh(game_state, cmd, actor_id):
+    player = _actor(game_state, actor_id)
+    if player is None:
+        return CommandResult(False, 'unknown_actor', '无法识别行动者')
+    from village_npcs import use_tavern_refresh
+    ok, msg = use_tavern_refresh(game_state, player)
+    color = (255, 204, 128) if ok else (255, 120, 120)
+    game_state.npc_notice_text = msg
+    game_state.npc_notice_color = color
+    return CommandResult(ok, 'service_ok' if ok else 'service_failed', msg, color,
+                         {'sound': 'preset' if ok else ''})
+
+
+@register_command('npc_tavern_rumor')
+def _cmd_npc_tavern_rumor(game_state, cmd, actor_id):
+    player = _actor(game_state, actor_id)
+    if player is None:
+        return CommandResult(False, 'unknown_actor', '无法识别行动者')
+    from village_npcs import use_tavern_rumor
+    ok, msg = use_tavern_rumor(game_state, player)
+    color = (255, 204, 128) if ok else (255, 120, 120)
+    game_state.npc_notice_text = msg
+    game_state.npc_notice_color = color
+    return CommandResult(ok, 'service_ok' if ok else 'service_failed', msg, color,
+                         {'sound': 'coin' if ok else ''})
+
+
+@register_command('npc_claim_sidequest')
+def _cmd_npc_claim_sidequest(game_state, cmd, actor_id):
+    player = _actor(game_state, actor_id)
+    if player is None:
+        return CommandResult(False, 'unknown_actor', '无法识别行动者')
+    target = getattr(game_state, 'npc_dialogue_target', 'astral_seer') or 'astral_seer'
+    from village_npcs import claim_sidequest_reward
+    ok, msg = claim_sidequest_reward(game_state, player, target)
+    color = (255, 215, 120) if ok else (255, 120, 120)
+    game_state.npc_notice_text = msg
+    game_state.npc_notice_color = color
+    return CommandResult(ok, 'reward_claimed' if ok else 'reward_failed', msg, color,
+                         {'sound': 'achievement' if ok else ''})
+
+
+@register_command('story_continue')
+def _cmd_story_continue(game_state, cmd, actor_id):
+    if game_state.active_menu != 'story':
+        return CommandResult(False, 'invalid_state', '当前不在剧情界面')
+    game_state.finish_story()
+    return CommandResult(True, 'story_closed')
 
 
 @register_command('map_travel')
@@ -1145,6 +1258,11 @@ def _cmd_equip_reforge(game_state, cmd, actor_id):
     color = (150, 255, 150) if ok else (255, 120, 120)
     game_state.add_log(f"[装备重铸] {msg}", color)
     if ok:
+        try:
+            from village_npcs import record_blacksmith_work
+            record_blacksmith_work(player, game_state)
+        except Exception:
+            pass
         try:
             from events import EventType
             game_state.trigger_event(EventType.EQUIPMENT_REFORGED, {
