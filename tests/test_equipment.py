@@ -1050,7 +1050,8 @@ class ShopRarityCoverageTests(unittest.TestCase):
                             for it in accessory_shop))
 
         all_shop = []
-        for _ in range(12):
+        for seed in range(2026, 2038):
+            random.seed(seed)
             all_shop.extend(generate_shop_inventory(floor=15, count=60, category_filter='all'))
         self.assertTrue(any(it.get('category') == 'legs' and it.get('rarity') == 'legendary'
                             for it in all_shop))

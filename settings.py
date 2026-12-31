@@ -18,7 +18,7 @@ else:
     DATA_DIR = BASE_DIR
 
 # 游戏版本号（语义化版本：主版本.次版本.修订号）
-GAME_VERSION = "1.3.0"
+GAME_VERSION = "1.3.1"
 
 # 窗口设置
 SCREEN_WIDTH = 1280

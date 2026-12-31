@@ -5,6 +5,10 @@ from data import CLASSES, ENEMY_NAME_MAP, get_advanced_class_info
 from data.classes import ALLY_TARGET_SKILL_TYPES
 from data.enemies import TYPE_KEYWORDS, PREFIX_MAP
 
+# 敌人可拥有的元素类型与每元素攻击附伤比例(占敌人本次攻击伤害的比例)
+ENEMY_ELEMENTS = ('fire', 'ice', 'lightning', 'poison', 'shadow')
+ENEMY_ELEMENT_ATTACK_RATIO = 0.15
+
 class Character:
     """角色基类"""
     def __init__(self, name, max_hp, max_mp, attack, defense, speed):
@@ -1248,14 +1252,35 @@ class Player(Character):
                     game_state.add_floating_text(f"{react_name} -{actual}", 0.85, 0.30, (255, 180, 80))
         return extra_total, notes
 
-    def _skill_reaction_bonus(self, target, skill_type, skill, base_damage, game_state=None):
-        """技能命中后的元素反应额外伤害(支持技能主元素与附加 element 字段)。"""
-        hits = {}
-        if skill_type in ('fire', 'ice', 'lightning', 'shadow'):
-            hits[skill_type] = max(0, int(base_damage))
+    def _apply_element_procs(self, target, elements):
+        """元素命中后的状态触发(冰冻/麻痹/暗蚀)，须在反应结算之后调用以避免自触发。"""
+        from data.classes import ELEMENT_CONFIG
+        if target is None or not getattr(target, 'is_alive', False):
+            return
+        for elem in elements:
+            cfg = ELEMENT_CONFIG.get(elem)
+            proc = cfg.get('proc') if cfg else None
+            if not proc:
+                continue
+            if random.random() < proc['chance']:
+                target.add_status(proc['status'], proc['value'], proc['duration'], proc['name'])
+                if proc['status'] == 'stun':
+                    target.stunned = target.has_status('stun')
+
+    def _build_skill_reaction_hits(self, skill_type, skill, base_damage, element_hits=None):
+        """汇总技能本次命中的各元素伤害，作为元素反应判定基数。"""
+        hits = {k: max(0, int(v)) for k, v in (element_hits or {}).items() if v > 0}
+        main_elem = skill_type if skill_type in ('fire', 'ice', 'lightning', 'shadow') else None
         extra_elem = skill.get('element') if isinstance(skill, dict) else None
-        if extra_elem in ('fire', 'ice', 'lightning', 'shadow') and extra_elem not in hits:
-            hits[extra_elem] = max(0, int(base_damage))
+        if main_elem is None and extra_elem in ('fire', 'ice', 'lightning', 'shadow'):
+            main_elem = extra_elem
+        if main_elem:
+            hits[main_elem] = max(0, int(base_damage)) + hits.get(main_elem, 0)
+        return hits
+
+    def _skill_reaction_bonus(self, target, skill_type, skill, base_damage, element_hits=None, game_state=None):
+        """技能命中后的元素反应额外伤害(支持技能主元素、附加 element 字段与装备元素附伤)。"""
+        hits = self._build_skill_reaction_hits(skill_type, skill, base_damage, element_hits)
         if not hits:
             return 0
         bonus, _ = self._apply_elemental_reactions(target, hits, game_state=game_state)
@@ -1307,6 +1332,8 @@ class Player(Character):
         if elem_hits and target.is_alive:
             reaction_bonus, _ = self._apply_elemental_reactions(target, elem_hits, game_state=game_state)
             total_elem += reaction_bonus
+            # 元素状态触发在反应结算之后，避免同一次攻击自触发反应
+            self._apply_element_procs(target, list(elem_hits.keys()))
         total = actual_damage + total_elem
         
         # 连击（连击率上限75%）
@@ -1463,9 +1490,15 @@ class Player(Character):
             damage, is_crit = self._apply_skill_offense(damage, target)
             actual_damage = target.take_damage(damage, attacker=self)
             # 装备/天赋元素附加(固定值,不吃倍率; 死灵法师复合技能通过 element 字段附加暗影伤害)
-            elem_bonus = self._skill_element_bonus(target, skill_type, skill.get('element'))
-            react_bonus = self._skill_reaction_bonus(target, skill_type, skill, actual_damage + elem_bonus, game_state=game_state)
+            elem_hits = self._skill_element_hits(target, skill_type, skill.get('element'))
+            elem_bonus = sum(elem_hits.values())
+            reaction_hits = self._build_skill_reaction_hits(skill_type, skill, actual_damage, elem_hits)
+            react_bonus = 0
+            if reaction_hits:
+                react_bonus, _ = self._apply_elemental_reactions(
+                    target, reaction_hits, game_state=game_state)
             total_damage = actual_damage + elem_bonus + react_bonus
+            self._apply_element_procs(target, reaction_hits.keys())
             poison_dmg = self._calc_poison_damage(skill, skill_mult)
             target.add_status('poison', poison_dmg, skill.get('duration', 3), name)
             crit_str = " 暴击!" if is_crit else ""
@@ -1482,9 +1515,15 @@ class Player(Character):
             damage, is_crit = self._apply_skill_offense(damage, target)
             actual_damage = target.take_damage(damage, attacker=self)
             # 装备/天赋元素附加(固定值,不吃倍率; 死灵法师复合技能通过 element 字段附加暗影伤害)
-            elem_bonus = self._skill_element_bonus(target, skill_type, skill.get('element'))
-            react_bonus = self._skill_reaction_bonus(target, skill_type, skill, actual_damage + elem_bonus, game_state=game_state)
+            elem_hits = self._skill_element_hits(target, skill_type, skill.get('element'))
+            elem_bonus = sum(elem_hits.values())
+            reaction_hits = self._build_skill_reaction_hits(skill_type, skill, actual_damage, elem_hits)
+            react_bonus = 0
+            if reaction_hits:
+                react_bonus, _ = self._apply_elemental_reactions(
+                    target, reaction_hits, game_state=game_state)
             total_damage = actual_damage + elem_bonus + react_bonus
+            self._apply_element_procs(target, reaction_hits.keys())
             debuff_type = skill.get('debuff', 'def_down')
             value = int(skill.get('value', 30) * skill_mult)
             target.add_status(debuff_type, value, skill.get('duration', 3), name)
@@ -1509,6 +1548,16 @@ class Player(Character):
                 damage, is_crit = self._apply_skill_offense(damage, target)
                 any_crit = any_crit or is_crit
                 total += target.take_damage(damage, attacker=self)
+            # 多段技能同样附带装备元素伤害并参与元素反应(元素附伤仅结算一次,不吃段数倍率)
+            elem_hits = self._skill_element_hits(target, skill_type, skill.get('element'))
+            elem_bonus = sum(elem_hits.values())
+            reaction_hits = self._build_skill_reaction_hits(skill_type, skill, total, elem_hits)
+            react_bonus = 0
+            if reaction_hits:
+                react_bonus, _ = self._apply_elemental_reactions(
+                    target, reaction_hits, game_state=game_state)
+            total += elem_bonus + react_bonus
+            self._apply_element_procs(target, reaction_hits.keys())
             crit_str = " 暴击!" if any_crit else ""
             return {'type': 'damage', 'damage': total, 'skill_name': name, 'hits': hits, 'is_finisher': is_finisher, 'is_crit': any_crit}, \
                    f"{self.name} 使用 {name}，{hits}连击对 {target.name} 共造成 {total} 点伤害{crit_str}"
@@ -1523,9 +1572,15 @@ class Player(Character):
             damage, is_crit = self._apply_skill_offense(damage, target)
             actual_damage = target.take_damage(damage, attacker=self)
             # 装备/天赋元素附加(固定值,不吃倍率; 死灵法师吸血虹吸附带暗影伤害)
-            elem_bonus = self._skill_element_bonus(target, skill_type, skill.get('element'))
-            react_bonus = self._skill_reaction_bonus(target, skill_type, skill, actual_damage + elem_bonus, game_state=game_state)
+            elem_hits = self._skill_element_hits(target, skill_type, skill.get('element'))
+            elem_bonus = sum(elem_hits.values())
+            reaction_hits = self._build_skill_reaction_hits(skill_type, skill, actual_damage, elem_hits)
+            react_bonus = 0
+            if reaction_hits:
+                react_bonus, _ = self._apply_elemental_reactions(
+                    target, reaction_hits, game_state=game_state)
             total_damage = actual_damage + elem_bonus + react_bonus
+            self._apply_element_procs(target, reaction_hits.keys())
             drain_ratio = skill.get('drain', 0.5)
             healed = self.heal(int(actual_damage * drain_ratio))
             crit_str = " 暴击!" if is_crit else ""
@@ -1546,16 +1601,17 @@ class Player(Character):
             damage, is_crit = self._apply_skill_offense(damage, target)
             actual_damage = target.take_damage(damage, attacker=self)
             # 装备/天赋元素附加(固定值,不吃倍率; 死灵法师普攻通过 element 字段附带暗影伤害)
-            elem_bonus = self._skill_element_bonus(target, skill_type, skill.get('element'))
+            elem_hits = self._skill_element_hits(target, skill_type, skill.get('element'))
+            elem_bonus = sum(elem_hits.values())
             # 元素反应在本次技能附加新状态之前结算, 避免同一次技能自触发
-            react_bonus = self._skill_reaction_bonus(target, skill_type, skill, actual_damage + elem_bonus, game_state=game_state)
+            reaction_hits = self._build_skill_reaction_hits(skill_type, skill, actual_damage, elem_hits)
+            react_bonus = 0
+            if reaction_hits:
+                react_bonus, _ = self._apply_elemental_reactions(
+                    target, reaction_hits, game_state=game_state)
             total_damage = actual_damage + elem_bonus + react_bonus
-            proc = elem_cfg.get('proc')
-            if proc and random.random() < proc['chance']:
-                target.add_status(proc['status'], proc['value'], proc['duration'], proc['name'])
-                if proc['status'] == 'stun':
-                    # 仅当麻痹状态实际生效(未被韧性抵抗)时才标记眩晕
-                    target.stunned = target.has_status('stun')
+            # 技能主元素与装备元素附伤均可触发冰冻/麻痹/暗蚀状态(反应结算之后)
+            self._apply_element_procs(target, reaction_hits.keys())
             crit_str = " 暴击!" if is_crit else ""
             return {'type': 'damage', 'damage': total_damage, 'skill_name': name, 'is_finisher': is_finisher, 'is_crit': is_crit}, \
                    f"{self.name} 使用 {name} 对 {target.name} 造成 {total_damage} 点伤害{crit_str}"
@@ -1691,12 +1747,13 @@ class Player(Character):
                 return base_multiplier * mult
         return base_multiplier
 
-    def _skill_element_bonus(self, target, skill_type, element=None):
-        """元素系/物理技能附加装备/天赋元素伤害, 返回附加伤害总量(无元素返回0)
+    def _skill_element_hits(self, target, skill_type, element=None):
+        """技能附加装备/天赋元素伤害，返回 {元素: 实际伤害}（已扣抗性并完成结算）。
 
         - 元素技能: 附加对应元素伤害
         - 毒系技能(poison_damage): 映射到 poison 元素
-        - 纯物理技能: 附加全部元素伤害(与普攻一致, 让物理职业也能利用元素装备)
+        - 物理/复合技能(无 element 字段): 附加全部元素伤害(与普攻一致)
+        - 带 element 字段的复合技能: 仅附加该元素(如死灵法师暗影)
         """
         elem = element or skill_type
         elem_dmg_map = self.get_total_element_dmg()
@@ -1704,19 +1761,25 @@ class Player(Character):
             elem = 'poison'
         if elem in ('fire', 'ice', 'lightning', 'poison', 'shadow'):
             elems = [elem]
-        elif skill_type == 'physical':
+        elif skill_type in ('physical', 'multi_hit', 'drain', 'debuff_damage'):
             elems = [k for k, v in elem_dmg_map.items() if v > 0]
         else:
-            return 0
-        total = 0
+            return {}
+        hits = {}
         for k in elems:
             dmg = elem_dmg_map.get(k, 0)
             if dmg <= 0 or not target.is_alive:
                 continue
             resist = self._effective_element_resist(target, k)
             actual = int(dmg * (1.0 - resist / 100.0))
-            total += target.take_damage(actual, attacker=self, is_elemental=True)
-        return total
+            dealt = target.take_damage(actual, attacker=self, is_elemental=True)
+            if dealt > 0:
+                hits[k] = hits.get(k, 0) + dealt
+        return hits
+
+    def _skill_element_bonus(self, target, skill_type, element=None):
+        """兼容旧调用: 返回技能附加元素伤害总量。"""
+        return sum(self._skill_element_hits(target, skill_type, element).values())
 
 
 BOSS_ARCHETYPE_INFO = {
@@ -1761,8 +1824,49 @@ class Enemy(Character):
         self.boss_phase = 1
         self._intent_action = None
         self._intent_label = ''
+        # 敌人拥有的元素(普通怪随机1个, 精英2个, BOSS 2-3个), 决定攻击附带的元素伤害
+        self.elements = []
         # 所属对局上下文（由 GameState 注入）
         self.game_state = None
+
+    def get_elements(self):
+        """返回敌人拥有的元素列表(过滤非法值, 兼容旧存档/旧快照)。"""
+        return [e for e in (getattr(self, 'elements', None) or []) if e in ENEMY_ELEMENTS]
+
+    def get_element_names(self):
+        """返回敌人元素的中文名称列表(供日志与界面展示)。"""
+        from items import ELEMENT_DISPLAY_NAMES
+        return [ELEMENT_DISPLAY_NAMES.get(e, e) for e in self.get_elements()]
+
+    def _deal_attack_damage(self, player, damage):
+        """对玩家造成物理伤害并按自身元素附加元素伤害(受玩家元素抗性减免)。
+
+        返回 (总实际伤害, [(元素, 实际元素伤害), ...])。
+        """
+        actual_damage = player.take_damage(damage, attacker=self)
+        elem_parts = []
+        if damage <= 0 or getattr(player, '_last_dodged', False):
+            return actual_damage, elem_parts
+        for elem in self.get_elements():
+            if not player.is_alive:
+                break
+            raw = max(1, int(damage * ENEMY_ELEMENT_ATTACK_RATIO))
+            resist = player.get_element_resist(elem) if hasattr(player, 'get_element_resist') else 0
+            elem_dmg = int(raw * (1.0 - max(0, min(100, resist)) / 100.0))
+            if elem_dmg <= 0:
+                continue
+            dealt = player.take_damage(elem_dmg, attacker=self, is_elemental=True)
+            if dealt > 0:
+                elem_parts.append((elem, dealt))
+        return actual_damage + sum(d for _, d in elem_parts), elem_parts
+
+    def _format_element_suffix(self, elem_parts):
+        """把元素附伤列表格式化为战斗日志后缀。"""
+        if not elem_parts:
+            return ''
+        from items import ELEMENT_DISPLAY_NAMES
+        parts = [f"{ELEMENT_DISPLAY_NAMES.get(e, e)} {d}" for e, d in elem_parts]
+        return f"（元素附伤：{'、'.join(parts)}）"
 
     def _get_game_state(self):
         gs = getattr(self, 'game_state', None)
@@ -1909,9 +2013,10 @@ class Enemy(Character):
 
     def _normal_attack_action(self, player):
         damage = self.get_attack_power()
-        actual_damage = player.take_damage(damage, attacker=self)
+        actual_damage, elem_parts = self._deal_attack_damage(player, damage)
         extra = self._elite_on_hit_effect(player, actual_damage)
-        return 'attack', {'damage': actual_damage}, f"{self.name} 攻击了 {player.name}，造成 {actual_damage} 点伤害{extra}"
+        elem_text = self._format_element_suffix(elem_parts)
+        return 'attack', {'damage': actual_damage}, f"{self.name} 攻击了 {player.name}，造成 {actual_damage} 点伤害{elem_text}{extra}"
 
     def _normal_defend_action(self):
         from utils import random_range
@@ -1921,9 +2026,10 @@ class Enemy(Character):
 
     def _normal_special_action(self, player):
         damage = int(self.get_attack_power() * 1.75)
-        actual_damage = player.take_damage(damage, attacker=self)
+        actual_damage, elem_parts = self._deal_attack_damage(player, damage)
         extra = self._elite_on_hit_effect(player, actual_damage)
-        return 'special', {'damage': actual_damage}, f"{self.name} 发动特殊技能，对 {player.name} 造成 {actual_damage} 点伤害{extra}"
+        elem_text = self._format_element_suffix(elem_parts)
+        return 'special', {'damage': actual_damage}, f"{self.name} 发动特殊技能，对 {player.name} 造成 {actual_damage} 点伤害{elem_text}{extra}"
 
     def _elite_guardian_action(self):
         shield_amt = self.gain_shield(max(1, int(self.max_hp * 0.08)))
@@ -2056,27 +2162,31 @@ class Enemy(Character):
         
         if chosen_action == 'attack':
             damage = int(self.get_attack_power() * 1.25)
-            actual_damage = player.take_damage(damage, attacker=self)
-            return 'attack', {'damage': actual_damage}, f"{chosen_msg} 对 {player.name} 造成 {actual_damage} 点伤害"
+            actual_damage, elem_parts = self._deal_attack_damage(player, damage)
+            elem_text = self._format_element_suffix(elem_parts)
+            return 'attack', {'damage': actual_damage}, f"{chosen_msg} 对 {player.name} 造成 {actual_damage} 点伤害{elem_text}"
         
         elif chosen_action == 'boss_rage':
             damage = int(self.get_attack_power() * 1.9)
-            actual_damage = player.take_damage(damage, attacker=self)
-            return 'special', {'damage': actual_damage, 'skill': 'rage'}, f"{chosen_msg} 对 {player.name} 造成 {actual_damage} 点重创伤害！"
+            actual_damage, elem_parts = self._deal_attack_damage(player, damage)
+            elem_text = self._format_element_suffix(elem_parts)
+            return 'special', {'damage': actual_damage, 'skill': 'rage'}, f"{chosen_msg} 对 {player.name} 造成 {actual_damage} 点重创伤害{elem_text}！"
         
         elif chosen_action == 'boss_curse':
             player.add_status('atk_down', 30, 3, '诅咒')
             damage = int(self.get_attack_power() * 0.5)
-            actual_damage = player.take_damage(damage, attacker=self)
-            return 'special', {'damage': actual_damage, 'skill': 'curse'}, f"{chosen_msg} {player.name} 攻击力下降30%，持续3回合，受到 {actual_damage} 点伤害"
+            actual_damage, elem_parts = self._deal_attack_damage(player, damage)
+            elem_text = self._format_element_suffix(elem_parts)
+            return 'special', {'damage': actual_damage, 'skill': 'curse'}, f"{chosen_msg} {player.name} 攻击力下降30%，持续3回合，受到 {actual_damage} 点伤害{elem_text}"
         
         elif chosen_action == 'boss_drain':
             damage = int(self.get_attack_power() * 1.45)
-            actual_damage = player.take_damage(damage, attacker=self)
+            actual_damage, elem_parts = self._deal_attack_damage(player, damage)
             heal_amt = int(actual_damage * 0.6)
             self.heal(heal_amt)
+            elem_text = self._format_element_suffix(elem_parts)
             return 'special', {'damage': actual_damage, 'heal': heal_amt, 'skill': 'drain'}, \
-                   f"{chosen_msg} 对 {player.name} 造成 {actual_damage} 伤害并恢复 {heal_amt} HP"
+                   f"{chosen_msg} 对 {player.name} 造成 {actual_damage} 伤害{elem_text}并恢复 {heal_amt} HP"
         
         elif chosen_action == 'boss_shield':
             shield_amt = self.gain_shield(int(self.max_hp * 0.18))
@@ -2099,24 +2209,27 @@ class Enemy(Character):
         # ===== 类型专属技能效果 =====
         elif chosen_action == 'boss_dragon_breath':
             damage = int(self.get_attack_power() * 1.6)
-            actual_damage = player.take_damage(damage, attacker=self)
+            actual_damage, elem_parts = self._deal_attack_damage(player, damage)
+            elem_text = self._format_element_suffix(elem_parts)
             burn = max(4, int(self.attack * 0.3))
             if player.is_alive:
                 player.add_status('poison', burn, 3, '龙息灼烧')
             return 'special', {'damage': actual_damage, 'skill': 'dragon_breath', 'poison': burn}, \
-                   f"{chosen_msg} 对 {player.name} 造成 {actual_damage} 点伤害并附加灼烧（每回合 {burn} 点，持续3回合）"
+                   f"{chosen_msg} 对 {player.name} 造成 {actual_damage} 点伤害{elem_text}并附加灼烧（每回合 {burn} 点，持续3回合）"
 
         elif chosen_action == 'boss_dragon_roar':
             damage = int(self.get_attack_power() * 1.1)
-            actual_damage = player.take_damage(damage, attacker=self)
+            actual_damage, elem_parts = self._deal_attack_damage(player, damage)
+            elem_text = self._format_element_suffix(elem_parts)
             if player.is_alive:
                 player.add_status('atk_down', 25, 2, '龙威')
             return 'special', {'damage': actual_damage, 'skill': 'dragon_roar'}, \
-                   f"{chosen_msg} 对 {player.name} 造成 {actual_damage} 点伤害，攻击力下降25%（持续2回合）"
+                   f"{chosen_msg} 对 {player.name} 造成 {actual_damage} 点伤害{elem_text}，攻击力下降25%（持续2回合）"
 
         elif chosen_action == 'boss_giant_quake':
             damage = int(self.get_attack_power() * 1.8)
-            actual_damage = player.take_damage(damage, attacker=self)
+            actual_damage, elem_parts = self._deal_attack_damage(player, damage)
+            elem_text = self._format_element_suffix(elem_parts)
             if player.is_alive:
                 player.add_status('def_down', 25, 2, '地裂')
             extra = ''
@@ -2126,18 +2239,20 @@ class Enemy(Character):
                 player.add_status('stun', 1, 1, '震晕')
                 extra = '，并将你震晕1回合'
             return 'special', {'damage': actual_damage, 'skill': 'giant_quake'}, \
-                   f"{chosen_msg} 对 {player.name} 造成 {actual_damage} 点伤害，防御力下降25%（持续2回合）{extra}"
+                   f"{chosen_msg} 对 {player.name} 造成 {actual_damage} 点伤害{elem_text}，防御力下降25%（持续2回合）{extra}"
 
         elif chosen_action == 'boss_giant_boulder':
             damage = int(self.get_attack_power() * 1.3)
-            actual_damage = player.take_damage(damage, attacker=self)
+            actual_damage, elem_parts = self._deal_attack_damage(player, damage)
+            elem_text = self._format_element_suffix(elem_parts)
             self.add_status('def_up', 30, 3, '巨石防御')
             return 'special', {'damage': actual_damage, 'skill': 'giant_boulder'}, \
-                   f"{chosen_msg} 对 {player.name} 造成 {actual_damage} 点伤害，自身防御提升30%（持续2回合）"
+                   f"{chosen_msg} 对 {player.name} 造成 {actual_damage} 点伤害{elem_text}，自身防御提升30%（持续2回合）"
 
         elif chosen_action == 'boss_demon_inferno':
             damage = int(self.get_attack_power() * 1.5)
-            actual_damage = player.take_damage(damage, attacker=self)
+            actual_damage, elem_parts = self._deal_attack_damage(player, damage)
+            elem_text = self._format_element_suffix(elem_parts)
             burn = max(4, int(self.attack * 0.35))
             if player.is_alive:
                 player.add_status('poison', burn, 3, '地狱烈焰')
@@ -2145,7 +2260,7 @@ class Enemy(Character):
             if heal_amt > 0:
                 self.heal(heal_amt)
             return 'special', {'damage': actual_damage, 'heal': heal_amt, 'skill': 'demon_inferno'}, \
-                   f"{chosen_msg} 对 {player.name} 造成 {actual_damage} 点伤害并附加灼烧，恢复 {heal_amt} HP"
+                   f"{chosen_msg} 对 {player.name} 造成 {actual_damage} 点伤害{elem_text}并附加灼烧，恢复 {heal_amt} HP"
 
         elif chosen_action == 'boss_demon_pact':
             self._demon_pact_used = True
@@ -2158,11 +2273,12 @@ class Enemy(Character):
 
         elif chosen_action == 'boss_king_stomp':
             damage = int(self.get_attack_power() * 1.7)
-            actual_damage = player.take_damage(damage, attacker=self)
+            actual_damage, elem_parts = self._deal_attack_damage(player, damage)
+            elem_text = self._format_element_suffix(elem_parts)
             if player.is_alive:
                 player.add_status('atk_down', 20, 2, '王者威压')
             return 'special', {'damage': actual_damage, 'skill': 'king_stomp'}, \
-                   f"{chosen_msg} 对 {player.name} 造成 {actual_damage} 点伤害，攻击力下降20%（持续2回合）"
+                   f"{chosen_msg} 对 {player.name} 造成 {actual_damage} 点伤害{elem_text}，攻击力下降20%（持续2回合）"
 
         elif chosen_action == 'boss_king_roar':
             self._king_roar_used = True
@@ -2172,9 +2288,10 @@ class Enemy(Character):
             self.add_status('atk_up', 30, 4, '王者咆哮')
             self.add_status('def_up', 30, 4, '王者咆哮')
             damage = int(self.get_attack_power() * 1.2)
-            actual_damage = player.take_damage(damage, attacker=self)
+            actual_damage, elem_parts = self._deal_attack_damage(player, damage)
+            elem_text = self._format_element_suffix(elem_parts)
             return 'special', {'damage': actual_damage, 'skill': 'king_roar'}, \
-                   f"{chosen_msg} 驱散负面状态并提升攻防30%（持续3回合），对 {player.name} 造成 {actual_damage} 点伤害"
+                   f"{chosen_msg} 驱散负面状态并提升攻防30%（持续3回合），对 {player.name} 造成 {actual_damage} 点伤害{elem_text}"
         
         return 'attack', {}, f"{self.name} 攻击了 {player.name}"
 
@@ -2569,25 +2686,34 @@ def calculate_party_combat_power(players=None, fallback_player=None):
     return total
 
 
+def calculate_enemy_combat_power(enemy):
+    """评估敌人综合战力：攻击 × √(生命 × 防御减伤换算)，与玩家战力同口径便于对比。"""
+    if enemy is None:
+        return 0
+    try:
+        atk = max(1.0, float(getattr(enemy, 'attack', 1) or 1))
+        defense = max(0.0, float(getattr(enemy, 'defense', 0) or 0))
+        max_hp = max(1.0, float(getattr(enemy, 'max_hp', 1) or 1))
+    except (TypeError, ValueError):
+        return 0
+    return int(round(atk * ((max_hp * (1.0 + defense / 100.0)) ** 0.5)))
+
+
 def get_expected_power_for_floor(floor):
-    """当前层数下的预期队伍战力（按常规等级 + 常规装备水平估算）。"""
+    """当前层数下的预期队伍战力（按常规等级 + 该层常规装备水平的实测中位数拟合）。
+
+    拟合基准：1 层约 1300、5 层约 4340、10 层约 7300、20 层约 12300、30 层约 16600。
+    """
     floor = max(1, int(floor or 1))
-    level = max(1.0, floor * 1.5)
-    atk = 20.0 + 4.0 * (level - 1) + 6.0 * (floor - 1)
-    defense = 11.0 + 3.0 * (level - 1) + 3.0 * (floor - 1)
-    max_hp = 150.0 + 24.0 * (level - 1) + 10.0 * (floor - 1)
-    speed = 8.0 + 1.5 * (level - 1)
-    ehp = max_hp * (1.0 + defense / 100.0)
-    ehp *= (1.0 + min(0.5, speed * 0.001) * 0.5)
-    ehp *= (1.0 + min(0.15, speed * 0.001))
-    return max(1.0, atk * (ehp ** 0.5))
+    return max(1.0, 1300.0 * (floor ** 0.75))
 
 
-def get_player_power_scale(player=None, floor=1, party=None, max_bonus=0.85, min_scale=0.88):
+def get_player_power_scale(player=None, floor=1, party=None, max_scale=3.0, min_scale=0.88):
     """按「队伍战力 / 当前层预期战力」计算敌人属性倍率系数。
 
-    战力明显高于当前层预期时敌人获得额外成长（封顶 max_bonus，即最高 ×1.85），
-    战力不足时仅温和削弱到 min_scale，避免越级无脑通关或碾压式战斗。
+    战力高于当前层预期时按 ratio**0.7 提升（普通敌人封顶 ×3.0），使敌人有效战力
+    随玩家战力同步增长，解决强力装备在 10 层后碾压怪物的问题；
+    战力不足时仅温和削弱到 min_scale，避免越级无脑通关。
     """
     power = calculate_party_combat_power(party, fallback_player=player)
     if power <= 0:
@@ -2596,7 +2722,7 @@ def get_player_power_scale(player=None, floor=1, party=None, max_bonus=0.85, min
     ratio = power / expected
     if ratio <= 1.0:
         return max(min_scale, 1.0 - (1.0 - ratio) * 0.35)
-    return 1.0 + min(max_bonus, (ratio - 1.0) * 0.55)
+    return min(max_scale, ratio ** 0.7)
 
 
 def get_power_rating(player=None, floor=1, party=None):
@@ -2624,6 +2750,26 @@ def get_power_rating(player=None, floor=1, party=None):
     }
 
 
+def assign_enemy_elements(enemy, mode='normal'):
+    """为敌人随机分配元素：普通1个、精英2个、BOSS 2-3个（互不重复，保留已有元素）。"""
+    if enemy is None:
+        return []
+    existing = [e for e in (getattr(enemy, 'elements', None) or []) if e in ENEMY_ELEMENTS]
+    if mode == 'boss':
+        count = random.randint(2, 3)
+    elif mode == 'elite':
+        count = 2
+    else:
+        count = 1
+    if len(existing) >= count:
+        enemy.elements = existing[:count]
+        return enemy.elements
+    pool = [e for e in ENEMY_ELEMENTS if e not in existing]
+    need = min(count - len(existing), len(pool))
+    enemy.elements = existing + random.sample(pool, need)
+    return enemy.elements
+
+
 def create_enemy_by_config(image_name, floor=1, difficulty='normal', player=None, consecutive_defeats=0, party=None):
     """根据配置创建敌人，属性随层数、难度与玩家战力动态调整
     
@@ -2646,13 +2792,13 @@ def create_enemy_by_config(image_name, floor=1, difficulty='normal', player=None
     reward_multiplier = calculate_reward_multiplier(floor)
     # 玩家等级高于当前层预期等级时, 敌人获得适度成长
     level_scale = get_player_level_scale(player, floor)
-    # 战力评估：玩家战力明显高于当前层预期时提升敌人强度，防止强力装备碾压
+    # 战力评估：按玩家战力与层数预期之比提升敌人强度，使敌人有效战力跟随玩家战力增长
     power_scale = get_player_power_scale(player, floor, party=party)
     power_hp_mult = power_scale
-    power_atk_mult = 1.0 + (power_scale - 1.0) * 0.6
-    power_def_mult = 1.0 + (power_scale - 1.0) * 0.35
-    power_spd_mult = 1.0 + (power_scale - 1.0) * 0.25
-    power_reward_mult = 1.0 + max(0.0, power_scale - 1.0) * 0.6
+    power_atk_mult = power_scale ** 0.8
+    power_def_mult = power_scale ** 0.4
+    power_spd_mult = power_scale ** 0.3
+    power_reward_mult = 1.0 + min(1.2, max(0.0, power_scale - 1.0) * 0.5)
     
     diff_mod = DIFFICULTY_MODIFIERS.get(difficulty, DIFFICULTY_MODIFIERS['normal'])
     stat_mult = diff_mod['enemy_stat'] * level_scale
@@ -2685,6 +2831,8 @@ def create_enemy_by_config(image_name, floor=1, difficulty='normal', player=None
     elem_resist = min(25, max(0, (floor - 3) * 2))
     if elem_resist > 0:
         enemy.element_resist = {k: elem_resist for k in enemy.element_resist}
+    # 普通怪物随机拥有1个元素(精英化后补足为2个)
+    assign_enemy_elements(enemy, 'normal')
     # 多数敌人拥有特殊技能(弱小的史莱姆/蝙蝠等除外)
     if config['exp_reward'] >= 80:
         enemy.special_skill = True
@@ -2758,13 +2906,13 @@ def get_boss_enemy(floor=1, difficulty='normal', player=None, consecutive_defeat
     reward_multiplier = calculate_reward_multiplier(floor)
     # 玩家等级高于当前层预期等级时, BOSS也获得适度成长
     level_scale = get_player_level_scale(player, floor, max_bonus=0.45)
-    # 战力评估：玩家战力远高于当前层预期时，BOSS 同样获得额外强度
-    power_scale = get_player_power_scale(player, floor, party=party, max_bonus=0.75)
+    # 战力评估：玩家战力高于当前层预期时，BOSS 同样获得额外强度（封顶略低于普通敌人）
+    power_scale = get_player_power_scale(player, floor, party=party, max_scale=2.6)
     power_hp_mult = power_scale
-    power_atk_mult = 1.0 + (power_scale - 1.0) * 0.55
-    power_def_mult = 1.0 + (power_scale - 1.0) * 0.30
-    power_spd_mult = 1.0 + (power_scale - 1.0) * 0.20
-    power_reward_mult = 1.0 + max(0.0, power_scale - 1.0) * 0.6
+    power_atk_mult = power_scale ** 0.75
+    power_def_mult = power_scale ** 0.35
+    power_spd_mult = power_scale ** 0.25
+    power_reward_mult = 1.0 + min(1.0, max(0.0, power_scale - 1.0) * 0.5)
     
     diff_mod = DIFFICULTY_MODIFIERS.get(difficulty, DIFFICULTY_MODIFIERS['normal'])
     stat_mult = diff_mod['enemy_stat'] * level_scale
@@ -2802,5 +2950,7 @@ def get_boss_enemy(floor=1, difficulty='normal', player=None, consecutive_defeat
     # BOSS拥有更高的元素抗性，避免多元素爆发直接融化
     boss_resist = min(45, 15 + floor * 2)
     boss.element_resist = {k: boss_resist for k in boss.element_resist}
+    # BOSS固定拥有2-3个元素
+    assign_enemy_elements(boss, 'boss')
     
     return boss

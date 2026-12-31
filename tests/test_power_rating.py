@@ -4,9 +4,9 @@ import unittest
 
 from tests.helpers import make_game
 from character import (calculate_player_combat_power, calculate_party_combat_power,
-                       get_expected_power_for_floor, get_player_power_scale,
-                       get_power_rating, create_enemy_by_config, get_boss_enemy,
-                       ENEMY_CONFIG)
+                       calculate_enemy_combat_power, get_expected_power_for_floor,
+                       get_player_power_scale, get_power_rating,
+                       create_enemy_by_config, get_boss_enemy, ENEMY_CONFIG)
 
 
 def _goblin_key():
@@ -32,26 +32,62 @@ class PowerRatingTests(unittest.TestCase):
         p3.element_dmg['fire'] += 80
         self.assertGreater(calculate_player_combat_power(p3), base)
 
-    def test_starter_power_matches_floor_one_expectation(self):
+    def test_expected_power_curve_and_starter_scale(self):
+        # 预期战力曲线按实测中位数拟合：1 层约 1300、10 层约 7300、20 层约 12300
+        self.assertAlmostEqual(get_expected_power_for_floor(1), 1300.0, delta=1.0)
+        self.assertAlmostEqual(get_expected_power_for_floor(10), 7300.0, delta=400.0)
+        self.assertAlmostEqual(get_expected_power_for_floor(20), 12300.0, delta=600.0)
         gs = make_game(0)
         rating = get_power_rating(gs.player, 1, party=gs.players)
-        self.assertAlmostEqual(rating['ratio'], 1.0, delta=0.15)
-        self.assertAlmostEqual(rating['scale'], 1.0, delta=0.06)
-        self.assertGreater(get_expected_power_for_floor(10), get_expected_power_for_floor(1) * 5)
+        self.assertLess(rating['ratio'], 0.5)
+        # 初始裸装角色低于预期：仅温和削弱到下限 0.88
+        self.assertAlmostEqual(rating['scale'], 0.88, places=4)
+
+    def test_enemy_power_tracks_player_power_at_floor_10(self):
+        key = _goblin_key()
+        baseline = create_enemy_by_config(key, 10, 'normal')
+        base_power = calculate_enemy_combat_power(baseline)
+        self.assertGreater(base_power, 0)
+
+        gs = make_game(0)
+        p = gs.player
+        p.attack = 300
+        p.defense = 120
+        p.max_hp = 1100
+        p.hp = p.max_hp
+        p.speed = 25
+        p.element_dmg['fire'] = 100
+        expected = get_expected_power_for_floor(10)
+        ratio = calculate_player_combat_power(p) / expected
+        self.assertGreater(ratio, 2.0)
+
+        enemy = create_enemy_by_config(key, 10, 'normal', player=p, party=gs.players)
+        self.assertGreater(enemy.power_scale, 1.85)  # 突破旧封顶，强战力不再被压制
+        self.assertGreater(enemy.max_hp, baseline.max_hp)
+        self.assertGreater(enemy.attack, baseline.attack)
+        # 敌人有效战力大致按玩家战力比值同步放大
+        self.assertAlmostEqual(calculate_enemy_combat_power(enemy) / base_power, ratio, delta=ratio * 0.25)
+
+        # 极端强力角色：倍率封顶 3.0
+        p.attack = 5000
+        p.defense = 2000
+        p.max_hp = 30000
+        self.assertAlmostEqual(get_player_power_scale(p, 10, party=gs.players), 3.0, places=4)
 
     def test_power_scale_boosts_enemy_for_overgeared_player(self):
         key = _goblin_key()
         gs = make_game(0)
         base_enemy = create_enemy_by_config(key, 5, 'normal', player=gs.player, party=gs.players)
-        self.assertAlmostEqual(getattr(base_enemy, 'power_scale', 1.0), 1.0, delta=0.15)
+        self.assertLessEqual(getattr(base_enemy, 'power_scale', 1.0), 1.0)
 
         p = gs.player
         p.attack += 250
         p.defense += 120
         p.max_hp += 900
+        p.hp = p.max_hp
         p.element_dmg['fire'] += 120
         strong_enemy = create_enemy_by_config(key, 5, 'normal', player=p, party=gs.players)
-        self.assertGreater(strong_enemy.power_scale, 1.2)
+        self.assertGreater(strong_enemy.power_scale, 2.0)
         self.assertGreater(strong_enemy.max_hp, base_enemy.max_hp)
         self.assertGreater(strong_enemy.attack, base_enemy.attack)
         self.assertGreater(strong_enemy.defense, base_enemy.defense)
@@ -67,21 +103,24 @@ class PowerRatingTests(unittest.TestCase):
         p.attack += 400
         p.defense += 150
         p.max_hp += 1200
+        p.hp = p.max_hp
         random.seed(11)
         strong = get_boss_enemy(10, 'normal', player=p, party=gs.players)
         self.assertGreater(strong.power_scale, weak.power_scale)
+        self.assertLessEqual(strong.power_scale, 2.6)
         self.assertGreater(strong.max_hp, weak.max_hp)
         self.assertGreater(strong.attack, weak.attack)
 
     def test_power_scale_capped_and_never_below_min(self):
         gs = make_game(0)
         p = gs.player
-        # 极端强力角色：倍率封顶
+        # 极端强力角色：普通敌人封顶 ×3.0，BOSS 封顶 ×2.6
         p.attack = 5000
         p.defense = 2000
         p.max_hp = 30000
         p.element_dmg['fire'] = 2000
-        self.assertAlmostEqual(get_player_power_scale(p, 5, party=gs.players), 1.85, places=4)
+        self.assertAlmostEqual(get_player_power_scale(p, 5, party=gs.players), 3.0, places=4)
+        self.assertAlmostEqual(get_player_power_scale(p, 5, party=gs.players, max_scale=2.6), 2.6, places=4)
         # 极弱角色：最多削弱到下限 0.88
         weak = make_game(0).player
         weak.attack = 1
@@ -91,12 +130,16 @@ class PowerRatingTests(unittest.TestCase):
 
     def test_party_power_counts_all_alive_members(self):
         gs = make_game(0)
+        p = gs.player
+        p.attack = 100
+        p.defense = 40
+        p.max_hp = 400
         gs.add_player('player_2', char_class='mage', name='法师队友')
-        single = calculate_player_combat_power(gs.player)
+        single = calculate_player_combat_power(p)
         total = calculate_party_combat_power(gs.players)
         self.assertGreater(total, single)
-        scale_single = get_player_power_scale(gs.player, 1)
-        scale_party = get_player_power_scale(gs.player, 1, party=gs.players)
+        scale_single = get_player_power_scale(p, 1)
+        scale_party = get_player_power_scale(p, 1, party=gs.players)
         self.assertGreater(scale_party, scale_single)
         # 阵亡成员不计入战力
         gs.players['player_2'].is_alive = False
@@ -110,7 +153,8 @@ class PowerRatingTests(unittest.TestCase):
         p.defense += 100
         p.max_hp += 1000
         gs.start_battle()
-        self.assertTrue(any('战力评估' in str(msg) for msg in gs.log_messages[-10:]))
+        recent = [str(msg) for msg in gs.log_messages[-10:]]
+        self.assertTrue(any('战力评估' in m and '敌方战力' in m for m in recent))
         groups = p.get_detailed_stat_groups()
         flat = {k: v for _, rows in groups for k, v in rows}
         self.assertIn('战力评估', flat)

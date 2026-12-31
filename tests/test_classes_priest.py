@@ -694,6 +694,71 @@ class CombatDepthTests(unittest.TestCase):
         self.assertEqual(dmg_poisoned - dmg_clean, 13)
         self.assertFalse(poisoned.has_status('poison'))
 
+    def test_physical_and_composite_skills_trigger_reactions(self):
+        from unittest.mock import patch
+        # 战士物理技能 + 火焰装备命中中毒目标 -> 爆燃
+        gs = make_game(list(CLASSES.keys()).index('warrior'))
+        p = gs.player
+        p.level = 12
+        p.unlock_skills_for_level(notify=False)
+        p.element_dmg = {'fire': 50, 'ice': 0, 'lightning': 0, 'poison': 0, 'shadow': 0}
+        p.mp = 9999
+        enemy = Enemy('中毒木桩', 999999, 1, 0, 1, 0, 0)
+        enemy.add_status('poison', 10, 3, '中毒')
+        with patch('character.random.random', return_value=0.99):
+            res, _ = p.use_skill(1, enemy, game_state=gs)  # 重击(physical)
+        self.assertEqual(res['type'], 'damage')
+        self.assertFalse(enemy.has_status('poison'))
+        self.assertTrue(any('爆燃' in str(m) for m in gs.log_messages[-3:]))
+
+        # 法师多段技能 + 火焰装备命中中毒目标 -> 爆燃
+        gs2 = make_game(list(CLASSES.keys()).index('mage'))
+        p2 = gs2.player
+        p2.level = 12
+        p2.unlock_skills_for_level(notify=False)
+        p2.element_dmg = {'fire': 50, 'ice': 0, 'lightning': 0, 'poison': 0, 'shadow': 0}
+        p2.mp = 9999
+        enemy2 = Enemy('中毒木桩2', 999999, 1, 0, 1, 0, 0)
+        enemy2.add_status('poison', 10, 3, '中毒')
+        with patch('character.random.random', return_value=0.99):
+            res2, _ = p2.use_skill(6, enemy2, game_state=gs2)  # 奥术爆发(multi_hit)
+        self.assertEqual(res2['type'], 'damage')
+        self.assertFalse(enemy2.has_status('poison'))
+        self.assertTrue(any('爆燃' in str(m) for m in gs2.log_messages[-3:]))
+
+    def test_elemental_skill_reactions(self):
+        from unittest.mock import patch
+        p = Player('测试', 'mage')
+        p.level = 12
+        p.unlock_skills_for_level(notify=False)
+        p.mp = 9999
+        # 火球命中冰冻/降攻目标 -> 融化并消耗降攻
+        enemy = Enemy('冰冻木桩', 999999, 1, 0, 1, 0, 0)
+        enemy.add_status('atk_down', 20, 2, '冰冻')
+        with patch('character.random.random', return_value=0.99):
+            res, _ = p.use_skill(1, enemy)  # 火球术
+        self.assertEqual(res['type'], 'damage')
+        self.assertFalse(enemy.has_status('atk_down'))
+        # 雷电命中冰冻/降攻目标 -> 超导并附加降防
+        enemy2 = Enemy('冰冻木桩2', 999999, 1, 0, 1, 0, 0)
+        enemy2.add_status('atk_down', 20, 2, '冰冻')
+        with patch('character.random.random', return_value=0.99):
+            p.mp = 9999
+            res2, _ = p.use_skill(4, enemy2)  # 雷电术
+        self.assertEqual(res2['type'], 'damage')
+        self.assertFalse(enemy2.has_status('atk_down'))
+        self.assertTrue(enemy2.has_status('def_down'))
+
+    def test_element_hit_procs_status_after_reaction(self):
+        from unittest.mock import patch
+        # 冰霜装备普攻可触发冰冻(降攻)，且本次攻击只结算一次反应，不会自触发
+        p = Player('测试', 'warrior')
+        p.element_dmg = {'fire': 0, 'ice': 40, 'lightning': 0, 'poison': 0, 'shadow': 0}
+        enemy = Enemy('木桩', 999999, 1, 0, 1, 0, 0)
+        with patch('character.random.random', return_value=0.01):
+            p.calculate_attack(enemy)
+        self.assertTrue(enemy.has_status('atk_down'))
+
 
 if __name__ == '__main__':
     unittest.main()

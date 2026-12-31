@@ -1276,6 +1276,9 @@ class BattleUIMixin:
                     (f"经验奖励: {enemy.exp_reward}", COLORS['GOLD']),
                     (f"金币奖励: {enemy.gold_reward}", COLORS['GOLD']),
                 ]
+                elem_names = enemy.get_element_names() if hasattr(enemy, 'get_element_names') else []
+                if elem_names:
+                    info_lines.append((f"元素: {'、'.join(elem_names)}", (255, 170, 90)))
                 if is_boss:
                     phase_label = enemy.get_boss_phase_label() if hasattr(enemy, 'get_boss_phase_label') else '第一阶段'
                     info_lines.append((f"当前阶段: {phase_label}", (255, 160, 100)))

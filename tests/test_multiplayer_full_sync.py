@@ -54,6 +54,47 @@ class MultiplayerFullSyncTests(unittest.TestCase):
         self.assertTrue(_wait_until(lambda: guest_state.state == 'game'))
         return gs, server, guest_state, client
 
+    # ---------- 敌人元素快照同步 ----------
+    def test_enemy_elements_roundtrip_in_snapshot(self):
+        from character import Enemy
+        from net.sync import serialize_game_state, deserialize_game_state
+        gs = make_game(0)
+        gs.state = 'game'
+        enemy = Enemy('元素测试怪', 500, 50, 0, 5, 10, 10)
+        enemy.elements = ['fire', 'ice']
+        gs.current_enemy = enemy
+        snapshot = serialize_game_state(gs)
+        self.assertEqual(snapshot['current_enemy']['elements'], ['fire', 'ice'])
+
+        guest = make_game(0)
+        deserialize_game_state(guest, snapshot)
+        self.assertEqual(guest.current_enemy.elements, ['fire', 'ice'])
+        self.assertEqual(guest.current_enemy.get_element_names(), ['火焰', '冰霜'])
+
+    def test_old_enemy_snapshot_without_elements_is_compatible(self):
+        from character import Enemy
+        from net.sync import serialize_game_state, deserialize_game_state
+        gs = make_game(0)
+        gs.state = 'game'
+        enemy = Enemy('旧版怪物', 500, 50, 0, 5, 10, 10)
+        gs.current_enemy = enemy
+        snapshot = serialize_game_state(gs)
+        # 模拟旧主机快照: 不包含 elements 字段
+        snapshot['current_enemy'].pop('elements', None)
+
+        guest = make_game(0)
+        deserialize_game_state(guest, snapshot)
+        self.assertIsNotNone(guest.current_enemy)
+        self.assertEqual(guest.current_enemy.elements, [])
+        self.assertEqual(guest.current_enemy.get_element_names(), [])
+        # 旧快照敌人无元素时, 攻击玩家不应报错
+        guest.player.max_hp = guest.player.hp = 99999
+        guest.player.shield = 0
+        guest.player.buffs = []
+        _, data, msg = guest.current_enemy._normal_attack_action(guest.player)
+        self.assertGreaterEqual(data.get('damage', 0), 1)
+        self.assertNotIn('元素附伤', msg)
+
     # ---------- 本地界面隔离 ----------
     def test_host_opening_inventory_or_shop_does_not_open_on_client(self):
         gs, server, guest_state, client = self._setup_session()

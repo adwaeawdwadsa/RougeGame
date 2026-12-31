@@ -43,11 +43,11 @@
 - 联机合作（最多 4 人）、主机权威服务器、回合倒计时与断线重连、无头专用服务端
 - 玩家战力评估系统（敌人按队伍战力与层数预期动态缩放）
 
-> 文档同步日期：2026-12-31。新增系统详见下方“近期系统更新”与 [Wiki 更新日志](wiki/更新日志.md)。
+> 文档同步日期：2027-01-01。新增系统详见下方“近期系统更新”与 [Wiki 更新日志](wiki/更新日志.md)。
 
 ---
 
-## 近期系统更新（2026-12-31）
+## 近期系统更新（2026-12-31 ~ 2027-01-01）
 
 - **联机完整化**（`net/protocol.py` / `net/sync.py` / `net/server.py` / `net/client.py` / `multiplayer_session.py` / `ui/multiplayer_ui.py` / `game_commands.py` / `action_dispatch.py`）：主机权威命令通道覆盖探索、房间、事件、战斗、背包、商店、锻造、符文、占卜、转生与结局；独立多玩家角色（`GameState.players`、`actor_id` 隔离）与合作回合制战斗；宝箱/事件共享奖励发放全队；牧师治疗可选队友；本地界面状态与客机隔离；成就/图鉴随快照同步。
 - **大厅与社交**：房主踢人、房间密码、复制房间码、成员延迟/准备状态、大厅聊天与快捷短语；联机聊天框（探索 `Enter`/`T`、战斗 `T`，支持输入法候选栏）；暂停菜单玩家列表与金币/装备/符文赠送。
@@ -55,10 +55,12 @@
 - **增量同步**（`net/sync.py` / `net/server.py` / `net/client.py`）：递归快照差异补丁、`zlib+base64` 压缩、20ms 合并节流、无变化 `unchanged` 消息；客户端自动应用补丁并在基础序号不一致时请求完整快照。
 - **无头专用服务端**（`dedicated_server.py`）：`--host/--port/--room-code/--password/--max-players/--turn-time-limit/--no-auto-start`；无 pygame 运行；房主掉线转移、踢人、改密码、重连令牌、最后一人离开自动重置大厅；联机存档 `mp_save`/`mp_load` 写入服务端 `saves/multiplayer/` 3 槽位，读档按 `actor_id` 重绑定存档角色并清理未接管角色。
 - **保存服务器**（`mp_servers.py`）：加入房间表单「保存服务器」（`F5`）最多保存 5 条记录到 `config/mp_servers.json`，进入表单自动填充，大厅提供「快速加入（上次服务器）」。
-- **玩家战力评估系统**（`character.py` / `game_state.py`）：`calculate_player_combat_power`、`calculate_party_combat_power`、`get_expected_power_for_floor`、`get_player_power_scale`、`get_power_rating`；`create_enemy_by_config`/`get_boss_enemy` 接收 `party` 并按战力比值缩放敌人（生命全额、攻击 60%、防御 35%、速度 25%，奖励 60%；普通封顶 ×1.85、BOSS ×1.75，下限 ×0.88）；`game_state._log_power_evaluation()` 输出战力日志，角色详细属性新增「战力评估」。
+- **玩家战力评估系统**（`character.py` / `game_state.py`）：`calculate_player_combat_power`、`calculate_party_combat_power`、`get_expected_power_for_floor`、`get_player_power_scale`、`get_power_rating`；预期战力按实测中位数拟合 `1300×层数^0.75`；`create_enemy_by_config`/`get_boss_enemy` 接收 `party`，按 `战力比^0.7` 缩放敌人（生命 ×s、攻击 ×s^0.8、防御 ×s^0.4、速度 ×s^0.3，奖励 ×1+(s-1)×0.5 上限 +120%；普通封顶 ×3.0、BOSS ×2.6，下限 ×0.88）；新增 `calculate_enemy_combat_power()` 计算敌方战力；`game_state._log_power_evaluation()` 输出「我方战力 / 敌方战力」日志，角色详细属性新增「战力评估」。
 - **联机合作阵亡规则**（`game_state.py` / `combat.py` / `game_commands.py` / `net/server.py` / `ui/battle_ui.py`）：`ensure_alive_current_actor()` 在敌人回合结束、战斗命令校验前、回合倒计时刷新/超时检查时兜底推进回合；`revive_fallen_allies(0.3)` 在战斗胜利与逃跑后扶起阵亡队友（恢复 30% 最大生命、清除负面状态）；阵亡玩家顶栏提示等待扶起。
 - **其他修复**：专用服单人房背包/商店命令因 `_is_multiplayer` 判定失效；`craft_execute` 未携带客户端分类/索引导致首领锻造错给药品；读档后房主重连令牌失效与离开不移除角色；玩家离开后重新加入提示「游戏已经开始」。
-- **测试**：新增联机大厅/聊天/赠送/存档/同步/重连/专用服、战力评估、合作阵亡回合、锻造与背包等测试，全量 **469 项全部通过**。
+- **元素反应统一结算**（`character.py`）：`_skill_element_hits` 返回逐元素实际伤害，覆盖元素技能、`physical`、`multi_hit`、`drain`、`debuff_damage`、`poison_damage`；`_build_skill_reaction_hits`/`_skill_reaction_bonus` 汇总技能主元素、显式 `element` 与装备元素附伤；`_apply_element_procs` 在反应结算后统一触发冰冻/麻痹/暗蚀，避免同一次攻击自触发反应；普攻与全部技能分支统一走「元素附伤 → 元素反应 → 元素状态触发」。
+- **怪物元素系统**（`character.py` / `game_state.py` / `ui/battle_ui.py`）：`ENEMY_ELEMENTS` 定义五元素，`ENEMY_ELEMENT_ATTACK_RATIO=0.15`；`assign_enemy_elements` 为普通怪随机分配 1 个、精英 2 个、BOSS 2-3 个互不重复元素；`Enemy._deal_attack_damage` 在物理伤害后按每个元素附加 15% 攻击伤害的元素附伤，受玩家 `get_element_resist` 减免；普通/特殊/BOSS 技能统一走该入口；战斗日志与敌人信息面板展示敌人元素，联机快照随 `Enemy.__dict__` 自动同步 `elements`。
+- **测试**：新增联机大厅/聊天/赠送/存档/同步/重连/专用服、战力评估、元素反应、怪物元素、联机快照元素兼容、合作阵亡回合、锻造与背包等测试，全量 **478 项全部通过**。
 
 ---
 
@@ -944,6 +946,6 @@ python main_mem_check.py
 
 ## 版本历史
 
-- 当前版本: v1.3.0（文档同步于 2026-12-31）
-- 主要功能: 战斗系统、装备系统、背包系统、商店系统、多职业、职业进阶、星轨先知 NPC、符文与成就系统、联机合作与无头专用服务端、玩家战力评估系统
+- 当前版本: v1.3.1（文档同步于 2027-01-01）
+- 主要功能: 战斗系统、装备系统、背包系统、商店系统、多职业、职业进阶、星轨先知 NPC、符文与成就系统、联机合作与无头专用服务端、玩家战力评估系统、元素反应与怪物元素系统
 - 完整更新记录见 [Wiki 更新日志](wiki/更新日志.md)

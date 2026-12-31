@@ -718,6 +718,12 @@ class GameState:
             k: min(60, v + 10) for k, v in (getattr(enemy, 'element_resist', {}) or {}).items()
         }
         enemy.is_elite = True
+        # 精英敌人固定拥有2个元素
+        try:
+            from character import assign_enemy_elements
+            assign_enemy_elements(enemy, 'elite')
+        except Exception:
+            pass
         if not getattr(enemy, 'elite_trait', None):
             enemy.elite_trait = random.choice(['berserk', 'guardian', 'venom', 'vampire'])
         enemy.elite_trait_name = {
@@ -787,6 +793,10 @@ class GameState:
                 self.current_enemy.choose_intent()
             self.add_log(f"遭遇了 {self.current_enemy.name}！", (255, 200, 100))
             self.add_log(f"等级 {self.current_enemy.level} 的敌人")
+            if hasattr(self.current_enemy, 'get_element_names'):
+                elem_names = self.current_enemy.get_element_names()
+                if elem_names:
+                    self.add_log(f"敌人元素：{'、'.join(elem_names)}", (200, 220, 255))
             self._log_power_evaluation()
             if getattr(self.current_enemy, 'is_elite', False):
                 trait_name = getattr(self.current_enemy, 'elite_trait_name', '')
@@ -797,17 +807,19 @@ class GameState:
                 self._combat_loop.reset()
 
     def _log_power_evaluation(self):
-        """战斗开始时根据战力评估结果输出提示，让玩家了解敌人强度调整原因。"""
+        """战斗开始时根据战力评估结果输出提示，让玩家了解双方战力对比与敌人强度调整。"""
         try:
-            from character import get_power_rating
+            from character import get_power_rating, calculate_enemy_combat_power
             rating = get_power_rating(self.player, self.dungeon_floor, party=getattr(self, 'players', None))
             scale = float(rating.get('scale', 1.0) or 1.0)
+            enemy_power = calculate_enemy_combat_power(self.current_enemy)
+            base = (f"【战力评估】我方战力 {rating['power']} / 敌方战力 {enemy_power}"
+                    f"（{self.dungeon_floor}层预期 {rating['expected']}，{rating['label']}）")
             if abs(scale - 1.0) < 0.05:
+                self.add_log(base, (200, 180, 255))
                 return
             direction = '强化' if scale > 1.0 else '削弱'
-            self.add_log(
-                f"【战力评估】战力 {rating['power']}（{self.dungeon_floor}层预期 {rating['expected']}，{rating['label']}）：敌人属性已{direction} ×{scale:.2f}",
-                (200, 180, 255))
+            self.add_log(f"{base}：敌人属性已{direction} ×{scale:.2f}", (200, 180, 255))
         except Exception:
             pass
 
@@ -850,6 +862,10 @@ class GameState:
                 self.current_enemy.choose_intent()
             self.add_log(f"遭遇了 {self.current_enemy.name}！", (255, 100, 100))
             self.add_log(f"等级 {self.current_enemy.level} 的精英敌人")
+            if hasattr(self.current_enemy, 'get_element_names'):
+                elem_names = self.current_enemy.get_element_names()
+                if elem_names:
+                    self.add_log(f"敌人元素：{'、'.join(elem_names)}", (200, 220, 255))
             self._log_power_evaluation()
             trait_name = getattr(self.current_enemy, 'elite_trait_name', '')
             if trait_name:

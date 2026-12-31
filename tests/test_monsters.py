@@ -285,6 +285,76 @@ class MonsterScalingTests(unittest.TestCase):
         act, data, msg = e2.ai_action(p)
         self.assertGreaterEqual(data.get('damage', 0), 1)
 
+    def test_enemy_element_assignment(self):
+        from character import ENEMY_ELEMENTS
+        random.seed(3)
+        key = find_key('goblin')
+        normal = create_enemy_by_config(key, 5, 'normal')
+        self.assertEqual(len(normal.elements), 1)
+        self.assertIn(normal.elements[0], ENEMY_ELEMENTS)
+        # 精英化后补足为2个互不相同的元素
+        gs = make_game()
+        gs._upgrade_enemy_to_elite(normal)
+        self.assertEqual(len(normal.elements), 2)
+        self.assertEqual(len(set(normal.elements)), 2)
+        # BOSS固定拥有2-3个互不相同的元素
+        random.seed(11)
+        for _ in range(30):
+            boss = get_boss_enemy(10, 'normal')
+            self.assertIn(len(boss.elements), (2, 3))
+            self.assertEqual(len(set(boss.elements)), len(boss.elements))
+            self.assertTrue(all(e in ENEMY_ELEMENTS for e in boss.elements))
+
+    def test_enemy_element_attack_reduced_by_player_resist(self):
+        gs = make_game()
+        p = gs.player
+        p.max_hp = p.hp = 100000
+        p.defense = 0
+        p.buffs = []
+        p.shield = 0
+        p.element_resist = {k: 0 for k in p.element_resist}
+        enemy = Enemy('火焰怪', 1000, 100, 0, 5, 10, 10)
+        enemy.elements = ['fire']
+        p.hp = p.max_hp
+        _, data_base, msg_base = enemy._normal_attack_action(p)
+        self.assertIn('元素附伤', msg_base)
+        self.assertIn('火焰', msg_base)
+
+        # 玩家火抗 50% 后，元素附伤与总伤害均下降
+        p.hp = p.max_hp
+        p.buffs = []
+        p.element_resist['fire'] = 50
+        _, data_resist, msg_resist = enemy._normal_attack_action(p)
+        self.assertLess(data_resist['damage'], data_base['damage'])
+        self.assertIn('火焰', msg_resist)
+
+        # 无元素敌人不产生元素附伤
+        p.hp = p.max_hp
+        p.buffs = []
+        p.element_resist['fire'] = 0
+        plain = Enemy('无元素怪', 1000, 100, 0, 5, 10, 10)
+        _, data_plain, msg_plain = plain._normal_attack_action(p)
+        self.assertNotIn('元素附伤', msg_plain)
+        self.assertLess(data_plain['damage'], data_base['damage'])
+
+    def test_boss_elemental_attack_deals_extra_damage(self):
+        gs = make_game()
+        p = gs.player
+        p.max_hp = p.hp = 100000
+        p.defense = 0
+        p.buffs = []
+        p.shield = 0
+        p.element_resist = {k: 0 for k in p.element_resist}
+        boss = Enemy('BOSS - 测试', 5000, 100, 0, 10, 100, 100, is_boss=True)
+        boss.elements = ['fire', 'ice']
+        with patch('character.random.choice', return_value='attack'):
+            act, data, msg = boss._boss_ai(p)
+        self.assertEqual(act, 'attack')
+        self.assertGreater(data['damage'], 0)
+        self.assertIn('元素附伤', msg)
+        self.assertIn('火焰', msg)
+        self.assertIn('冰霜', msg)
+
 
 if __name__ == '__main__':
     unittest.main()
