@@ -1,0 +1,40 @@
+DCSS RLTiles 遗物图标候选素材说明
+======================================
+来源仓库：https://github.com/crawl-ref/crawl-ref
+素材目录：crawl-ref/source/rltiles/
+授权说明：该目录下 license.txt 声明图块来自 public domain 的 RLTiles 图块集。
+本项目仅使用 rltiles 目录中的图块，不包含 DCSS 游戏代码。
+处理方式：原始 32x32 图块以最近邻 3 倍放大到 96x96，并居中放入 100x100 透明 PNG 画布。
+生成日期：2027-01-01
+
+候选清单（输出文件 -> 中文名 / 类型 / 建议稀有度 / 原始路径）：
+- relic_dream_prism.png -> 梦晶棱镜 / 护符 / 史诗 / item/amulet/artefact/urand_dreamshard.png
+- relic_hermit_star.png -> 隐士星坠 / 护符 / 稀有 / item/amulet/artefact/urand_hermit_pendant.png
+- relic_bloodlust.png -> 血欲角饰 / 护符 / 史诗 / item/amulet/artefact/urand_bloodlust.png
+- relic_veil_crystal.png -> 隐匿紫晶 / 护符 / 稀有 / item/amulet/artefact/urand_amulet_invisibility.png
+- relic_aegis_brooch.png -> 圣盾胸针 / 护符 / 稀有 / item/amulet/artefact/urand_brooch_of_shielding.png
+- relic_vitality_gem.png -> 生命紫晶 / 护符 / 普通 / item/amulet/artefact/urand_vitality.png
+- relic_elemental_rift.png -> 元素裂隙 / 护符 / 传说 / item/amulet/artefact/urand_elemental_vulnerability.png
+- relic_star_mage_ring.png -> 星辉法戒 / 戒指 / 稀有 / item/ring/artefact/urand_mage.png
+- relic_octa_flame_ring.png -> 赤焰八芒戒 / 戒指 / 史诗 / item/ring/artefact/urand_octoring.png
+- relic_tortoise_ring.png -> 龟甲重戒 / 戒指 / 普通 / item/ring/artefact/urand_tortoise.png
+- relic_hare_ring.png -> 疾风兔戒 / 戒指 / 普通 / item/ring/artefact/urand_hare.png
+- relic_dragon_soul.png -> 龙魂护符 / 图腾 / 传说 / item/talisman/dragon.png
+- relic_death_whisper.png -> 死亡低语 / 图腾 / 史诗 / item/talisman/death.png
+- relic_medusa_eye.png -> 美杜莎之瞳 / 图腾 / 史诗 / item/talisman/medusa.png
+- relic_scarab_sigil.png -> 圣甲虫徽记 / 图腾 / 稀有 / item/talisman/scarab.png
+- relic_fate_feather.png -> 命运羽毛 / 图腾 / 稀有 / item/talisman/quill.png
+- relic_true_sight.png -> 真视三角 / 图腾 / 稀有 / item/talisman/vision.png
+- relic_storm_heart.png -> 风暴之心 / 图腾 / 史诗 / item/talisman/storm.png
+- relic_fortress_core.png -> 堡垒核心 / 图腾 / 稀有 / item/talisman/fortress.png
+- relic_skull_lantern.png -> 骷髅提灯 / 奇物 / 稀有 / item/misc/misc_lantern.png
+- relic_phantom_mirror.png -> 幻影魔镜 / 奇物 / 史诗 / item/misc/misc_phantom_mirror.png
+- relic_lightning_rod.png -> 引雷针 / 奇物 / 稀有 / item/misc/misc_lightning_rod.png
+- relic_astral_orb.png -> 星界水晶球 / 奇物 / 史诗 / item/misc/misc_crystal.png
+- relic_rune_stone.png -> 秘纹石 / 奇物 / 稀有 / item/misc/misc_quad.png
+- relic_golden_ziggurat.png -> 黄金金字塔 / 奇物 / 普通 / item/misc/misc_zigfig.png
+- relic_beast_box.png -> 万兽匣 / 奇物 / 史诗 / item/misc/misc_box_of_beasts.png
+- relic_book_of_dead.png -> 亡者之书 / 典籍 / 史诗 / item/book/book_of_the_dead.png
+- relic_star_staff.png -> 紫曜星杖 / 法杖 / 史诗 / item/staff/staff-artefact2.png
+- relic_golden_staff.png -> 黄金星杖 / 法杖 / 稀有 / item/staff/staff-artefact5.png
+- relic_abyss_orb.png -> 深渊宝珠 / 宝珠 / 传说 / item/misc/orb_of_zot5.png
