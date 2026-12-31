@@ -74,7 +74,7 @@ def decode_snapshot_payload(message):
 _STATE_FIELDS = (
     'state', 'dungeon_floor', 'enemies_defeated_floor', 'enemies_per_floor',
     'boss_floor_interval', 'total_kills', 'boss_kills', 'total_gold',
-    'game_mode', 'daily_seed', 'current_region', 'region_kills', 'map_unlocked',
+    'game_mode', 'daily_seed', 'current_region', 'region_kills', 'region_boss_pending', 'map_unlocked',
     'rebirth_count', 'rebirth_points', 'rebirth_perks',
     'in_village', 'village_quest',
     'battle_active', 'in_battle', 'player_turn', 'turn_count',
@@ -92,14 +92,14 @@ _STATE_FIELDS = (
 LOCAL_UI_STATES = {
     'inventory', 'shop', 'equipment', 'talent', 'skill_manage',
     'class_advance', 'npc_dialogue', 'village', 'village_storage',
-    'crafting', 'runes', 'world_map', 'pause_menu', 'settings',
+    'crafting', 'runes', 'world_map', 'region_exchange', 'pause_menu', 'settings',
     'player_status', 'player_list', 'achievement', 'rebirth',
     'bestiary', 'save_slot', 'load_slot', 'help',
 }
 
 LOCAL_UI_MENUS = {
     'equipment', 'talent', 'skill_manage', 'class_advance', 'npc_dialogue',
-    'village', 'village_storage', 'crafting', 'runes', 'world_map',
+    'village', 'village_storage', 'crafting', 'runes', 'world_map', 'region_exchange',
     'player_status', 'player_list', 'achievement', 'rebirth', 'bestiary',
     'save_slot', 'load_slot', 'help', 'gift_target',
 }

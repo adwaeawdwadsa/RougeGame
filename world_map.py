@@ -11,6 +11,14 @@ MAP_UNLOCK_FLOOR = 15
 # 地区击杀里程碑：每 5 击杀发放金币+符文经验，每 10 击杀额外必掉一枚符文
 REGION_MILESTONE_STEP = 5
 REGION_MILESTONE_RUNE_STEP = 10
+# 地区击杀达到该倍数时，下一次探索将挑战地区首领
+REGION_BOSS_KILL_STEP = 10
+# 地区探索触发地区专属事件的概率
+REGION_EVENT_CHANCE = 0.30
+# 地区声望等级门槛
+REGION_REP_RANKS = (
+    (0, '陌生'), (20, '友善'), (50, '尊敬'), (100, '崇敬'), (200, '传奇'),
+)
 
 # 地区定义：main 为主塔推进线，其余为可前往的刷怪地区
 REGIONS = {
@@ -26,6 +34,9 @@ REGIONS = {
         'element_bias': None, 'enemy_resist': {},
         'rune_exp_per_kill': 0,
         'background': 'region_main.png',
+        'elements': [], 'elite_elements': [],
+        'enemy_pool': [], 'mini_boss': None,
+        'material_id': None, 'set_id': None, 'rune_type': None,
     },
     'forest': {
         'id': 'forest', 'name': '幽暗森林', 'icon': '林', 'color': (100, 230, 140),
@@ -39,6 +50,14 @@ REGIONS = {
         'element_bias': 'poison', 'enemy_resist': {'poison': 15},
         'rune_exp_per_kill': 0,
         'background': 'region_forest.png',
+        # 地区专属内容
+        'elements': ['poison'], 'elite_elements': ['poison', 'shadow'],
+        'enemy_pool': ['greenGoblin', 'mossfungus', 'trent', 'gloomwidow', 'swampy'],
+        'mini_boss': {'name': '腐沼树妖', 'image': 'trent',
+                      'desc': '盘踞幽暗森林深处的腐化树妖，毒雾弥漫。'},
+        'material_id': 'forest_spore', 'set_id': 'venom', 'rune_type': 'earth',
+        'flavor': {'place': '幽暗密林', 'item': '毒腺', 'shrine': '藤蔓祭坛',
+                   'enemy': '剧毒蛛群', 'npc': '采药人', 'relic': '腐木遗物'},
     },
     'volcano': {
         'id': 'volcano', 'name': '熔火深渊', 'icon': '焰', 'color': (255, 110, 60),
@@ -52,6 +71,13 @@ REGIONS = {
         'element_bias': 'fire', 'enemy_resist': {'fire': 20},
         'rune_exp_per_kill': 0,
         'background': 'region_volcano.png',
+        'elements': ['fire'], 'elite_elements': ['fire', 'lightning'],
+        'enemy_pool': ['redImp', 'blackflame', 'yburn', 'adamngolem', 'flare'],
+        'mini_boss': {'name': '熔岩巨像', 'image': 'adamngolem',
+                      'desc': '由熔火深渊的岩浆与岩石凝成的巨像，每一击都带着灼热。'},
+        'material_id': 'volcano_core', 'set_id': 'flame', 'rune_type': 'flame',
+        'flavor': {'place': '熔岩裂谷', 'item': '余烬', 'shrine': '烈焰祭坛',
+                   'enemy': '火岩兽群', 'npc': '熔炉工匠', 'relic': '熔火残骸'},
     },
     'tundra': {
         'id': 'tundra', 'name': '霜寂雪原', 'icon': '雪', 'color': (120, 200, 255),
@@ -65,6 +91,13 @@ REGIONS = {
         'element_bias': 'ice', 'enemy_resist': {'ice': 20},
         'rune_exp_per_kill': 1,
         'background': 'region_tundra.png',
+        'elements': ['ice'], 'elite_elements': ['ice', 'lightning'],
+        'enemy_pool': ['freeziabat', 'iceZombie', 'crystelle', 'blizzard', 'cooldust'],
+        'mini_boss': {'name': '霜寂冰龙', 'image': 'crystaldragon',
+                      'desc': '沉眠于雪原冰层下的晶龙，吐息可冻结整片山谷。'},
+        'material_id': 'tundra_crystal', 'set_id': 'frost', 'rune_type': 'frost',
+        'flavor': {'place': '冰封雪谷', 'item': '冰晶', 'shrine': '寒霜祭坛',
+                   'enemy': '雪原兽群', 'npc': '雪原猎手', 'relic': '冰封遗物'},
     },
     'highland': {
         'id': 'highland', 'name': '雷鸣高地', 'icon': '雷', 'color': (255, 225, 90),
@@ -78,6 +111,13 @@ REGIONS = {
         'element_bias': 'lightning', 'enemy_resist': {'lightning': 15},
         'rune_exp_per_kill': 2,
         'background': 'region_highland.png',
+        'elements': ['lightning'], 'elite_elements': ['lightning', 'fire'],
+        'enemy_pool': ['harpy', 'orcShaman', 'fanwizard', 'mindflare', 'dualknight'],
+        'mini_boss': {'name': '雷鸣巨鸟', 'image': 'giantbird',
+                      'desc': '乘雷云而行的巨鸟，羽翼间不断迸发高压电弧。'},
+        'material_id': 'highland_shard', 'set_id': 'thunder', 'rune_type': 'storm',
+        'flavor': {'place': '雷云高地', 'item': '雷晶', 'shrine': '雷鸣祭坛',
+                   'enemy': '高地兽群', 'npc': '避雷学者', 'relic': '雷击遗物'},
     },
     'crypt': {
         'id': 'crypt', 'name': '暗影墓园', 'icon': '墓', 'color': (170, 110, 245),
@@ -91,6 +131,13 @@ REGIONS = {
         'element_bias': 'shadow', 'enemy_resist': {'shadow': 20},
         'rune_exp_per_kill': 5,
         'background': 'region_crypt.png',
+        'elements': ['shadow'], 'elite_elements': ['shadow', 'poison'],
+        'enemy_pool': ['skeleton', 'zombie', 'mummy', 'shadedancer', 'grandmummy'],
+        'mini_boss': {'name': '墓园死灵领主', 'image': 'darkNecromancer',
+                      'desc': '统御亡者墓园的古老死灵领主，暗影魔力深不可测。'},
+        'material_id': 'crypt_dust', 'set_id': 'shadow', 'rune_type': 'shadow',
+        'flavor': {'place': '幽暗墓园', 'item': '暗尘', 'shrine': '亡魂祭坛',
+                   'enemy': '亡者群', 'npc': '守墓人', 'relic': '古老棺椁'},
     },
 }
 
@@ -183,6 +230,16 @@ def get_region_milestone_info(game_state):
     return kills, next_kills - kills, next_kills
 
 
+def get_region_boss_progress(game_state):
+    """返回 (当前地区击杀, 距下一次地区首领还需击杀)；首领已现身时剩余为0。"""
+    kills = max(0, int(getattr(game_state, 'region_kills', 0) or 0))
+    if getattr(game_state, 'region_boss_pending', False):
+        return kills, 0
+    remainder = kills % REGION_BOSS_KILL_STEP
+    remain = REGION_BOSS_KILL_STEP if remainder == 0 else REGION_BOSS_KILL_STEP - remainder
+    return kills, remain
+
+
 def grant_region_milestone(game_state, region_id=None):
     """地区击杀达到 5 的倍数时发放里程碑奖励。
 
@@ -214,14 +271,21 @@ def grant_region_milestone(game_state, region_id=None):
         player.rune_exp = int(getattr(player, 'rune_exp', 0) or 0) + rune_exp
 
     rune_drop = (kills % REGION_MILESTONE_RUNE_STEP == 0)
+    boss_ready = (kills % REGION_BOSS_KILL_STEP == 0)
+    if boss_ready:
+        game_state.region_boss_pending = True
     result = {
         'region': rid, 'region_name': region.get('name', '地区'),
         'kills': kills, 'tier': tier, 'gold': gold,
         'rune_exp': rune_exp, 'rune_drop': rune_drop,
+        'boss_ready': boss_ready,
     }
     msg = f"【地区里程碑】在{result['region_name']}累计击杀 {kills} 只：获得 {gold} 金币、{rune_exp} 符文经验"
     if rune_drop:
         msg += "，并触发符文奖励！"
+    if boss_ready:
+        boss_name = (region.get('mini_boss') or {}).get('name', '地区首领')
+        msg += f" 地区首领【{boss_name}】已经现身，下次探索将迎战！"
     if hasattr(game_state, 'add_log'):
         game_state.add_log(msg, (255, 215, 100))
     if hasattr(game_state, 'trigger_event'):
@@ -256,6 +320,7 @@ def travel_to_region(game_state, region_id):
 
     game_state.current_region = region_id
     game_state.region_kills = 0
+    game_state.region_boss_pending = False
     if region_id == 'main':
         msg = f"返回【{region['name']}】，继续推进主塔层数。"
         color = region.get('color', (230, 220, 190))
@@ -303,4 +368,265 @@ def apply_region_to_enemy(enemy, region_id, floor=1):
             enemy.element_resist = {}
         for elem, val in resist.items():
             enemy.element_resist[elem] = min(75, enemy.element_resist.get(elem, 0) + int(val))
+    apply_region_elements_to_enemy(enemy, region_id)
     return enemy
+
+
+def get_region_enemy_pool(region_id):
+    """返回地区专属普通敌人图像名列表(主塔或未知地区返回空列表)。"""
+    region = REGIONS.get(region_id)
+    if not region or region_id == 'main':
+        return []
+    return [img for img in (region.get('enemy_pool') or []) if img]
+
+
+def apply_region_elements_to_enemy(enemy, region_id):
+    """把地区主题元素绑定到敌人：普通怪为地区主元素，精英/地区首领为地区双元素。"""
+    if enemy is None:
+        return enemy
+    region = REGIONS.get(region_id)
+    if not region or region_id == 'main':
+        return enemy
+    primary = list(region.get('elements') or [])
+    if not primary:
+        return enemy
+    elite_elems = list(region.get('elite_elements') or primary)
+    is_elite = bool(getattr(enemy, 'is_elite', False) or getattr(enemy, 'is_boss', False)
+                    or getattr(enemy, 'is_region_boss', False))
+    enemy.elements = elite_elems[:2] if is_elite else primary[:1]
+    return enemy
+
+
+def create_region_boss_enemy(region_id, floor=15, difficulty='normal', player=None,
+                             consecutive_defeats=0, party=None):
+    """创建地区专属小BOSS(复用BOSS强度模板并绑定地区元素/名称/地区效果)。"""
+    region = REGIONS.get(region_id)
+    if not region or region_id == 'main':
+        return None
+    meta = region.get('mini_boss') or {}
+    image_name = meta.get('image')
+    if not image_name:
+        pool = get_region_enemy_pool(region_id)
+        image_name = pool[0] if pool else None
+    if not image_name:
+        return None
+    from character import get_boss_enemy
+    boss = get_boss_enemy(floor, difficulty, player, consecutive_defeats,
+                          party=party, image_name=image_name)
+    if boss is None:
+        return None
+    boss.name = f"地区首领·{meta.get('name', boss.name)}"
+    boss.is_region_boss = True
+    boss.region_id = region_id
+    apply_region_to_enemy(boss, region_id, floor)
+    apply_region_elements_to_enemy(boss, region_id)
+    return boss
+
+
+# ========== 地区声望 / 兑换 / 收集 ==========
+
+def ensure_region_progress(player):
+    """确保玩家身上存在地区声望与地区首领记录(兼容旧存档)。"""
+    if player is None:
+        return None
+    if not isinstance(getattr(player, 'region_reputation', None), dict):
+        player.region_reputation = {}
+    if not isinstance(getattr(player, 'region_boss_defeated', None), dict):
+        player.region_boss_defeated = {}
+    return player
+
+
+def get_region_reputation(player, region_id):
+    if player is None:
+        return 0
+    rep = getattr(player, 'region_reputation', None) or {}
+    return max(0, int(rep.get(region_id, 0) or 0))
+
+
+def add_region_reputation(player, region_id, amount):
+    """增加玩家在指定地区的声望，返回增加后的总声望。"""
+    if player is None or not region_id or region_id == 'main' or amount == 0:
+        return get_region_reputation(player, region_id)
+    ensure_region_progress(player)
+    new_val = max(0, int(player.region_reputation.get(region_id, 0) or 0) + int(amount))
+    player.region_reputation[region_id] = new_val
+    return new_val
+
+
+def get_region_rank(rep):
+    """根据声望返回 (等级名, 当前门槛, 下一门槛)；已满级时下一门槛为 None。"""
+    rep = max(0, int(rep or 0))
+    current_name, current_threshold = REGION_REP_RANKS[0][1], REGION_REP_RANKS[0][0]
+    next_threshold = None
+    for threshold, name in REGION_REP_RANKS:
+        if rep >= threshold:
+            current_name, current_threshold = name, threshold
+        else:
+            next_threshold = threshold
+            break
+    return current_name, current_threshold, next_threshold
+
+
+def get_region_material_count(player, item_id):
+    """统计背包中某地区材料的数量。"""
+    if player is None or not item_id:
+        return 0
+    total = 0
+    for it in (getattr(player, 'inventory', None) or []):
+        if it.get('id') == item_id:
+            total += int(it.get('quantity', 1) or 1)
+    return total
+
+
+def consume_region_material(player, item_id, quantity):
+    """消耗背包中的地区材料，数量不足返回 False。"""
+    if player is None or quantity <= 0:
+        return quantity <= 0
+    if get_region_material_count(player, item_id) < quantity:
+        return False
+    remaining = quantity
+    inv = player.inventory or []
+    for it in list(inv):
+        if remaining <= 0:
+            break
+        if it.get('id') != item_id:
+            continue
+        qty = int(it.get('quantity', 1) or 1)
+        if qty <= remaining:
+            remaining -= qty
+            inv.remove(it)
+        else:
+            it['quantity'] = qty - remaining
+            remaining = 0
+    return remaining <= 0
+
+
+def get_region_exchange_offers(region_id):
+    """返回地区兑换列表(装备/符文/补给)。"""
+    region = REGIONS.get(region_id)
+    if not region or region_id == 'main':
+        return []
+    material_id = region.get('material_id')
+    material_name = material_id
+    try:
+        from items import ITEMS
+        material_name = ITEMS.get(material_id, {}).get('name', material_id)
+    except Exception:
+        pass
+    set_id = region.get('set_id')
+    set_name = set_id
+    try:
+        from set_effects import EQUIPMENT_SETS
+        set_name = EQUIPMENT_SETS.get(set_id, {}).get('name', set_id)
+    except Exception:
+        pass
+    rune_type = region.get('rune_type')
+    rune_name = rune_type
+    try:
+        from runes import RUNE_TEMPLATES
+        rune_name = RUNE_TEMPLATES.get(rune_type, {}).get('name', rune_type)
+    except Exception:
+        pass
+    return [
+        {
+            'id': 'equipment', 'kind': 'equipment',
+            'name': f'{set_name}套装装备',
+            'desc': f'随机获得一件地区专属{set_name}套装部件（稀有~史诗）',
+            'cost_rep': 30, 'cost_material': 4,
+            'material_id': material_id, 'material_name': material_name,
+        },
+        {
+            'id': 'rune', 'kind': 'rune',
+            'name': f'{rune_name}',
+            'desc': f'获得一枚地区专属符文（稀有品质，主题：{rune_name}）',
+            'cost_rep': 50, 'cost_material': 8,
+            'material_id': material_id, 'material_name': material_name,
+        },
+        {
+            'id': 'supply', 'kind': 'supply',
+            'name': '地区补给',
+            'desc': f'获得 {material_name} ×2 与地区补给金币',
+            'cost_rep': 20, 'cost_material': 0,
+            'material_id': material_id, 'material_name': material_name,
+        },
+    ]
+
+
+def exchange_region_offer(game_state, player, region_id, offer_id):
+    """执行地区声望/材料兑换，返回 (ok, message, color)。"""
+    if game_state is None or player is None:
+        return False, '无法执行兑换', (255, 120, 120)
+    region = REGIONS.get(region_id)
+    if not region or region_id == 'main':
+        return False, '主塔没有地区兑换', (255, 120, 120)
+    if not is_map_unlocked(game_state):
+        return False, f'到达第 {MAP_UNLOCK_FLOOR} 层后解锁世界地图', (255, 120, 120)
+    try:
+        floor = max(1, int(getattr(game_state, 'dungeon_floor', 1) or 1))
+    except (TypeError, ValueError):
+        floor = 1
+    if region.get('unlock_floor', 1) > floor:
+        return False, f"【{region['name']}】需要到达第 {region.get('unlock_floor', 1)} 层解锁", (255, 120, 120)
+    offers = get_region_exchange_offers(region_id)
+    offer = next((o for o in offers if o['id'] == offer_id), None)
+    if offer is None:
+        return False, '未知的兑换项目', (255, 120, 120)
+    ensure_region_progress(player)
+    rep = get_region_reputation(player, region_id)
+    cost_rep = int(offer.get('cost_rep', 0) or 0)
+    cost_material = int(offer.get('cost_material', 0) or 0)
+    material_id = offer.get('material_id')
+    if rep < cost_rep:
+        return False, f"地区声望不足（需要 {cost_rep}，当前 {rep}）", (255, 120, 120)
+    if cost_material > 0 and get_region_material_count(player, material_id) < cost_material:
+        return False, f"{offer.get('material_name', '材料')}不足（需要 {cost_material}）", (255, 120, 120)
+    # 扣除声望与材料
+    player.region_reputation[region_id] = rep - cost_rep
+    if cost_material > 0:
+        consume_region_material(player, material_id, cost_material)
+
+    kind = offer.get('kind')
+    if kind == 'equipment':
+        from items import generate_region_equipment, item_text_label
+        rarity = random.choice(['rare', 'epic'])
+        item = generate_region_equipment(
+            floor, region_id=region_id, rarity=rarity,
+            player_class=getattr(player, 'char_class', None))
+        if item is None:
+            # 回退退还资源
+            player.region_reputation[region_id] = rep
+            if cost_material > 0:
+                from items import create_item_instance
+                player.inventory.append(create_item_instance(material_id, quantity=cost_material))
+            return False, '地区装备生成失败，已退还兑换消耗', (255, 120, 120)
+        player.inventory.append(item)
+        msg = f"兑换成功：获得 {item_text_label(item)}"
+        color = (150, 255, 150)
+    elif kind == 'rune':
+        from runes import create_rune_instance, get_rune_display_name, merge_duplicate_runes
+        rune = create_rune_instance(region.get('rune_type'), floor=floor, rarity='rare')
+        if not hasattr(player, 'runes') or player.runes is None:
+            player.runes = []
+        player.runes.append(rune)
+        try:
+            for line in merge_duplicate_runes(player):
+                if game_state is not None and hasattr(game_state, 'add_log'):
+                    game_state.add_log(f"[符文合成] {line}", (190, 140, 255))
+        except Exception:
+            pass
+        msg = f"兑换成功：获得 {get_rune_display_name(rune)}"
+        color = (190, 140, 255)
+    else:
+        from items import create_item_instance, ITEMS
+        mat_item = create_item_instance(material_id, quantity=2)
+        player.inventory.append(mat_item)
+        gold_gain = 40 + floor * 3
+        player.gold = int(getattr(player, 'gold', 0) or 0) + gold_gain
+        if game_state is not None:
+            game_state.total_gold = int(getattr(game_state, 'total_gold', 0) or 0) + gold_gain
+        mat_name = ITEMS.get(material_id, {}).get('name', material_id)
+        msg = f"兑换成功：获得 {mat_name} ×2、{gold_gain} 金币"
+        color = (150, 255, 150)
+    if game_state is not None and hasattr(game_state, 'add_log'):
+        game_state.add_log(f"【{region['name']}兑换】{msg}", color)
+    return True, msg, color

@@ -819,6 +819,11 @@ class UIRenderer(BattleUIMixin, MenuUIMixin, InventoryUIMixin, ProgressUIMixin, 
             self.draw_world_map(game_state)
             return
 
+        if game_state.active_menu == 'region_exchange':
+            self.draw_background(game_state)
+            self.draw_region_exchange(game_state)
+            return
+
         if game_state.active_menu == 'bestiary':
             self.draw_background(game_state)
             self.draw_bestiary_screen(game_state)

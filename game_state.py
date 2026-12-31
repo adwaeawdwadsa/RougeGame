@@ -5,6 +5,7 @@ from character import Player, get_random_enemy, get_boss_enemy, DIFFICULTY_MODIF
 from events import EventType, EventSystem
 from game_clock import now_ms
 import random
+import relics
 
 
 SAVE_SLOT_COUNT = 3
@@ -153,6 +154,7 @@ class GameState:
         # 世界地图 / 地区刷怪
         self.current_region = 'main'
         self.region_kills = 0
+        self.region_boss_pending = False
         self.map_unlocked = False
         self.map_notice_text = ''
         self.map_notice_color = (255, 255, 255)
@@ -738,7 +740,8 @@ class GameState:
         if enemy is None:
             return enemy
         try:
-            from world_map import get_active_region_id, get_region, apply_region_to_enemy
+            from world_map import (get_active_region_id, get_region, apply_region_to_enemy,
+                                   apply_region_elements_to_enemy)
             rid = get_active_region_id(self)
             if rid == 'main':
                 return enemy
@@ -748,6 +751,8 @@ class GameState:
                 chance = float(region.get('elite_chance', 0.0) or 0.0)
                 if chance > 0 and random.random() < chance:
                     self._upgrade_enemy_to_elite(enemy)
+                    # 精英化会随机分配元素，这里重新绑定为地区主题双元素
+                    apply_region_elements_to_enemy(enemy, rid)
         except Exception:
             pass
         return enemy
@@ -756,13 +761,29 @@ class GameState:
         """开始战斗；可注入指定敌人（如BOSS密室），默认生成普通敌人。"""
         if not self.battle_active:
             injected = enemy is not None
-            self.current_enemy = enemy or get_random_enemy(
-                self.dungeon_floor,
-                self.get_difficulty(),
-                self.player,
-                getattr(self, 'consecutive_defeats', 0),
-                party=getattr(self, 'players', None),
-            )
+            region_id = self._get_active_region_id()
+            region_boss_ready = (enemy is None and region_id != 'main'
+                                 and getattr(self, 'region_boss_pending', False))
+            if region_boss_ready:
+                try:
+                    from world_map import create_region_boss_enemy
+                    self.current_enemy = create_region_boss_enemy(
+                        region_id, self.dungeon_floor, self.get_difficulty(),
+                        self.player, getattr(self, 'consecutive_defeats', 0),
+                        party=getattr(self, 'players', None))
+                except Exception:
+                    self.current_enemy = None
+                if self.current_enemy is not None:
+                    injected = True
+            if self.current_enemy is None or enemy is not None:
+                self.current_enemy = enemy or get_random_enemy(
+                    self.dungeon_floor,
+                    self.get_difficulty(),
+                    self.player,
+                    getattr(self, 'consecutive_defeats', 0),
+                    party=getattr(self, 'players', None),
+                    region_id=region_id if region_id != 'main' else None,
+                )
             if not injected:
                 self._apply_region_effects_to_enemy(self.current_enemy)
             if self.current_enemy is not None:
@@ -785,6 +806,10 @@ class GameState:
             # 重置神品护腿免死被动（每场战斗一次）
             self.player._divine_cheat_death_used = False
             self.player._last_counter_damage = 0
+            # 重置局内遗物每场限次状态（免死/自动药水）
+            for member in (getattr(self, 'players', None) or {}).values():
+                relics.reset_battle_relic_state(member)
+            relics.reset_battle_relic_state(self.player)
             # 装备"每战护盾"词条
             self._grant_equipment_battle_shield()
             # 混沌模式: 敌人随机词缀
@@ -827,13 +852,21 @@ class GameState:
         """开始精英战斗（敌人属性更强，奖励更高）"""
         if not self.battle_active:
             # 传入玩家与连败次数, 与普通战斗一致享受连败保底(apply_fallback_modifier)
+            region_id = self._get_active_region_id()
             enemy = get_random_enemy(self.dungeon_floor, self.get_difficulty(),
                                      self.player, getattr(self, 'consecutive_defeats', 0),
-                                     party=getattr(self, 'players', None))
+                                     party=getattr(self, 'players', None),
+                                     region_id=region_id if region_id != 'main' else None)
             # 地区属性修正后再精英化（地区效果不叠加额外精英概率）
             self._apply_region_effects_to_enemy(enemy, allow_elite_roll=False)
             # 精英化：属性大幅提升
             self._upgrade_enemy_to_elite(enemy)
+            if region_id != 'main':
+                try:
+                    from world_map import apply_region_elements_to_enemy
+                    apply_region_elements_to_enemy(enemy, region_id)
+                except Exception:
+                    pass
             enemy.game_state = self
             self.current_enemy = enemy
             self.battle_active = True
@@ -854,6 +887,10 @@ class GameState:
             # 重置神品护腿免死被动（每场战斗一次）
             self.player._divine_cheat_death_used = False
             self.player._last_counter_damage = 0
+            # 重置局内遗物每场限次状态（免死/自动药水）
+            for member in (getattr(self, 'players', None) or {}).values():
+                relics.reset_battle_relic_state(member)
+            relics.reset_battle_relic_state(self.player)
             # 装备"每战护盾"词条
             self._grant_equipment_battle_shield()
             # 混沌模式: 敌人随机词缀
@@ -887,7 +924,8 @@ class GameState:
     def trigger_random_event(self):
         """探索途中触发随机事件(占用本层一次探索事件名额)"""
         from random_events import get_random_event
-        event = get_random_event(self.dungeon_floor)
+        region_id = self._get_active_region_id()
+        event = get_random_event(self.dungeon_floor, region_id=region_id)
         if not event:
             return
         self._open_random_event(event)
@@ -896,7 +934,8 @@ class GameState:
     def open_room_random_event(self):
         """事件房触发随机事件(不占用探索事件名额)"""
         from random_events import get_random_event
-        self._open_random_event(get_random_event(self.dungeon_floor))
+        self._open_random_event(get_random_event(self.dungeon_floor,
+                                                 region_id=self._get_active_region_id()))
 
     def resolve_random_event(self, choice_index):
         """处理玩家选择的随机事件选项，随后进入结果确认界面"""
@@ -1115,6 +1154,8 @@ class GameState:
         """战斗胜利后的符文掉落结算：普通怪低概率，精英较高，BOSS 高概率。"""
         try:
             from runes import roll_rune_drop, merge_duplicate_runes, get_rune_display_name
+            if hasattr(self.player, 'get_talent_stat'):
+                bonus_chance += relics.get_relic_mod(self.player, 'rune_rate_pct') / 100.0
             rune = roll_rune_drop(self.dungeon_floor, is_boss=is_boss, is_elite=is_elite,
                                   bonus_chance=bonus_chance)
         except Exception:
@@ -1149,6 +1190,94 @@ class GameState:
         except Exception:
             pass
         return rune
+
+    def _try_drop_relic(self, recipients, chance=1.0, source=''):
+        """精英/BOSS 掉落局内遗物；遗物栏已满时自动转化为金币。"""
+        if not recipients:
+            return
+        for member in recipients:
+            if member is None:
+                continue
+            # grant_random_relic 内部已写日志，这里不再重复
+            relics.grant_random_relic(member, game_state=self, chance=chance, source=source)
+
+    def _grant_region_kill_rewards(self, region_id, region, recipients, is_elite=False):
+        """地区普通/精英击杀：增加地区声望，概率掉落地区材料。"""
+        try:
+            from world_map import ensure_region_progress, add_region_reputation
+            rep_gain = 5 if is_elite else 2
+            for member in recipients:
+                ensure_region_progress(member)
+                add_region_reputation(member, region_id, rep_gain)
+            material_id = region.get('material_id')
+            if material_id:
+                chance = 0.75 if is_elite else 0.35
+                if random.random() < chance:
+                    from items import create_item_instance
+                    qty = 2 if is_elite else 1
+                    self._grant_item_to_party(
+                        create_item_instance(material_id, quantity=qty),
+                        "精英地区材料" if is_elite else "地区材料")
+        except Exception:
+            import traceback
+            traceback.print_exc()
+
+    def _grant_region_boss_rewards(self, region_id, region, recipients):
+        """地区首领专属奖励：地区套装装备、主题符文、地区材料与声望。"""
+        try:
+            from world_map import ensure_region_progress, add_region_reputation
+            from items import generate_region_equipment, create_item_instance, item_text_label
+            from runes import create_rune_instance, get_rune_display_name, merge_duplicate_runes
+            self.region_boss_pending = False
+            for member in recipients:
+                ensure_region_progress(member)
+                member.region_boss_defeated[region_id] = int(
+                    member.region_boss_defeated.get(region_id, 0) or 0) + 1
+                add_region_reputation(member, region_id, 20)
+            rname = region.get('name', '地区')
+            self.add_log(f"★ 击败地区首领！{rname}声望 +20", (255, 215, 100))
+            # 每名队员获得一件地区专属史诗套装部件
+            for member in recipients:
+                eq = generate_region_equipment(
+                    self.dungeon_floor, region_id=region_id, rarity='epic',
+                    player_class=getattr(member, 'char_class', None))
+                if not eq:
+                    continue
+                if not hasattr(member, 'inventory') or member.inventory is None:
+                    member.inventory = []
+                member.inventory.append(eq)
+                self.trigger_event(EventType.ITEM_PICKUP, {
+                    'name': eq.get('name'), 'rarity': eq.get('rarity', 'epic'),
+                    'icon': eq.get('icon'), 'icon_type': eq.get('icon_type'),
+                    'recipient': getattr(member, 'actor_id', 'player'),
+                })
+                suffix = f" → {member.name}" if len(self.players) > 1 else ""
+                self.add_log(f"★ 地区首领掉落：{item_text_label(eq)}{suffix}", (255, 215, 100))
+            material_id = region.get('material_id')
+            if material_id:
+                self._grant_item_to_party(
+                    create_item_instance(material_id, quantity=3), "★ 地区首领材料")
+            rune_type = region.get('rune_type')
+            if rune_type:
+                rune = create_rune_instance(rune_type, floor=self.dungeon_floor, rarity='epic')
+                recipient = self._next_loot_recipient() or self.player
+                if not hasattr(recipient, 'runes') or recipient.runes is None:
+                    recipient.runes = []
+                recipient.runes.append(rune)
+                try:
+                    for line in merge_duplicate_runes(recipient):
+                        self.add_log(f"[符文合成] {line}", (190, 140, 255))
+                except Exception:
+                    pass
+                self.trigger_event(EventType.RUNE_OBTAINED, {
+                    'rune_type': rune.get('rune_type'), 'rarity': rune.get('rarity', 'common'),
+                    'recipient': getattr(recipient, 'actor_id', 'player'),
+                })
+                suffix = f" → {recipient.name}" if len(self.players) > 1 else ""
+                self.add_log(f"★ 地区首领符文：{get_rune_display_name(rune)}{suffix}", (190, 140, 255))
+        except Exception:
+            import traceback
+            traceback.print_exc()
 
     def end_battle(self, victory=True):
         """结束战斗"""
@@ -1195,6 +1324,11 @@ class GameState:
             if in_region:
                 actual_exp = int(actual_exp * float(region.get('exp_mult', 1.0) or 1.0))
                 actual_gold = int(actual_gold * float(region.get('gold_mult', 1.0) or 1.0))
+            # 局内遗物：金币获取修正
+            if hasattr(self.player, 'get_talent_stat'):
+                gold_mod = relics.get_relic_mod(self.player, 'gold_gain_pct')
+                if gold_mod:
+                    actual_gold = max(1, int(actual_gold * max(0.1, 1.0 + gold_mod / 100.0)))
             
             # 连续胜利额外奖励
             streak_bonus_gold = 0
@@ -1326,11 +1460,21 @@ class GameState:
                     self._grant_item_to_party(dropped_item, "★ BOSS掉落")
                 # BOSS 高概率掉落符文
                 self._try_drop_rune(is_boss=True, bonus_chance=region.get('rune_drop_bonus', 0.0) if in_region else 0.0)
+                # 地区首领专属奖励：地区套装装备、地区符文、地区材料与声望
+                if getattr(enemy, 'is_region_boss', False) and in_region:
+                    self._grant_region_boss_rewards(region_id, region, recipients)
+                # BOSS 必定掉落一件局内遗物/深渊契约
+                self._try_drop_relic(recipients, chance=1.0, source='BOSS')
             else:
                 is_elite_enemy = getattr(enemy, 'is_elite', False) or str(getattr(enemy, 'name', '')).startswith('精英·')
+                drop_mult = region.get('drop_mult', 1.0) if in_region else 1.0
+                if hasattr(self.player, 'get_talent_stat'):
+                    drop_mod = relics.get_relic_mod(self.player, 'drop_rate_pct')
+                    if drop_mod:
+                        drop_mult *= max(0.1, 1.0 + drop_mod / 100.0)
                 dropped_item = drop_random_item(
                     self.dungeon_floor, player_class=player_class, is_elite=is_elite_enemy,
-                    drop_mult=region.get('drop_mult', 1.0) if in_region else 1.0,
+                    drop_mult=drop_mult,
                     element_bias=region.get('element_bias') if in_region else None,
                     rarity_bonus=region.get('rarity_bonus', 0.0) if in_region else 0.0,
                 )
@@ -1340,6 +1484,12 @@ class GameState:
                 # 普通怪/精英低概率掉落符文（地区可提供额外掉率）
                 self._try_drop_rune(is_elite=is_elite_enemy,
                                     bonus_chance=region.get('rune_drop_bonus', 0.0) if in_region else 0.0)
+                # 精英概率掉落局内遗物/深渊契约
+                if is_elite_enemy:
+                    self._try_drop_relic(recipients, chance=0.25, source='精英')
+                # 地区击杀奖励声望与地区材料
+                if in_region:
+                    self._grant_region_kill_rewards(region_id, region, recipients, is_elite_enemy)
 
             # 地区刷怪额外奖励：击杀积累符文经验
             if in_region:
@@ -1372,6 +1522,16 @@ class GameState:
                 self.trigger_event(EventType.GOLD_GAINED, {'amount': chamber_bonus_gold, 'source': 'boss_chamber'})
                 self._boss_chamber_active = False
             
+            # 局内遗物：战斗胜利后回复生命（如【不屈意志】）
+            for member in recipients:
+                if hasattr(member, 'get_talent_stat') and member.is_alive:
+                    heal_pct = relics.get_relic_mod(member, 'post_battle_heal_pct')
+                    if heal_pct > 0 and member.hp < member.max_hp:
+                        healed = member.heal(max(1, int(member.max_hp * heal_pct / 100.0)))
+                        if healed > 0:
+                            suffix = f" → {member.name}" if len(recipients) > 1 else ""
+                            self.add_log(f"✦ 遗物回复：+{healed} HP{suffix}", (150, 255, 180))
+
             # 重置连击终结奖励系数（已消费完毕）
             self._combo_finisher_mult = 1.0
 
@@ -1472,6 +1632,9 @@ class GameState:
     def escape_battle(self):
         """逃离战斗"""
         if self.battle_active:
+            if relics.has_relic_flag(self.player, 'no_flee'):
+                self.add_log("【黑市契约】无法逃离战斗！", (255, 120, 120))
+                return False
             success_rate = 0.5 + (self.player.speed - self.current_enemy.speed) * 0.02
             success_rate = min(0.9, max(0.2, success_rate))
             
@@ -1639,13 +1802,22 @@ class GameState:
             # 否则只是重新过滤
             self._apply_shop_filter()
     
+    def get_shop_buy_price(self, item):
+        """商店购买价（含遗物【黑市契约】折扣）。"""
+        price = int((item or {}).get('buy_price', 0) or 0)
+        if hasattr(self.player, 'get_talent_stat'):
+            shop_mod = relics.get_relic_mod(self.player, 'shop_buy_pct')
+            if shop_mod:
+                price = max(1, int(price * max(0.1, 1.0 + shop_mod / 100.0)))
+        return price
+
     def buy_shop_item(self, index):
         if not self.shop_inventory:
             self.refresh_shop()
         if index < 0 or index >= len(self.shop_inventory):
             return False, "商品不存在"
         item = self.shop_inventory[index]
-        price = item.get('buy_price', 0)
+        price = self.get_shop_buy_price(item)
         if self.player.gold < price:
             return False, "金币不足"
         # 创建物品实例: 必须深拷贝, 否则与货架商品共享 stats/affixes 嵌套字典,

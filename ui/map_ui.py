@@ -11,7 +11,9 @@ class MapUIMixin:
         """绘制世界地图/地区选择界面。"""
         from world_map import (REGION_ORDER, MAP_UNLOCK_FLOOR, get_region,
                                get_active_region_id, is_map_unlocked,
-                               get_region_milestone_info)
+                               get_region_milestone_info, get_region_boss_progress,
+                               get_region_reputation, get_region_rank)
+        from items import ELEMENT_DISPLAY_NAMES
 
         scale = get_ui_scale()
         theme.draw_page_backdrop(self.screen, self.overlay, self.width, self.height,
@@ -36,8 +38,11 @@ class MapUIMixin:
 
         info_text = f"当前位置：{active_region['name']}    主塔层数：第 {floor} 层"
         if active_id != 'main':
-            kills, remain, _next = get_region_milestone_info(game_state)
-            info_text += f"    本地区击杀：{kills}（距里程碑还需 {remain}）"
+            kills, boss_remain = get_region_boss_progress(game_state)
+            rep = get_region_reputation(game_state.player, active_id)
+            rank_name, _, _ = get_region_rank(rep)
+            boss_txt = "首领已现身" if boss_remain <= 0 else f"距首领还需 {boss_remain}"
+            info_text += f"    本地区击杀：{kills}（{boss_txt}）    声望：{rep}({rank_name})"
         info_surf = small_font.render(info_text, True, theme.MUTED_FG)
         self.screen.blit(info_surf, info_surf.get_rect(
             center=(self.width // 2, int(self.height * 0.125))))
@@ -139,6 +144,16 @@ class MapUIMixin:
                                  (rect.right - int(16 * scale), ty), 1)
                 ty += int(6 * scale)
 
+            # 地区主题元素
+            region_elems = region.get('elements') or []
+            if region_unlocked and region_elems and ty + small_font.get_height() <= rect.bottom - 6:
+                elem_names = [ELEMENT_DISPLAY_NAMES.get(e, e) for e in region_elems]
+                elem_surf = small_font.render(
+                    theme.truncate_text(f"元素：{'/'.join(elem_names)}", small_font,
+                                        card_w - int(32 * scale)), True, (255, 180, 120))
+                self.screen.blit(elem_surf, (rect.x + int(16 * scale), ty))
+                ty += elem_surf.get_height() + 2
+
             # 地区效果
             for eff in region.get('effects') or []:
                 if ty + small_font.get_height() > rect.bottom - 6:
@@ -165,5 +180,111 @@ class MapUIMixin:
         pygame.draw.rect(self.screen, (128, 96, 42), pill, 1, border_radius=pill.height // 2)
         self.screen.blit(note_surf, note_rect)
 
-        self.draw_footer_hint("[鼠标] 选择地区前往  [G/ESC] 关闭", COLORS['WHITE'])
+        # 地区兑换入口（仅当前位于地区时可用）
+        if active_id != 'main':
+            ex_w = int(self.width * 0.15)
+            ex_h = int(self.height * 0.05)
+            ex_rect = pygame.Rect(self.width - margin_x - ex_w, int(self.height * 0.04), ex_w, ex_h)
+            ex_hover = ex_rect.collidepoint(mouse_pos)
+            theme.draw_card(self.screen, ex_rect, radius_px=theme.RADIUS_MD, fill=theme.CARD,
+                            hover=ex_hover, accent=theme.INFO if ex_hover else None, scale=scale)
+            ex_label = tiny_font.render("地区兑换 [R]", True, theme.INFO)
+            self.screen.blit(ex_label, ex_label.get_rect(center=ex_rect.center))
+            self.buttons.append({'action': 'map_open_exchange', 'rect': ex_rect})
+
+        self.draw_footer_hint("[鼠标] 选择地区前往  [R] 地区兑换  [G/ESC] 关闭", COLORS['WHITE'])
         self.draw_close_button('close_map')
+
+    def draw_region_exchange(self, game_state):
+        """地区声望/材料兑换界面：地区套装装备、地区符文、补给。"""
+        from world_map import (get_active_region_id, get_region, get_region_reputation,
+                               get_region_rank, get_region_exchange_offers,
+                               get_region_material_count, get_region_boss_progress)
+        from items import ELEMENT_DISPLAY_NAMES
+
+        scale = get_ui_scale()
+        theme.draw_page_backdrop(self.screen, self.overlay, self.width, self.height,
+                                 tint=(11, 15, 24), alpha=212, glow=theme.INFO, glow_alpha=30)
+        title_font = get_font('TITLE')
+        med_font = get_font('MEDIUM')
+        small_font = get_font('SMALL')
+        tiny_font = get_font('TINY')
+
+        rid = get_active_region_id(game_state)
+        region = get_region(rid)
+        if not region or rid == 'main':
+            game_state.active_menu = 'world_map'
+            return
+        player = game_state.player
+        rep = get_region_reputation(player, rid)
+        rank_name, _, next_threshold = get_region_rank(rep)
+        mat_id = region.get('material_id')
+        mat_count = get_region_material_count(player, mat_id)
+        offers = get_region_exchange_offers(rid)
+
+        title_surf = title_font.render(f"{region.get('name', '地区')} · 地区兑换", True, theme.FOREGROUND)
+        title_rect = title_surf.get_rect(center=(self.width // 2, int(self.height * 0.065)))
+        self.screen.blit(title_surf, title_rect)
+        line_rect = pygame.Rect(0, 0, max(int(54 * scale), title_rect.width // 3), max(2, int(3 * scale)))
+        line_rect.center = (self.width // 2, title_rect.bottom + int(6 * scale))
+        pygame.draw.rect(self.screen, theme.INFO, line_rect, border_radius=line_rect.height // 2)
+
+        elem_names = '/'.join(ELEMENT_DISPLAY_NAMES.get(e, e) for e in (region.get('elements') or []))
+        kills, boss_remain = get_region_boss_progress(game_state)
+        boss_state = "已现身" if boss_remain <= 0 else f"还需击杀 {boss_remain} 只"
+        defeated = int((getattr(player, 'region_boss_defeated', {}) or {}).get(rid, 0) or 0)
+        next_txt = f"下一等级还需 {next_threshold - rep} 声望" if next_threshold else "已达最高等级"
+        info_text = (f"地区元素：{elem_names or '无'}    声望：{rep}（{rank_name}，{next_txt}）    "
+                     f"地区首领：已击败 {defeated} 次（{boss_state}）    材料：{mat_count}")
+        info_surf = tiny_font.render(
+            theme.truncate_text(info_text, tiny_font, self.width - int(80 * scale)), True, theme.MUTED_FG)
+        self.screen.blit(info_surf, info_surf.get_rect(
+            center=(self.width // 2, int(self.height * 0.135))))
+
+        notice = getattr(game_state, 'map_notice_text', '')
+        if notice:
+            notice_color = getattr(game_state, 'map_notice_color', COLORS['WHITE'])
+            variant = 'success' if notice_color[1] >= notice_color[0] else 'warning'
+            theme.draw_badge(self.screen, (self.width // 2, int(self.height * 0.185)), notice,
+                             variant=variant, font=small_font, anchor='center', padding=12)
+
+        margin_x = int(self.width * 0.10)
+        top = int(self.height * 0.235)
+        footer_top = self.get_footer_top()
+        gap = int(self.height * 0.025)
+        card_h = max(int(self.height * 0.15),
+                     (footer_top - int(self.height * 0.05) - top - gap * (len(offers) - 1)) // max(1, len(offers)))
+        card_w = self.width - margin_x * 2
+        mouse_pos = pygame.mouse.get_pos()
+
+        for idx, offer in enumerate(offers):
+            y = top + idx * (card_h + gap)
+            rect = pygame.Rect(margin_x, y, card_w, card_h)
+            theme.draw_card(self.screen, rect, radius_px=theme.RADIUS_LG, fill=theme.CARD, scale=scale)
+            name_surf = med_font.render(f"{idx + 1}. {offer.get('name', '兑换')}", True, theme.FOREGROUND)
+            self.screen.blit(name_surf, (rect.x + int(20 * scale), rect.y + int(14 * scale)))
+            desc_surf = small_font.render(
+                theme.truncate_text(offer.get('desc', ''), small_font, card_w - int(280 * scale)),
+                True, theme.MUTED_FG)
+            self.screen.blit(desc_surf, (rect.x + int(20 * scale), rect.y + int(14 * scale) + name_surf.get_height() + int(8 * scale)))
+
+            cost_parts = [f"声望 {offer.get('cost_rep', 0)}"]
+            if offer.get('cost_material', 0) > 0:
+                cost_parts.append(f"{offer.get('material_name', '材料')} ×{offer.get('cost_material', 0)}")
+            cost_surf = small_font.render("消耗：" + "  ".join(cost_parts), True, theme.WARNING)
+            self.screen.blit(cost_surf, (rect.x + int(20 * scale), rect.bottom - cost_surf.get_height() - int(12 * scale)))
+
+            btn_w = int(self.width * 0.13)
+            btn_h = int(self.height * 0.065)
+            btn_rect = pygame.Rect(rect.right - btn_w - int(20 * scale),
+                                   rect.centery - btn_h // 2, btn_w, btn_h)
+            btn_hover = btn_rect.collidepoint(mouse_pos)
+            theme.draw_card(self.screen, btn_rect, radius_px=theme.RADIUS_MD, fill=(28, 48, 42),
+                            hover=btn_hover, selected=True, accent=theme.SUCCESS if btn_hover else None,
+                            scale=scale)
+            btn_label = small_font.render("兑换", True, theme.SUCCESS)
+            self.screen.blit(btn_label, btn_label.get_rect(center=btn_rect.center))
+            self.buttons.append({'action': f'region_exchange_offer_{idx}', 'rect': btn_rect})
+
+        self.draw_footer_hint("[1-3] 兑换  [ESC] 返回世界地图", COLORS['WHITE'])
+        self.draw_close_button('close_region_exchange')

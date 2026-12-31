@@ -764,6 +764,50 @@ def _h_map_travel(action, game_state, ui, screen, sound):
     return True
 
 
+def _h_map_open_exchange(game_state, ui, screen, sound):
+    if game_state.active_menu != 'world_map':
+        return False
+    try:
+        from world_map import get_active_region_id
+        if get_active_region_id(game_state) == 'main':
+            game_state.map_notice_text = '主塔没有地区兑换，请先前往地区'
+            game_state.map_notice_color = (255, 180, 80)
+            return True
+    except Exception:
+        pass
+    game_state.active_menu = 'region_exchange'
+    game_state.map_notice_text = ''
+    return True
+
+
+def _h_close_region_exchange(game_state, ui, screen, sound):
+    if game_state.active_menu != 'region_exchange':
+        return False
+    game_state.active_menu = 'world_map'
+    return True
+
+
+def _h_region_exchange_offer(action, game_state, ui, screen, sound):
+    if game_state.active_menu != 'region_exchange':
+        return False
+    try:
+        idx = int(action.rsplit('_', 1)[-1])
+    except (ValueError, IndexError, AttributeError):
+        return False
+    try:
+        from world_map import get_active_region_id, get_region_exchange_offers
+        rid = get_active_region_id(game_state)
+        offers = get_region_exchange_offers(rid)
+    except Exception:
+        return False
+    if idx < 0 or idx >= len(offers):
+        return False
+    result = _cmd(game_state, 'region_exchange', region_id=rid, offer_id=offers[idx]['id'])
+    game_state.map_notice_text = result.message
+    game_state.map_notice_color = result.color
+    return True
+
+
 def _set_rune_notice(game_state, result):
     game_state.rune_notice_text = result.message
     game_state.rune_notice_color = result.color
@@ -2574,6 +2618,8 @@ _ACTION_REGISTRY = {
     'close_rebirth': _h_close_rebirth,
     'close_runes': _h_close_runes,
     'close_map': _h_close_map,
+    'map_open_exchange': _h_map_open_exchange,
+    'close_region_exchange': _h_close_region_exchange,
     'rune_merge_all': _h_rune_merge_all,
     'rune_synthesize': _h_rune_synthesize,
     'equip_auto_best': _h_equip_auto_best,
@@ -2663,6 +2709,7 @@ _PREFIX_HANDLERS = {
     'rune_gift_bag_': _h_rune_gift_open,
     'rune_gift_select_': _h_rune_gift_select,
     'map_travel_': _h_map_travel,
+    'region_exchange_offer_': _h_region_exchange_offer,
     'slot_save_': _h_slot_save,
     'slot_load_': _h_slot_load,
     'slot_select_': _h_slot_select,

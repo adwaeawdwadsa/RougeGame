@@ -1,0 +1,314 @@
+# -*- coding: utf-8 -*-
+"""局内遗物 / 深渊契约系统。
+
+遗物只在当前这一局生效（随存档保存、新开一局/转生后清空），
+每局最多携带 MAX_RELICS 件；效果以改变规则为主，而不仅是纯数值加成。
+"""
+import random
+
+MAX_RELICS = 5
+
+# kind: relic=遗物, contract=深渊契约
+# rarity: common/rare/epic/cursed（仅用于日志与界面配色）
+RELICS = {
+    'abyss_combo': {
+        'id': 'abyss_combo', 'name': '无尽连击', 'kind': 'contract', 'rarity': 'epic',
+        'desc': '连击上限 +3，但每回合结束损失 3% 最大生命。',
+        'mods': {'combo_cap_add': 3, 'turn_hp_drain_pct': 3.0},
+        'flags': [],
+    },
+    'abyss_undying': {
+        'id': 'abyss_undying', 'name': '不朽契约', 'kind': 'contract', 'rarity': 'cursed',
+        'desc': '每场战斗首次受到致命伤害时免疫死亡并保留 1 点生命。',
+        'mods': {}, 'flags': ['cheat_death'],
+    },
+    'abyss_echo': {
+        'id': 'abyss_echo', 'name': '元素回响', 'kind': 'relic', 'rarity': 'epic',
+        'desc': '元素反应伤害 +40%，但受到的元素伤害 +15%。',
+        'mods': {'elemental_reaction_pct': 40, 'elemental_taken_pct': 15},
+        'flags': [],
+    },
+    'abyss_potion': {
+        'id': 'abyss_potion', 'name': '药剂大师', 'kind': 'relic', 'rarity': 'rare',
+        'desc': '药水效果 +50%，使用治疗药水时额外恢复 8% 最大魔力。',
+        'mods': {'potion_power_pct': 50, 'potion_mp_pct': 8},
+        'flags': [],
+    },
+    'abyss_auto_potion': {
+        'id': 'abyss_auto_potion', 'name': '应急药剂', 'kind': 'relic', 'rarity': 'rare',
+        'desc': '战斗中生命首次低于 30% 时自动使用一瓶治疗药水（每场 1 次，不消耗回合）。',
+        'mods': {}, 'flags': ['auto_potion'],
+    },
+    'abyss_merchant': {
+        'id': 'abyss_merchant', 'name': '黑市契约', 'kind': 'contract', 'rarity': 'cursed',
+        'desc': '商店购买价格 -30%，但战斗中无法逃跑。',
+        'mods': {'shop_buy_pct': -30}, 'flags': ['no_flee'],
+    },
+    'abyss_glass': {
+        'id': 'abyss_glass', 'name': '玻璃大炮', 'kind': 'contract', 'rarity': 'cursed',
+        'desc': '造成伤害 +25%，但受到伤害 +25%。',
+        'mods': {'dmg_dealt_pct': 25, 'dmg_taken_pct': 25},
+        'flags': [],
+    },
+    'abyss_vampire': {
+        'id': 'abyss_vampire', 'name': '血族契约', 'kind': 'contract', 'rarity': 'epic',
+        'desc': '生命汲取 +15%，但受到的治疗效果 -30%。',
+        'mods': {'lifesteal_pct': 15, 'heal_pct': -30},
+        'flags': [],
+    },
+    'abyss_thorns': {
+        'id': 'abyss_thorns', 'name': '荆棘之拥', 'kind': 'relic', 'rarity': 'rare',
+        'desc': '荆棘反伤 +20%，但闪避率 -8%。',
+        'mods': {'thorns_pct': 20, 'dodge_pct': -8},
+        'flags': [],
+    },
+    'abyss_crit': {
+        'id': 'abyss_crit', 'name': '赌徒之眼', 'kind': 'relic', 'rarity': 'rare',
+        'desc': '暴击率 +15%，但闪避率 -10%。',
+        'mods': {'crit_rate_pct': 15, 'dodge_pct': -10},
+        'flags': [],
+    },
+    'abyss_execute': {
+        'id': 'abyss_execute', 'name': '处决者', 'kind': 'relic', 'rarity': 'rare',
+        'desc': '斩杀线 +10%，但防御力 -15%。',
+        'mods': {'execute_pct': 10, 'defense_pct': -15},
+        'flags': [],
+    },
+    'abyss_mana': {
+        'id': 'abyss_mana', 'name': '奥术虹吸', 'kind': 'relic', 'rarity': 'rare',
+        'desc': '技能 MP 消耗 -25%，但普通攻击伤害 -15%。',
+        'mods': {'mp_cost_pct': -25, 'basic_dmg_pct': -15},
+        'flags': [],
+    },
+    'abyss_spell': {
+        'id': 'abyss_spell', 'name': '法术狂热', 'kind': 'relic', 'rarity': 'rare',
+        'desc': '技能伤害 +20%，但普通攻击伤害 -15%。',
+        'mods': {'skill_dmg_pct': 20, 'basic_dmg_pct': -15},
+        'flags': [],
+    },
+    'abyss_combo_fury': {
+        'id': 'abyss_combo_fury', 'name': '连击狂热', 'kind': 'contract', 'rarity': 'cursed',
+        'desc': '连击增伤 +20%，但受到伤害 +10%。',
+        'mods': {'combo_dmg_pct': 20, 'dmg_taken_pct': 10},
+        'flags': [],
+    },
+    'abyss_elemental': {
+        'id': 'abyss_elemental', 'name': '元素大师', 'kind': 'relic', 'rarity': 'epic',
+        'desc': '全部元素附伤 +20%，但物理伤害 -10%。',
+        'mods': {'elem_all_pct': 20, 'physical_dmg_pct': -10},
+        'flags': [],
+    },
+    'abyss_poison': {
+        'id': 'abyss_poison', 'name': '剧毒契约', 'kind': 'contract', 'rarity': 'epic',
+        'desc': '中毒与毒伤技能 +50%，但自身受到的中毒伤害 +25%。',
+        'mods': {'poison_dmg_pct': 50, 'poison_taken_pct': 25},
+        'flags': [],
+    },
+    'abyss_frost': {
+        'id': 'abyss_frost', 'name': '霜雷增幅', 'kind': 'relic', 'rarity': 'rare',
+        'desc': '冰/雷元素伤害 +25%，但火/毒/暗影元素伤害 -10%。',
+        'mods': {'elem_ice_pct': 25, 'elem_lightning_pct': 25,
+                 'elem_fire_pct': -10, 'elem_poison_pct': -10, 'elem_shadow_pct': -10},
+        'flags': [],
+    },
+    'abyss_fire': {
+        'id': 'abyss_fire', 'name': '烈焰之心', 'kind': 'relic', 'rarity': 'rare',
+        'desc': '火元素伤害 +30%，但受到的治疗效果 -20%。',
+        'mods': {'elem_fire_pct': 30, 'heal_pct': -20},
+        'flags': [],
+    },
+    'abyss_shadow': {
+        'id': 'abyss_shadow', 'name': '暗影契约', 'kind': 'contract', 'rarity': 'cursed',
+        'desc': '暗影元素伤害 +30%，但闪避率 -10%。',
+        'mods': {'elem_shadow_pct': 30, 'dodge_pct': -10},
+        'flags': [],
+    },
+    'abyss_venom_elem': {
+        'id': 'abyss_venom_elem', 'name': '毒潮涌动', 'kind': 'relic', 'rarity': 'rare',
+        'desc': '毒元素伤害 +30%，但防御力 -15%。',
+        'mods': {'elem_poison_pct': 30, 'defense_pct': -15},
+        'flags': [],
+    },
+    'abyss_boss': {
+        'id': 'abyss_boss', 'name': '屠龙者', 'kind': 'relic', 'rarity': 'epic',
+        'desc': '对 BOSS 伤害 +25%，但对普通怪物伤害 -10%。',
+        'mods': {'boss_dmg_pct': 25, 'normal_dmg_pct': -10},
+        'flags': [],
+    },
+    'abyss_elite': {
+        'id': 'abyss_elite', 'name': '精英猎人', 'kind': 'relic', 'rarity': 'rare',
+        'desc': '对精英伤害 +25%，但金币获取 -20%。',
+        'mods': {'elite_dmg_pct': 25, 'gold_gain_pct': -20},
+        'flags': [],
+    },
+    'abyss_greed': {
+        'id': 'abyss_greed', 'name': '贪婪之心', 'kind': 'contract', 'rarity': 'cursed',
+        'desc': '金币获取与掉落率 +25%，但受到伤害 +10%。',
+        'mods': {'gold_gain_pct': 25, 'drop_rate_pct': 25, 'dmg_taken_pct': 10},
+        'flags': [],
+    },
+    'abyss_lucky': {
+        'id': 'abyss_lucky', 'name': '幸运儿', 'kind': 'relic', 'rarity': 'rare',
+        'desc': '符文掉率 +20%，但经验获取 -15%。',
+        'mods': {'rune_rate_pct': 20, 'exp_gain_pct': -15},
+        'flags': [],
+    },
+    'abyss_scholar': {
+        'id': 'abyss_scholar', 'name': '学者之魂', 'kind': 'relic', 'rarity': 'rare',
+        'desc': '经验获取 +25%，但攻击力 -10%。',
+        'mods': {'exp_gain_pct': 25, 'attack_pct': -10},
+        'flags': [],
+    },
+    'abyss_guard': {
+        'id': 'abyss_guard', 'name': '铁壁契约', 'kind': 'contract', 'rarity': 'rare',
+        'desc': '防御力 +25%，但攻击力 -10%。',
+        'mods': {'defense_pct': 25, 'attack_pct': -10},
+        'flags': [],
+    },
+    'abyss_berserk': {
+        'id': 'abyss_berserk', 'name': '狂战士', 'kind': 'contract', 'rarity': 'rare',
+        'desc': '攻击力 +20%，但防御力 -20%。',
+        'mods': {'attack_pct': 20, 'defense_pct': -20},
+        'flags': [],
+    },
+    'abyss_tower': {
+        'id': 'abyss_tower', 'name': '主塔誓约', 'kind': 'contract', 'rarity': 'rare',
+        'desc': '在主塔中造成伤害 +20%，但在地区中造成伤害 -10%。',
+        'mods': {'tower_dmg_pct': 20, 'region_dmg_pct': -10},
+        'flags': [],
+    },
+    'abyss_region': {
+        'id': 'abyss_region', 'name': '地区行者', 'kind': 'relic', 'rarity': 'rare',
+        'desc': '在地区中造成伤害 +20%，但在主塔中造成伤害 -10%。',
+        'mods': {'region_dmg_pct': 20, 'tower_dmg_pct': -10},
+        'flags': [],
+    },
+    'abyss_resolve': {
+        'id': 'abyss_resolve', 'name': '不屈意志', 'kind': 'relic', 'rarity': 'rare',
+        'desc': '每场战斗胜利后恢复 8% 最大生命，但药水效果 -30%。',
+        'mods': {'post_battle_heal_pct': 8, 'potion_power_pct': -30},
+        'flags': [],
+    },
+}
+
+RELIC_ORDER = list(RELICS.keys())
+
+RELIC_RARITY_COLORS = {
+    'common': (200, 220, 230),
+    'rare': (100, 200, 255),
+    'epic': (200, 140, 255),
+    'cursed': (255, 140, 100),
+}
+
+
+def ensure_relics(player):
+    """确保玩家存在遗物列表(兼容旧存档/旧快照)。"""
+    if player is None:
+        return []
+    if not isinstance(getattr(player, 'relics', None), list):
+        player.relics = []
+    return player.relics
+
+
+def get_relic_def(relic_id):
+    return RELICS.get(relic_id)
+
+
+def get_player_relics(player):
+    """返回玩家当前携带的遗物定义列表。"""
+    ids = ensure_relics(player)
+    return [RELICS[rid] for rid in ids if rid in RELICS]
+
+
+def get_relic_names(player):
+    return [r.get('name', r.get('id', '')) for r in get_player_relics(player)]
+
+
+def get_relic_mod(player, key, default=0.0):
+    """汇总玩家所有遗物在某项修正上的数值(百分比类返回百分数)。"""
+    total = default
+    for relic in get_player_relics(player):
+        val = (relic.get('mods') or {}).get(key)
+        if isinstance(val, (int, float)):
+            total += val
+    return total
+
+
+def has_relic_flag(player, flag):
+    for relic in get_player_relics(player):
+        if flag in (relic.get('flags') or []):
+            return True
+    return False
+
+
+def add_relic(player, relic_id, game_state=None, silent=False):
+    """给玩家添加一件遗物；返回 (ok, message, color)。"""
+    relic = RELICS.get(relic_id)
+    if player is None or relic is None:
+        return False, '未知的遗物', (255, 120, 120)
+    ids = ensure_relics(player)
+    if relic_id in ids:
+        return False, f"已拥有遗物【{relic['name']}】", (255, 200, 120)
+    if len(ids) >= MAX_RELICS:
+        return False, f"遗物栏已满（{len(ids)}/{MAX_RELICS}），无法携带【{relic['name']}】", (255, 180, 100)
+    ids.append(relic_id)
+    kind_label = '深渊契约' if relic.get('kind') == 'contract' else '遗物'
+    msg = f"获得{kind_label}【{relic['name']}】：{relic['desc']}"
+    if game_state is not None and hasattr(game_state, 'add_log') and not silent:
+        color = RELIC_RARITY_COLORS.get(relic.get('rarity', 'common'), (255, 220, 150))
+        game_state.add_log(f"✦ {msg}", color)
+    return True, msg, RELIC_RARITY_COLORS.get(relic.get('rarity', 'common'), (255, 220, 150))
+
+
+def roll_relic_drop(player, chance=1.0):
+    """按概率随机抽取一件玩家尚未拥有的遗物；未抽中/已满返回 None。"""
+    if player is None:
+        return None
+    if chance < 1.0 and random.random() >= chance:
+        return None
+    owned = set(ensure_relics(player))
+    available = [rid for rid in RELIC_ORDER if rid not in owned]
+    if not available:
+        return None
+    return random.choice(available)
+
+
+def grant_random_relic(player, game_state=None, chance=1.0, source=''):
+    """概率给玩家发放一件随机遗物；栏位已满时转化为金币(返回结果)。"""
+    if player is None:
+        return False, '', (200, 200, 200)
+    if len(ensure_relics(player)) >= MAX_RELICS:
+        bonus = 40 + int(getattr(game_state, 'dungeon_floor', 1) or 1) * 5
+        player.gold = int(getattr(player, 'gold', 0) or 0) + bonus
+        if game_state is not None and hasattr(game_state, 'total_gold'):
+            game_state.total_gold = int(getattr(game_state, 'total_gold', 0) or 0) + bonus
+        msg = f"遗物栏已满，{source + '遗物' if source else '遗物'}转化为 {bonus} 金币"
+        if game_state is not None and hasattr(game_state, 'add_log'):
+            game_state.add_log(f"✦ {msg}", (255, 200, 120))
+        return False, msg, (255, 200, 120)
+    rid = roll_relic_drop(player, chance=chance)
+    if not rid:
+        return False, '', (200, 200, 200)
+    ok, msg, color = add_relic(player, rid, game_state=game_state)
+    if ok and source and game_state is not None and hasattr(game_state, 'add_log'):
+        game_state.add_log(f"（来源：{source}）", (200, 200, 220))
+    return ok, msg, color
+
+
+def reset_battle_relic_state(player):
+    """每场战斗开始/结束时重置遗物的每场限次标记。"""
+    if player is not None:
+        player._relic_battle_used = {}
+
+
+def get_relic_stat_rows(player):
+    """给状态/详细属性面板使用的遗物总览行。"""
+    relics = get_player_relics(player)
+    if not relics:
+        return [('尚未获得遗物/契约', f"0/{MAX_RELICS}")]
+    rows = []
+    for relic in relics:
+        kind = '契约' if relic.get('kind') == 'contract' else '遗物'
+        rows.append((f"[{kind}] {relic['name']}", relic.get('desc', '')))
+    rows.append(('遗物栏位', f"{len(relics)}/{MAX_RELICS}"))
+    return rows

@@ -259,7 +259,9 @@ class InventoryUIMixin:
                 icon_image = resource_manager.get_item_image(item.get('icon'), icon_size, icon_size) if item.get('icon_type') == 'image' else None
                 if icon_image:
                     self.screen.blit(icon_image, icon_image.get_rect(center=slot_rect.center))
-                price_surf = small_font.render(str(item.get('buy_price', 0)), True, theme.GOLD)
+                price_surf = small_font.render(str(game_state.get_shop_buy_price(item)
+                                                   if hasattr(game_state, 'get_shop_buy_price')
+                                                   else item.get('buy_price', 0)), True, theme.GOLD)
                 self.screen.blit(price_surf, (slot_x + 3, slot_y + slot_size - price_surf.get_height() - 4))
         detail_x = grid_left + cols * slot_size + int(self.width * 0.04)
         detail_y = grid_top
@@ -284,7 +286,7 @@ class InventoryUIMixin:
             lines = [
                 type_line,
                 f"稀有度: {rarity_data['name']}",
-                f"价格: {item.get('buy_price', 0)}",
+                f"价格: {game_state.get_shop_buy_price(item) if hasattr(game_state, 'get_shop_buy_price') else item.get('buy_price', 0)}",
             ]
             if item.get('type') == 'equipment':
                 slot_name = resolve_equipment_slot(item) or ''

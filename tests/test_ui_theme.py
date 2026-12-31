@@ -109,6 +109,25 @@ class RedesignedScreensTests(unittest.TestCase):
             gs.dungeon_floor = 16
             self._render(gs, size)
 
+    def test_region_exchange_screen(self):
+        from world_map import travel_to_region, add_region_reputation
+        for size in ((800, 600), (1024, 600), (1280, 720)):
+            gs = make_game(0)
+            gs.state = 'game'
+            gs.active_menu = 'world_map'
+            gs.dungeon_floor = 20
+            gs.map_unlocked = True
+            travel_to_region(gs, 'forest')
+            renderer, _ = self._render(gs, size)
+            actions = [b['action'] for b in renderer.buttons]
+            self.assertIn('map_open_exchange', actions)
+            add_region_reputation(gs.player, 'forest', 50)
+            gs.active_menu = 'region_exchange'
+            renderer, _ = self._render(gs, size)
+            actions = [b['action'] for b in renderer.buttons]
+            self.assertIn('region_exchange_offer_0', actions)
+            self.assertIn('close_region_exchange', actions)
+
 
 if __name__ == '__main__':
     unittest.main()

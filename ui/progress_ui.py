@@ -1059,7 +1059,14 @@ class ProgressUIMixin:
                     row_bg = pygame.Surface((col_w - 2, max(1, row_h - 1)), pygame.SRCALPHA)
                     row_bg.fill((255, 255, 255, 12))
                     self.screen.blit(row_bg, (col_x + 1, y))
-                value_surf = row_font.render(str(value), True, COLORS['WHITE'])
+                value_text = str(value)
+                value_max_w = max(1, int(col_w * 0.56))
+                if row_font.size(value_text)[0] > value_max_w:
+                    ell = '…'
+                    while value_text and row_font.size(value_text + ell)[0] > value_max_w:
+                        value_text = value_text[:-1]
+                    value_text = (value_text + ell) if value_text else ell
+                value_surf = row_font.render(value_text, True, COLORS['WHITE'])
                 # 长标签在列宽不足时截断, 避免与右侧数值叠字
                 label_max_w = max(1, col_w - int(20 * scale) - value_surf.get_width() - int(6 * scale))
                 label_text = label

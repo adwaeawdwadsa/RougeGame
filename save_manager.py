@@ -122,6 +122,7 @@ def save_game(game_state, slot_index):
         'daily_seed': getattr(game_state, 'daily_seed', 0),
         'current_region': getattr(game_state, 'current_region', 'main'),
         'region_kills': getattr(game_state, 'region_kills', 0),
+        'region_boss_pending': bool(getattr(game_state, 'region_boss_pending', False)),
         'map_unlocked': bool(getattr(game_state, 'map_unlocked', False)),
         'ending_shown': bool(getattr(game_state, '_ending_shown', False)),
         'rebirth_count': getattr(game_state, 'rebirth_count', 0),
@@ -188,6 +189,7 @@ def load_game(game_state, slot_index):
     # 世界地图/地区刷怪状态(旧存档无字段时按层数推断)
     game_state.current_region = data.get('current_region', 'main') or 'main'
     game_state.region_kills = int(data.get('region_kills', 0) or 0)
+    game_state.region_boss_pending = bool(data.get('region_boss_pending', False))
     game_state.map_unlocked = bool(data.get('map_unlocked', game_state.dungeon_floor >= 15))
     try:
         from world_map import get_active_region_id
@@ -385,6 +387,7 @@ def save_mp_game(game_state, slot_index):
         'daily_seed': getattr(game_state, 'daily_seed', 0),
         'current_region': getattr(game_state, 'current_region', 'main'),
         'region_kills': getattr(game_state, 'region_kills', 0),
+        'region_boss_pending': bool(getattr(game_state, 'region_boss_pending', False)),
         'map_unlocked': bool(getattr(game_state, 'map_unlocked', False)),
         'ending_shown': bool(getattr(game_state, '_ending_shown', False)),
         'rebirth_count': getattr(game_state, 'rebirth_count', 0),
@@ -438,6 +441,7 @@ def load_mp_game(game_state, slot_index):
     game_state.daily_seed = int(data.get('daily_seed', 0) or 0)
     game_state.current_region = data.get('current_region', 'main') or 'main'
     game_state.region_kills = int(data.get('region_kills', 0) or 0)
+    game_state.region_boss_pending = bool(data.get('region_boss_pending', False))
     game_state.map_unlocked = bool(data.get('map_unlocked', game_state.dungeon_floor >= 15))
     try:
         from world_map import get_active_region_id
@@ -611,6 +615,9 @@ def _player_to_dict(p):
         'rune_shards': int(getattr(p, 'rune_shards', 0) or 0),
         'equipment_presets': _presets_to_list(getattr(p, 'equipment_presets', None)),
         'rune_presets': _presets_to_list(getattr(p, 'rune_presets', None)),
+        'region_reputation': {str(k): int(v) for k, v in (getattr(p, 'region_reputation', {}) or {}).items()},
+        'region_boss_defeated': {str(k): int(v) for k, v in (getattr(p, 'region_boss_defeated', {}) or {}).items()},
+        'relics': list(getattr(p, 'relics', []) or []),
     }
 
 
@@ -722,6 +729,28 @@ def _player_from_dict(d):
     p.equipped_runes = list(d.get('equipped_runes', []) or [])
     p.rune_exp = int(d.get('rune_exp', 0) or 0)
     p.rune_shards = int(d.get('rune_shards', 0) or 0)
+    p.region_reputation = {}
+    for k, v in (d.get('region_reputation', {}) or {}).items():
+        try:
+            p.region_reputation[str(k)] = max(0, int(v))
+        except (TypeError, ValueError):
+            pass
+    p.region_boss_defeated = {}
+    for k, v in (d.get('region_boss_defeated', {}) or {}).items():
+        try:
+            p.region_boss_defeated[str(k)] = max(0, int(v))
+        except (TypeError, ValueError):
+            pass
+    try:
+        from relics import RELICS, MAX_RELICS
+        loaded_relics = []
+        for rid in (d.get('relics') or []):
+            if rid in RELICS and rid not in loaded_relics:
+                loaded_relics.append(rid)
+        p.relics = loaded_relics[:MAX_RELICS]
+    except Exception:
+        p.relics = []
+    p._relic_battle_used = {}
     # 旧存档符文没有词条结构: 按当前等级补建/解锁词条, 已装备符文的词条扁平属性需补算
     rune_migrated_flat = {}
     try:

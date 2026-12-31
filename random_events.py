@@ -3,13 +3,15 @@
 v2: 增加了更多有意义的选择、风险回报权衡、剧情事件
 """
 import random
+import relics
 
 from events import EventType
 
 
 class RandomEvent:
     """单个随机事件定义"""
-    def __init__(self, eid, title, desc, choices, weight=10, min_floor=1, max_floor=999):
+    def __init__(self, eid, title, desc, choices, weight=10, min_floor=1, max_floor=999,
+                 region_id=None):
         self.id = eid
         self.title = title
         self.desc = desc
@@ -17,6 +19,7 @@ class RandomEvent:
         self.weight = weight
         self.min_floor = min_floor
         self.max_floor = max_floor
+        self.region_id = region_id
 
 
 # ========== 事件效果函数 ==========
@@ -743,13 +746,308 @@ EVENTS = [
 ]
 
 
-def get_random_event(floor):
-    """根据当前楼层随机抽取一个事件"""
+def _relic_altar_take(player, game_state):
+    """遗物祭坛：从祭坛取走一件局内遗物/深渊契约。"""
+    recipients, coop = _party_players(player, game_state)
+    parts = []
+    for r in recipients:
+        ok, msg, _color = relics.grant_random_relic(r, game_state, chance=1.0, source='随机事件')
+        parts.append(msg if not coop else f"{getattr(r, 'name', '队员')}：{msg}")
+    prefix = "队伍从遗物祭坛中取走了契约：" if coop else "你从遗物祭坛中取走了契约："
+    return prefix + "；".join(p for p in parts if p) + "！"
+
+
+def _relic_altar_leave(player, game_state):
+    exp_gain = 20 + game_state.dungeon_floor * 4
+    if hasattr(player, 'gain_exp'):
+        player.gain_exp(exp_gain)
+    _notify_exp(game_state, exp_gain)
+    return f"你没有触碰祭坛，静心感悟获得 {exp_gain} 点经验。"
+
+
+EVENTS.append(RandomEvent(
+    'relic_altar', '遗物祭坛',
+    '一座刻满古老符文的祭坛，上面悬浮着一件散发微光的遗物/深渊契约。',
+    [
+        {'text': '取走遗物/契约', 'effect': _relic_altar_take},
+        {'text': '静心感悟后离开', 'effect': _relic_altar_leave},
+    ],
+    weight=8, min_floor=1,
+))
+
+
+# ========== 地区专属事件 ==========
+
+def _region_context(region_id):
+    from world_map import get_region
+    region = get_region(region_id)
+    flavor = region.get('flavor') or {}
+    material_id = region.get('material_id')
+    material_name = material_id
+    try:
+        from items import ITEMS
+        material_name = ITEMS.get(material_id, {}).get('name', material_id)
+    except Exception:
+        pass
+    return region, flavor, material_id, material_name
+
+
+def _region_grant_material(recipient, game_state, material_id, quantity=1):
+    if recipient is None or not material_id or quantity <= 0:
+        return None
+    from items import create_item_instance, ITEMS
+    item = create_item_instance(material_id, quantity=quantity)
+    if not hasattr(recipient, 'inventory') or recipient.inventory is None:
+        recipient.inventory = []
+    recipient.inventory.append(item)
+    _notify_item(game_state, item)
+    return ITEMS.get(material_id, {}).get('name', material_id)
+
+
+def _region_grant_equipment(recipient, game_state, region_id, rarity='rare'):
+    if recipient is None:
+        return None
+    from items import generate_region_equipment
+    item = generate_region_equipment(game_state.dungeon_floor, region_id=region_id,
+                                     rarity=rarity,
+                                     player_class=getattr(recipient, 'char_class', None))
+    if item is None:
+        return None
+    if not hasattr(recipient, 'inventory') or recipient.inventory is None:
+        recipient.inventory = []
+    recipient.inventory.append(item)
+    _notify_item(game_state, item)
+    return item
+
+
+def _region_add_rep(recipient, region_id, amount):
+    from world_map import add_region_reputation
+    return add_region_reputation(recipient, region_id, amount)
+
+
+def _make_region_events(region_id):
+    """为一个地区生成 6 个地区专属事件。"""
+    region, flavor, material_id, material_name = _region_context(region_id)
+    rname = region.get('name', '地区')
+    place = flavor.get('place', rname)
+    item_word = flavor.get('item', '材料')
+    shrine_word = flavor.get('shrine', '祭坛')
+    enemy_word = flavor.get('enemy', '怪物')
+    npc_word = flavor.get('npc', '旅人')
+    relic_word = flavor.get('relic', '遗物')
+    events = []
+
+    def ev_gather(player, game_state):
+        recipients, coop = _party_players(player, game_state)
+        parts = []
+        for r in recipients:
+            qty = random.randint(1, 2)
+            _region_grant_material(r, game_state, material_id, qty)
+            rep = _region_add_rep(r, region_id, 5)
+            parts.append(f"{getattr(r, 'name', '队员')} 获得 {material_name}×{qty}、声望+5（当前{rep}）")
+        if coop:
+            return f"队伍在{place}采集到了{region.get('flavor', {}).get('item', '材料')}：{'；'.join(parts)}！"
+        return f"你在{place}采集到 {material_name}×{qty if not coop else 1}，{rname}声望+5（当前{_region_add_rep(player, region_id, 0)}）！"
+
+    def ev_shrine_pray(player, game_state):
+        recipients, coop = _party_players(player, game_state)
+        parts = []
+        exp_gain = 40 + game_state.dungeon_floor * 8
+        for r in recipients:
+            _region_add_rep(r, region_id, 8)
+            r.gain_exp(exp_gain)
+            _notify_exp(game_state, exp_gain)
+            parts.append(f"{getattr(r, 'name', '队员')} 声望+8、经验+{exp_gain}")
+        if coop:
+            return f"队伍在{shrine_word}前祈祷：{'；'.join(parts)}！"
+        return f"你在{shrine_word}前虔诚祈祷，{rname}声望+8，获得 {exp_gain} 经验！"
+
+    def ev_shrine_sacrifice(player, game_state):
+        recipients, coop = _party_players(player, game_state)
+        parts = []
+        for r in recipients:
+            dmg = max(1, int(r.max_hp * random.uniform(0.08, 0.14)))
+            r.hp = max(1, r.hp - dmg)
+            _region_grant_material(r, game_state, material_id, 2)
+            _region_add_rep(r, region_id, 10)
+            parts.append(f"{getattr(r, 'name', '队员')} 损失 {dmg} HP，获得 {material_name}×2、声望+10")
+        if coop:
+            return f"队伍向{shrine_word}献上生命之力：{'；'.join(parts)}！"
+        return f"你向{shrine_word}献出 {dmg} 点生命，换得 {material_name}×2 与 10 点{rname}声望！"
+
+    def ev_shrine_leave(player, game_state):
+        return f"你没有惊动{shrine_word}，悄然离开。"
+
+    def ev_ambush_fight(player, game_state):
+        recipients, coop = _party_players(player, game_state)
+        parts = []
+        for r in recipients:
+            dmg = max(1, int(r.max_hp * random.uniform(0.10, 0.18)))
+            r.hp = max(1, r.hp - dmg)
+            item = _region_grant_equipment(r, game_state, region_id, rarity='rare')
+            _region_add_rep(r, region_id, 8)
+            if item:
+                from items import item_text_label
+                parts.append(f"{getattr(r, 'name', '队员')} 受伤 {dmg}，获得 {item_text_label(item)}、声望+8")
+            else:
+                parts.append(f"{getattr(r, 'name', '队员')} 受伤 {dmg}，声望+8")
+        if coop:
+            return f"队伍击退了{enemy_word}：{'；'.join(parts)}！"
+        from items import item_text_label
+        gained = parts[0].split('获得 ', 1)[1] if '获得 ' in parts[0] else '战利品'
+        return f"你与{enemy_word}激战一场，损失 {dmg} 点生命，获得 {gained}！"
+
+    def ev_ambush_avoid(player, game_state):
+        cost = min(player.gold, 15 + game_state.dungeon_floor * 2)
+        if cost > 0:
+            player.gold -= cost
+            return f"你绕开了{enemy_word}的伏击，但慌乱中遗落了 {cost} 金币。"
+        return f"你谨慎地绕开了{enemy_word}的伏击，没有损失。"
+
+    def ev_traveler_trade(player, game_state):
+        cost = 60 + game_state.dungeon_floor * 8
+        if player.gold < cost:
+            return f"你身上只有 {player.gold} 金币，{npc_word}摇了摇头离开了。"
+        player.gold -= cost
+        _region_grant_material(player, game_state, material_id, 3)
+        _region_add_rep(player, region_id, 6)
+        return f"你花费 {cost} 金币向{npc_word}换得 {material_name}×3，{rname}声望+6！"
+
+    def ev_traveler_help(player, game_state):
+        exp_gain = 25 + game_state.dungeon_floor * 5
+        player.gain_exp(exp_gain)
+        _notify_exp(game_state, exp_gain)
+        _region_add_rep(player, region_id, 6)
+        return f"你帮助了{npc_word}，获得 {exp_gain} 经验与 6 点{rname}声望。"
+
+    def ev_traveler_leave(player, game_state):
+        return f"你与{npc_word}道别，继续前行。"
+
+    def ev_relic_search(player, game_state):
+        roll = random.random()
+        if roll < 0.55:
+            gold_gain = random.randint(25, 55) + game_state.dungeon_floor * 5
+            player.gold += gold_gain
+            _notify_gold(game_state, gold_gain)
+            _region_grant_material(player, game_state, material_id, 2)
+            _region_add_rep(player, region_id, 5)
+            extra = ""
+            if random.random() < 0.30:
+                ok, rmsg, _c = relics.grant_random_relic(
+                    player, game_state, chance=1.0, source=f'{rname}事件')
+                if ok:
+                    extra = f" 还在其中发现了{relic_word}中的秘密：{rmsg}"
+            return f"你在{relic_word}中找到了 {gold_gain} 金币与 {material_name}×2，{rname}声望+5！{extra}"
+        dmg = max(1, int(player.max_hp * random.uniform(0.06, 0.12)))
+        player.hp = max(1, player.hp - dmg)
+        _region_grant_material(player, game_state, material_id, 1)
+        return f"{relic_word}突然触发机关！你受到 {dmg} 点伤害，只抢出 {material_name}×1。"
+
+    def ev_relic_leave(player, game_state):
+        return f"你观察了{relic_word}许久，最终决定不冒险。"
+
+    def ev_clue_track(player, game_state):
+        _region_add_rep(player, region_id, 12)
+        _region_grant_material(player, game_state, material_id, 1)
+        from world_map import get_region_boss_progress
+        kills, remain = get_region_boss_progress(game_state)
+        return (f"你追踪到了地区首领的踪迹，{rname}声望+12，获得 {material_name}×1；"
+                f"再击杀 {remain} 只怪物将迎战地区首领。")
+
+    def ev_clue_leave(player, game_state):
+        gold_gain = 20 + game_state.dungeon_floor * 2
+        player.gold += gold_gain
+        _notify_gold(game_state, gold_gain)
+        return f"你放弃了追踪，随手搜刮到 {gold_gain} 金币。"
+
+    events.append(RandomEvent(
+        f'{region_id}_gather', f'{place}采集',
+        f'{place}中遍布{region.get("desc", "危险")}，你发现了一些可以采集的{item_word}。',
+        [
+            {'text': f'采集{item_word}', 'effect': ev_gather},
+            {'text': '谨慎离开', 'effect': lambda p, gs: "你没有贸然靠近，转身离开。"},
+        ], weight=12, region_id=region_id))
+    events.append(RandomEvent(
+        f'{region_id}_shrine', f'{shrine_word}',
+        f'一座古老的{shrine_word}矗立在{place}深处，散发着与{rname}同源的力量。',
+        [
+            {'text': '虔诚祈祷', 'effect': ev_shrine_pray},
+            {'text': '献祭生命（风险）', 'effect': ev_shrine_sacrifice},
+            {'text': '离开', 'effect': ev_shrine_leave},
+        ], weight=10, region_id=region_id))
+    events.append(RandomEvent(
+        f'{region_id}_ambush', f'{enemy_word}伏击',
+        f'{place}中突然冲出{enemy_word}，它们似乎守护着某件战利品。',
+        [
+            {'text': '迎战夺取战利品', 'effect': ev_ambush_fight},
+            {'text': '绕路避开', 'effect': ev_ambush_avoid},
+        ], weight=10, region_id=region_id))
+    events.append(RandomEvent(
+        f'{region_id}_traveler', f'{npc_word}的交易',
+        f'你在{place}遇到了一位{npc_word}，他似乎对当地{item_word}很感兴趣。',
+        [
+            {'text': f'花金币换取{item_word}', 'effect': ev_traveler_trade},
+            {'text': '帮助他', 'effect': ev_traveler_help},
+            {'text': '离开', 'effect': ev_traveler_leave},
+        ], weight=9, region_id=region_id))
+    events.append(RandomEvent(
+        f'{region_id}_relic', f'{relic_word}',
+        f'你在{place}发现了传说中的{relic_word}，但周围似乎布满陷阱。',
+        [
+            {'text': '仔细搜索', 'effect': ev_relic_search},
+            {'text': '放弃搜索', 'effect': ev_relic_leave},
+        ], weight=8, region_id=region_id))
+    events.append(RandomEvent(
+        f'{region_id}_clue', f'首领线索',
+        f'你在{place}发现了关于地区首领的线索。',
+        [
+            {'text': '追踪线索', 'effect': ev_clue_track},
+            {'text': '搜刮附近', 'effect': ev_clue_leave},
+        ], weight=7, region_id=region_id))
+    return events
+
+
+def _build_region_events():
+    result = {}
+    for rid in ('forest', 'volcano', 'tundra', 'highland', 'crypt'):
+        result[rid] = _make_region_events(rid)
+    return result
+
+
+REGION_EVENTS = _build_region_events()
+
+
+def get_random_event(floor, region_id=None):
+    """根据当前楼层随机抽取一个事件；地区内优先抽取该地区专属事件。"""
+    if region_id and region_id != 'main':
+        region_pool = REGION_EVENTS.get(region_id) or []
+        if region_pool:
+            weights = [e.weight for e in region_pool]
+            return random.choices(region_pool, weights=weights, k=1)[0]
     available = [e for e in EVENTS if e.min_floor <= floor <= e.max_floor]
     if not available:
         available = EVENTS
     weights = [e.weight for e in available]
     return random.choices(available, weights=weights, k=1)[0]
+
+
+def should_trigger_region_event(game_state, chance=None):
+    """判断地区探索是否触发地区专属事件（地区首领待挑战时优先迎战首领）。"""
+    if game_state is None:
+        return False
+    if getattr(game_state, 'battle_active', False):
+        return False
+    if getattr(game_state, 'region_boss_pending', False):
+        return False
+    try:
+        from world_map import get_active_region_id, REGION_EVENT_CHANCE
+        rid = get_active_region_id(game_state)
+    except Exception:
+        return False
+    if rid == 'main':
+        return False
+    c = REGION_EVENT_CHANCE if chance is None else chance
+    return random.random() < c
 
 
 def should_trigger_event(floor, enemies_defeated, enemies_per_floor, event_already_triggered=False):

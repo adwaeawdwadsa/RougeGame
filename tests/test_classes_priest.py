@@ -160,7 +160,7 @@ class ClassDataTests(unittest.TestCase):
         p.element_dmg['fire'] = 10
         p._affix_elem_damage_mult = 20
         groups = p.get_detailed_stat_groups()
-        self.assertEqual([g[0] for g in groups], ['基础属性', '战斗属性', '元素属性'])
+        self.assertEqual([g[0] for g in groups], ['基础属性', '战斗属性', '元素属性', '遗物/契约'])
         flat = {k: v for _, rows in groups for k, v in rows}
         self.assertEqual(flat['暴击率'], '95%')
         self.assertEqual(flat['吸血'], '60%')

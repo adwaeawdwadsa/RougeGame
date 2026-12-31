@@ -1,5 +1,6 @@
 # character.py
 import random
+import relics
 from utils import random_range, clamp
 from data import CLASSES, ENEMY_NAME_MAP, get_advanced_class_info
 from data.classes import ALLY_TARGET_SKILL_TYPES
@@ -104,6 +105,10 @@ class Character:
         for b in self.buffs:
             if b['type'] == 'poison' and not skip_poison:
                 dmg = b['value']
+                if hasattr(self, 'get_talent_stat'):
+                    pct = relics.get_relic_mod(self, 'poison_taken_pct')
+                    if pct:
+                        dmg = max(1, int(dmg * max(0.1, 1 + pct / 100.0)))
                 self.hp = max(0, self.hp - dmg)
                 logs.append(f"{self.name} 受到 {dmg} 点中毒伤害")
                 if self.hp <= 0:
@@ -163,6 +168,35 @@ class Character:
     def get_dodge_rate(self):
         """闪避概率(0~0.5)；Player 会覆盖此方法叠加天赋/装备闪避。"""
         return 0.0
+
+    def _relic_outgoing_mult(self, target=None, game_state=None, is_skill=False, is_physical=False):
+        """局内遗物/契约对本次输出的综合乘区(百分比类遗物汇总)。"""
+        if not hasattr(self, 'get_talent_stat'):
+            return 1.0
+        mods = relics.get_relic_mod(self, 'dmg_dealt_pct')
+        mods += relics.get_relic_mod(self, 'skill_dmg_pct' if is_skill else 'basic_dmg_pct')
+        if is_physical:
+            mods += relics.get_relic_mod(self, 'physical_dmg_pct')
+        if target is not None:
+            if getattr(target, 'is_boss', False):
+                mods += relics.get_relic_mod(self, 'boss_dmg_pct')
+            elif getattr(target, 'is_elite', False) or str(getattr(target, 'name', '')).startswith('精英·'):
+                mods += relics.get_relic_mod(self, 'elite_dmg_pct')
+            else:
+                mods += relics.get_relic_mod(self, 'normal_dmg_pct')
+        rid = 'main'
+        if game_state is None:
+            try:
+                game_state = self._get_game_state()
+            except Exception:
+                game_state = None
+        if game_state is not None:
+            try:
+                rid = game_state._get_active_region_id()
+            except Exception:
+                rid = 'main'
+        mods += relics.get_relic_mod(self, 'region_dmg_pct' if rid != 'main' else 'tower_dmg_pct')
+        return max(0.1, 1.0 + mods / 100.0)
 
     def get_speed_damage_reduction(self):
         """速度身法减伤(0~0.15)；仅 Player 覆盖生效。"""
@@ -228,11 +262,18 @@ class Character:
                 low_dr = max(0, min(50, self.get_talent_stat('low_hp_dr', 0))) / 100.0
                 dmg_reduce = min(0.95, dmg_reduce + low_dr)
             actual_damage = max(1, int(actual_damage * (1.0 - dmg_reduce)))
+            # 局内遗物/契约：受到伤害与受到元素伤害修正
+            taken_mod = relics.get_relic_mod(self, 'dmg_taken_pct')
+            if is_elemental:
+                taken_mod += relics.get_relic_mod(self, 'elemental_taken_pct')
+            if taken_mod:
+                actual_damage = max(1, int(actual_damage * max(0.1, 1.0 + taken_mod / 100.0)))
             # 荆棘反伤（元素伤害不触发；_reflecting 标志阻断递归链）
             # damage_reflect(装备词条"反伤")与 thorns 同源,合并后按上限75%钳制
             thorns = min(0.75, max(0.0,
                 (self.get_talent_stat('thorns', 0)
-                 + self.get_talent_stat('damage_reflect', 0)) / 100.0))
+                 + self.get_talent_stat('damage_reflect', 0)
+                 + relics.get_relic_mod(self, 'thorns_pct')) / 100.0))
             if (thorns > 0 and attacker and attacker.is_alive
                     and not is_elemental
                     and not getattr(self, '_reflecting', False)
@@ -257,11 +298,34 @@ class Character:
             # 神品护腿【不朽意志】：每场战斗首次致命伤害免死
             if hasattr(self, '_try_divine_cheat_death'):
                 self._try_divine_cheat_death()
+            # 遗物【不朽契约】：每场战斗首次致命伤害免死
+            if not self.is_alive and hasattr(self, 'get_talent_stat') and relics.has_relic_flag(self, 'cheat_death'):
+                used = getattr(self, '_relic_battle_used', None)
+                if not isinstance(used, dict):
+                    used = {}
+                    self._relic_battle_used = used
+                if not used.get('cheat_death'):
+                    used['cheat_death'] = True
+                    self.hp = 1
+                    self.is_alive = True
+                    try:
+                        gs = self._get_game_state()
+                        if gs:
+                            gs.add_log(f"✦ 遗物【不朽契约】触发！{self.name} 免疫致命伤害并保留 1 点生命",
+                                       (255, 210, 120))
+                    except Exception:
+                        pass
         # 返回实际扣除的生命值(不含溢伤)
         return min(actual_damage, hp_before)
     
     def heal(self, amount):
         """治疗，返回实际治疗量"""
+        if amount <= 0:
+            return 0
+        if hasattr(self, 'get_talent_stat'):
+            pct = relics.get_relic_mod(self, 'heal_pct')
+            if pct:
+                amount = max(1, int(amount * max(0.0, 1.0 + pct / 100.0)))
         before = self.hp
         self.hp = min(self.max_hp, self.hp + amount)
         return self.hp - before
@@ -297,6 +361,10 @@ class Character:
             base = int(base * (1 + self.get_status_value('atk_up') / 100.0))
         if self.has_status('atk_down'):
             base = int(base * (1 - self.get_status_value('atk_down') / 100.0))
+        if hasattr(self, 'get_talent_stat'):
+            atk_mod = relics.get_relic_mod(self, 'attack_pct')
+            if atk_mod:
+                base = int(base * max(0.1, 1.0 + atk_mod / 100.0))
         return max(1, base)
 
     def get_attack_power_range(self):
@@ -306,6 +374,10 @@ class Character:
                 v = int(v * (1 + self.get_status_value('atk_up') / 100.0))
             if self.has_status('atk_down'):
                 v = int(v * (1 - self.get_status_value('atk_down') / 100.0))
+            if hasattr(self, 'get_talent_stat'):
+                atk_mod = relics.get_relic_mod(self, 'attack_pct')
+                if atk_mod:
+                    v = int(v * max(0.1, 1.0 + atk_mod / 100.0))
             return max(1, v)
         return _apply_buffs(self.attack - 2), _apply_buffs(self.attack + 3)
     
@@ -316,6 +388,10 @@ class Character:
             base = int(base * (1 + self.get_status_value('def_up') / 100.0))
         if self.has_status('def_down'):
             base = int(base * (1 - self.get_status_value('def_down') / 100.0))
+        if hasattr(self, 'get_talent_stat'):
+            def_mod = relics.get_relic_mod(self, 'defense_pct')
+            if def_mod:
+                base = int(base * max(0.1, 1.0 + def_mod / 100.0))
         return max(0, base)
     
     def is_dead(self):
@@ -448,6 +524,12 @@ class Player(Character):
         self.element_dmg = {'fire': 0, 'ice': 0, 'lightning': 0, 'poison': 0, 'shadow': 0}
         # 元素抗性
         self.element_resist = {'fire': 0, 'ice': 0, 'lightning': 0, 'poison': 0, 'shadow': 0}
+        # 地区声望与地区首领击败记录(随存档保存)
+        self.region_reputation = {}
+        self.region_boss_defeated = {}
+        # 局内遗物/深渊契约(仅当前这一局生效, 随存档保存, 新开局清空)
+        self.relics = []
+        self._relic_battle_used = {}
 
     # ===== 上下文访问（多实例/服务端兼容） =====
 
@@ -771,6 +853,9 @@ class Player(Character):
         # 觉醒：迅捷觉醒 MP消耗 -20%
         if self.get_skill_awakening(skill_index) == 'swift':
             cost = int(cost * 0.8)
+        mp_mod = relics.get_relic_mod(self, 'mp_cost_pct')
+        if mp_mod:
+            cost = max(1, int(cost * max(0.1, 1.0 + mp_mod / 100.0)))
         return cost
 
     # ===== 技能冷却 =====
@@ -1065,8 +1150,10 @@ class Player(Character):
         total = dict(self.element_dmg)
         # 天赋：元素亲和增伤
         elem_mult = 1.0 + self.get_talent_stat('elem_damage_mult', 0) / 100.0
+        all_relic_pct = relics.get_relic_mod(self, 'elem_all_pct')
         for k in total:
-            total[k] = int(total[k] * elem_mult)
+            pct = all_relic_pct + relics.get_relic_mod(self, f'elem_{k}_pct')
+            total[k] = max(0, int(total[k] * elem_mult * max(0.1, 1.0 + pct / 100.0)))
         return total
 
     def get_element_resist(self, element=None):
@@ -1078,7 +1165,7 @@ class Player(Character):
 
     def get_dodge_rate(self):
         """闪避概率 = 天赋/装备闪避，上限 50%。"""
-        pct = self.get_talent_stat('dodge_rate', 0)
+        pct = self.get_talent_stat('dodge_rate', 0) + relics.get_relic_mod(self, 'dodge_pct')
         return min(0.5, max(0.0, pct / 100.0))
 
     def get_speed_damage_reduction(self):
@@ -1107,9 +1194,10 @@ class Player(Character):
         atk_text = f"{atk} (基础 {self.attack})" if atk != self.attack else str(atk)
         dfn_text = f"{dfn} (基础 {self.defense})" if dfn != self.defense else str(dfn)
 
-        # 荆棘反伤 = thorns + damage_reflect, 合并后上限75%(与 take_damage 一致)
+        # 荆棘反伤 = thorns + damage_reflect + 遗物, 合并后上限75%(与 take_damage 一致)
         thorns = min(RATE_CAPS.get('thorns', 75), max(0,
-            self.get_talent_stat('thorns', 0) + self.get_talent_stat('damage_reflect', 0)))
+            self.get_talent_stat('thorns', 0) + self.get_talent_stat('damage_reflect', 0)
+            + relics.get_relic_mod(self, 'thorns_pct')))
         # 闪避/破甲/状态抗性按战斗实际钳制上限显示(闪避含速度换算)
         dodge = self.get_dodge_rate() * 100.0
         armor_pierce = min(90, max(0, self.get_talent_stat('armor_pierce', 0)))
@@ -1140,11 +1228,14 @@ class Player(Character):
         ]
 
         combat = [
-            (names['crit_rate'], pct(self.get_talent_rate('crit_rate') * 100)),
+            (names['crit_rate'], pct(min(95, self.get_talent_rate('crit_rate') * 100
+                                        + relics.get_relic_mod(self, 'crit_rate_pct')))),
             (names['crit_damage'], pct(150 + self.get_talent_stat('crit_damage', 0))),
             (names['double_strike_chance'], pct(self.get_talent_rate('double_strike_chance') * 100)),
-            (names['execute_threshold'], pct(self.get_talent_rate('execute_threshold') * 100)),
-            (names['lifesteal'], pct(self.get_talent_rate('lifesteal') * 100)),
+            (names['execute_threshold'], pct(min(75, self.get_talent_rate('execute_threshold') * 100
+                                                + relics.get_relic_mod(self, 'execute_pct')))),
+            (names['lifesteal'], pct(min(75, self.get_talent_rate('lifesteal') * 100
+                                        + relics.get_relic_mod(self, 'lifesteal_pct')))),
             (names['dodge_rate'], pct(dodge)),
             (names['dmg_reduction'], pct(self.get_talent_rate('dmg_reduction') * 100)),
             (names['thorns'], pct(thorns)),
@@ -1174,7 +1265,9 @@ class Player(Character):
         for elem in ('fire', 'ice', 'lightning', 'poison', 'shadow'):
             element_rows.append((f"{elem_names.get(elem, elem)}抗性", pct(self.get_element_resist(elem))))
 
-        return [('基础属性', basic), ('战斗属性', combat), ('元素属性', element_rows)]
+        relic_rows = relics.get_relic_stat_rows(self)
+        return [('基础属性', basic), ('战斗属性', combat), ('元素属性', element_rows),
+                ('遗物/契约', relic_rows)]
 
     # ===== 元素伤害 =====
 
@@ -1229,6 +1322,10 @@ class Player(Character):
                 bonus = max(1, int(hit_dmg * 0.15))
                 react_name = '暗蚀'
             if bonus > 0:
+                if hasattr(self, 'get_talent_stat'):
+                    react_mod = relics.get_relic_mod(self, 'elemental_reaction_pct')
+                    if react_mod:
+                        bonus = max(1, int(bonus * max(0.1, 1.0 + react_mod / 100.0)))
                 actual = target.take_damage(bonus, attacker=self, is_elemental=True)
                 extra_total += actual
                 notes.append((react_name, actual))
@@ -1295,23 +1392,30 @@ class Player(Character):
         import random as _rng
         base = self.get_attack_power()
         if combo_mult and combo_mult > 1.0:
+            combo_mod = relics.get_relic_mod(self, 'combo_dmg_pct')
+            if combo_mod:
+                combo_mult = combo_mult * max(0.1, 1.0 + combo_mod / 100.0)
             base = int(base * combo_mult)
+        # 遗物/契约：普攻综合输出乘区(含目标类型与主塔/地区修正)
+        base = int(base * self._relic_outgoing_mult(target, game_state, is_skill=False, is_physical=True))
         # 天赋【猎杀本能】: 对精英/BOSS增伤
         if self._is_elite_or_boss(target):
             boss_bonus = max(0, self.get_talent_stat('boss_damage', 0)) / 100.0
             if boss_bonus > 0:
                 base = int(base * (1.0 + boss_bonus))
         
-        # 暴击（暴击率上限95%）
-        crit_rate = self.get_talent_rate('crit_rate')
+        # 暴击（暴击率上限95%，含遗物修正）
+        crit_rate = min(0.95, self.get_talent_rate('crit_rate')
+                        + relics.get_relic_mod(self, 'crit_rate_pct') / 100.0)
         crit_damage = 1.5 + self.get_talent_stat('crit_damage', 0) / 100.0
         is_crit = _rng.random() < crit_rate
         if is_crit:
             base = int(base * crit_damage)
         base = self._apply_divine_crit_effects(base, is_crit)
 
-        # 斩杀（斩杀线上限75%）
-        execute_threshold = self.get_talent_rate('execute_threshold')
+        # 斩杀（斩杀线上限75%，含遗物修正）
+        execute_threshold = min(0.75, self.get_talent_rate('execute_threshold')
+                                + relics.get_relic_mod(self, 'execute_pct') / 100.0)
         if execute_threshold > 0 and target.hp < target.max_hp * execute_threshold:
             base = int(base * 2)
         
@@ -1320,12 +1424,13 @@ class Player(Character):
         
         # 元素伤害（也走 take_damage，使护盾/防御/减免生效；is_elemental=True 避免触发荆棘反伤）
         elem_dmg = self.get_total_element_dmg()
+        elem_out_mult = self._relic_outgoing_mult(target, game_state, is_skill=False, is_physical=False)
         total_elem = 0
         elem_hits = {}
         for elem, dmg in elem_dmg.items():
             if dmg > 0 and target.is_alive:
                 target_resist = self._effective_element_resist(target, elem)
-                actual_elem = int(dmg * (1.0 - target_resist / 100.0))
+                actual_elem = int(dmg * elem_out_mult * (1.0 - target_resist / 100.0))
                 actual_elem = target.take_damage(actual_elem, attacker=self, is_elemental=True)
                 total_elem += actual_elem
                 elem_hits[elem] = elem_hits.get(elem, 0) + actual_elem
@@ -1343,8 +1448,9 @@ class Player(Character):
             extra = target.take_damage(int(base * 0.5), attacker=self)
             total += extra
 
-        # 生命汲取（吸血上限60%）
-        lifesteal = self.get_talent_rate('lifesteal')
+        # 生命汲取（吸血上限75%，含遗物修正）
+        lifesteal = min(0.75, self.get_talent_rate('lifesteal')
+                        + relics.get_relic_mod(self, 'lifesteal_pct') / 100.0)
         if lifesteal > 0 and total > 0:
             self.heal(int(total * lifesteal))
         
@@ -1352,9 +1458,10 @@ class Player(Character):
 
     def gain_exp(self, amount):
         """获得经验值，升级时奖励技能点和天赋点"""
-        # 天赋：经验加成
+        # 天赋：经验加成 + 遗物修正
         exp_bonus = self.get_talent_stat('exp_bonus', 0) / 100.0
-        amount = int(amount * (1.0 + exp_bonus))
+        exp_relic = relics.get_relic_mod(self, 'exp_gain_pct') / 100.0
+        amount = int(amount * max(0.1, 1.0 + exp_bonus + exp_relic))
         self.exp += amount
         while self.exp >= self.exp_to_next:
             self.level_up()
@@ -1365,18 +1472,27 @@ class Player(Character):
             # 每升一级获得1天赋点
             self.talent_points += 1
 
-    def _apply_skill_offense(self, damage, target):
-        """技能伤害统一乘区: 暴击、斩杀与猎杀本能(与普攻一致, 让天赋对技能生效)"""
+    def _apply_skill_offense(self, damage, target, game_state=None, skill_type='physical'):
+        """技能伤害统一乘区: 遗物、暴击、斩杀与猎杀本能(与普攻一致, 让天赋/遗物对技能生效)"""
+        is_physical = skill_type in ('physical', 'multi_hit', 'drain', 'debuff_damage', 'poison_damage')
+        damage = int(damage * self._relic_outgoing_mult(
+            target, game_state, is_skill=True, is_physical=is_physical))
+        if skill_type in ('poison_damage', 'poison'):
+            poison_mod = relics.get_relic_mod(self, 'poison_dmg_pct')
+            if poison_mod:
+                damage = int(damage * max(0.1, 1.0 + poison_mod / 100.0))
         if self._is_elite_or_boss(target):
             boss_bonus = max(0, self.get_talent_stat('boss_damage', 0)) / 100.0
             if boss_bonus > 0:
                 damage = int(damage * (1.0 + boss_bonus))
-        crit_rate = self.get_talent_rate('crit_rate')
+        crit_rate = min(0.95, self.get_talent_rate('crit_rate')
+                        + relics.get_relic_mod(self, 'crit_rate_pct') / 100.0)
         crit_damage = 1.5 + self.get_talent_stat('crit_damage', 0) / 100.0
         is_crit = random.random() < crit_rate
         if is_crit:
             damage = int(damage * crit_damage)
-        execute_threshold = self.get_talent_rate('execute_threshold')
+        execute_threshold = min(0.75, self.get_talent_rate('execute_threshold')
+                                + relics.get_relic_mod(self, 'execute_pct') / 100.0)
         if execute_threshold > 0 and target.hp < target.max_hp * execute_threshold:
             damage = int(damage * 2)
         damage = self._apply_divine_crit_effects(damage, is_crit)
@@ -1487,7 +1603,7 @@ class Player(Character):
             if is_finisher:
                 multiplier = self._apply_combo_finisher(multiplier)
             damage = int(base_damage * multiplier)
-            damage, is_crit = self._apply_skill_offense(damage, target)
+            damage, is_crit = self._apply_skill_offense(damage, target, game_state=game_state, skill_type=skill_type)
             actual_damage = target.take_damage(damage, attacker=self)
             # 装备/天赋元素附加(固定值,不吃倍率; 死灵法师复合技能通过 element 字段附加暗影伤害)
             elem_hits = self._skill_element_hits(target, skill_type, skill.get('element'))
@@ -1512,7 +1628,7 @@ class Player(Character):
             if is_finisher:
                 multiplier = self._apply_combo_finisher(multiplier)
             damage = int(base_damage * multiplier)
-            damage, is_crit = self._apply_skill_offense(damage, target)
+            damage, is_crit = self._apply_skill_offense(damage, target, game_state=game_state, skill_type=skill_type)
             actual_damage = target.take_damage(damage, attacker=self)
             # 装备/天赋元素附加(固定值,不吃倍率; 死灵法师复合技能通过 element 字段附加暗影伤害)
             elem_hits = self._skill_element_hits(target, skill_type, skill.get('element'))
@@ -1545,7 +1661,7 @@ class Player(Character):
                 if not target.is_alive:
                     break
                 damage = int(base_damage * multiplier)
-                damage, is_crit = self._apply_skill_offense(damage, target)
+                damage, is_crit = self._apply_skill_offense(damage, target, game_state=game_state, skill_type=skill_type)
                 any_crit = any_crit or is_crit
                 total += target.take_damage(damage, attacker=self)
             # 多段技能同样附带装备元素伤害并参与元素反应(元素附伤仅结算一次,不吃段数倍率)
@@ -1569,7 +1685,7 @@ class Player(Character):
             if is_finisher:
                 multiplier = self._apply_combo_finisher(multiplier)
             damage = int(base_damage * multiplier)
-            damage, is_crit = self._apply_skill_offense(damage, target)
+            damage, is_crit = self._apply_skill_offense(damage, target, game_state=game_state, skill_type=skill_type)
             actual_damage = target.take_damage(damage, attacker=self)
             # 装备/天赋元素附加(固定值,不吃倍率; 死灵法师吸血虹吸附带暗影伤害)
             elem_hits = self._skill_element_hits(target, skill_type, skill.get('element'))
@@ -1598,7 +1714,7 @@ class Player(Character):
             damage = int(base_damage * multiplier)
             # 元素加成(查表驱动)
             damage = int(damage * elem_cfg['mult'])
-            damage, is_crit = self._apply_skill_offense(damage, target)
+            damage, is_crit = self._apply_skill_offense(damage, target, game_state=game_state, skill_type=skill_type)
             actual_damage = target.take_damage(damage, attacker=self)
             # 装备/天赋元素附加(固定值,不吃倍率; 死灵法师普攻通过 element 字段附带暗影伤害)
             elem_hits = self._skill_element_hits(target, skill_type, skill.get('element'))
@@ -1729,10 +1845,14 @@ class Player(Character):
         return lines
 
     def _calc_poison_damage(self, skill, skill_mult):
-        """中毒每回合伤害 = 技能固定值 × 技能倍率 + 攻击力比例加成。"""
+        """中毒每回合伤害 = 技能固定值 × 技能倍率 + 攻击力比例加成(受遗物毒伤修正)。"""
         base = int(skill.get('poison', 8) * skill_mult)
         atk_bonus = int(self.get_attack_power(with_variance=False) * POISON_ATTACK_SCALE)
-        return max(1, base + atk_bonus)
+        total = max(1, base + atk_bonus)
+        poison_mod = relics.get_relic_mod(self, 'poison_dmg_pct')
+        if poison_mod:
+            total = max(1, int(total * max(0.1, 1.0 + poison_mod / 100.0)))
+        return total
 
     def _apply_combo_finisher(self, base_multiplier):
         """连击终结技增伤并消耗当前连击(阈值/倍率引用 combat.COMBO_THRESHOLDS 唯一事实源)"""
@@ -1766,12 +1886,14 @@ class Player(Character):
         else:
             return {}
         hits = {}
+        elem_out_mult = self._relic_outgoing_mult(
+            target, self._get_game_state(), is_skill=True, is_physical=False)
         for k in elems:
             dmg = elem_dmg_map.get(k, 0)
             if dmg <= 0 or not target.is_alive:
                 continue
             resist = self._effective_element_resist(target, k)
-            actual = int(dmg * (1.0 - resist / 100.0))
+            actual = int(dmg * elem_out_mult * (1.0 - resist / 100.0))
             dealt = target.take_damage(actual, attacker=self, is_elemental=True)
             if dealt > 0:
                 hits[k] = hits.get(k, 0) + dealt
@@ -1816,6 +1938,8 @@ class Enemy(Character):
         self.floor_min = floor_min
         self.floor_max = floor_max
         self.is_boss = is_boss
+        self.is_region_boss = False
+        self.region_id = None
         self.special_skill = False
         self.boss_archetype = None
         self.boss_archetype_name = ''
@@ -2842,17 +2966,30 @@ def create_enemy_by_config(image_name, floor=1, difficulty='normal', player=None
 BOSS_KEYWORDS = ['king', 'lord', 'god', 'titan', 'dragon', 'diablo', 'gigas', 'behemoth', 'belfagel']
 
 
-def get_random_enemy(floor=1, difficulty='normal', player=None, consecutive_defeats=0, party=None):
+def get_random_enemy(floor=1, difficulty='normal', player=None, consecutive_defeats=0, party=None,
+                     region_id=None):
     """根据层数与难度随机生成敌人(仅从普通敌人中抽取, BOSS模板不出现在普通战斗中)
-    
-    Args:
-        floor: 当前楼层
-        difficulty: 难度等级
-        player: 玩家对象（用于保底机制）
-        consecutive_defeats: 连续失败次数
-        party: 队伍角色字典（联机时传入全部队员，用于战力评估）
+
+    传入 region_id 时从地区专属敌人池抽取，并把地区主题元素绑定到敌人。
     """
     import random
+    region_pool = []
+    if region_id and region_id != 'main':
+        try:
+            from world_map import get_region_enemy_pool
+            region_pool = [img for img in get_region_enemy_pool(region_id) if img in ENEMY_CONFIG]
+        except Exception:
+            region_pool = []
+    if region_pool:
+        image_name = random.choice(region_pool)
+        enemy = create_enemy_by_config(image_name, floor, difficulty, player, consecutive_defeats, party=party)
+        if enemy is not None:
+            try:
+                from world_map import apply_region_elements_to_enemy
+                apply_region_elements_to_enemy(enemy, region_id)
+            except Exception:
+                pass
+        return enemy
     normal_enemies = [
         img_name for img_name in ENEMY_CONFIG.keys()
         if not any(keyword in img_name.lower() for keyword in BOSS_KEYWORDS)
@@ -2869,33 +3006,30 @@ def get_random_enemy(floor=1, difficulty='normal', player=None, consecutive_defe
     return create_enemy_by_config(image_name, floor, difficulty, player, consecutive_defeats, party=party)
 
 
-def get_boss_enemy(floor=1, difficulty='normal', player=None, consecutive_defeats=0, party=None):
+def get_boss_enemy(floor=1, difficulty='normal', player=None, consecutive_defeats=0, party=None,
+                   image_name=None):
     """根据层数与难度生成BOSS敌人
-    
-    Args:
-        floor: 当前楼层
-        difficulty: 难度等级
-        player: 玩家对象（用于保底机制）
-        consecutive_defeats: 连续失败次数
-        party: 队伍角色字典（联机时传入全部队员，用于战力评估）
+
+    image_name 传入时强制使用指定敌人模板(用于地区小BOSS等定制BOSS)。
     """
     import random
     
-    available_bosses = [
-        img_name for img_name, config in ENEMY_CONFIG.items()
-        if any(keyword in img_name.lower() for keyword in BOSS_KEYWORDS) and config['floor_min'] <= floor
-    ]
-    
-    if not available_bosses:
+    if image_name and image_name in ENEMY_CONFIG:
+        config = ENEMY_CONFIG.get(image_name, {})
+    else:
         available_bosses = [
             img_name for img_name, config in ENEMY_CONFIG.items()
-            if config['floor_min'] <= floor
+            if any(keyword in img_name.lower() for keyword in BOSS_KEYWORDS) and config['floor_min'] <= floor
         ]
         if not available_bosses:
-            available_bosses = list(ENEMY_CONFIG.keys())
-    
-    image_name = random.choice(available_bosses)
-    config = ENEMY_CONFIG.get(image_name, {})
+            available_bosses = [
+                img_name for img_name, config in ENEMY_CONFIG.items()
+                if config['floor_min'] <= floor
+            ]
+            if not available_bosses:
+                available_bosses = list(ENEMY_CONFIG.keys())
+        image_name = random.choice(available_bosses)
+        config = ENEMY_CONFIG.get(image_name, {})
     
     # BOSS属性倍率(生命/防御)与攻击倍率(略低, 避免秒杀玩家)
     base_boss_multiplier = calculate_boss_multiplier(floor)

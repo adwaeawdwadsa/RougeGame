@@ -132,6 +132,12 @@ def _cmd_explore_step(game_state, cmd, actor_id):
         game_state.trigger_random_event()
         return CommandResult(True, 'random_event_triggered',
                              data={'battle_active': game_state.battle_active})
+    if in_region:
+        from random_events import should_trigger_region_event
+        if should_trigger_region_event(game_state):
+            game_state.trigger_random_event()
+            return CommandResult(True, 'random_event_triggered',
+                                 data={'battle_active': game_state.battle_active})
     game_state.start_battle()
     return CommandResult(True, 'battle_started', data={'battle_active': game_state.battle_active})
 
@@ -1067,6 +1073,19 @@ def _cmd_map_travel(game_state, cmd, actor_id):
     ok, msg = travel_to_region(game_state, region_id)
     color = (150, 255, 150) if ok else (255, 120, 120)
     return CommandResult(ok, 'traveled' if ok else 'travel_failed', msg, color)
+
+
+@register_command('region_exchange')
+def _cmd_region_exchange(game_state, cmd, actor_id):
+    """地区声望/材料兑换（地区专属套装、符文、补给）。"""
+    player = _actor(game_state, actor_id)
+    if player is None:
+        return CommandResult(False, 'unknown_actor', '无法识别行动者')
+    region_id = cmd.get('region_id') or game_state._get_active_region_id()
+    offer_id = cmd.get('offer_id') or cmd.get('offer')
+    from world_map import exchange_region_offer
+    ok, msg, color = exchange_region_offer(game_state, player, region_id, offer_id)
+    return CommandResult(ok, 'exchanged' if ok else 'exchange_failed', msg, color)
 
 
 # ============================================================

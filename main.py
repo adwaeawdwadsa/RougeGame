@@ -1204,7 +1204,15 @@ def main():
                         game_state.crafting_category = 'all'
                         game_state.selected_craft_index = 0
                         game_state.crafting_scroll = 0
-                    elif event.key == pygame.K_r and game_state.active_menu not in ('talent', 'rebirth'):
+                    elif event.key == pygame.K_r and game_state.active_menu == 'world_map':
+                        dispatch_action('map_open_exchange', game_state, ui, screen, button_click_sound)
+                    elif (game_state.active_menu == 'region_exchange'
+                          and event.key in (pygame.K_1, pygame.K_2, pygame.K_3,
+                                            pygame.K_KP1, pygame.K_KP2, pygame.K_KP3)):
+                        idx = {pygame.K_1: 0, pygame.K_2: 1, pygame.K_3: 2,
+                               pygame.K_KP1: 0, pygame.K_KP2: 1, pygame.K_KP3: 2}[event.key]
+                        dispatch_action(f'region_exchange_offer_{idx}', game_state, ui, screen, button_click_sound)
+                    elif event.key == pygame.K_r and game_state.active_menu not in ('talent', 'rebirth', 'region_exchange', 'world_map'):
                         game_state.active_menu = 'runes'
                         game_state.rune_page = 0
                         game_state.rune_notice_text = ''
@@ -1260,9 +1268,11 @@ def main():
                           and getattr(game_state, 'rune_gift_pending_index', -1) >= 0
                           and event.key == pygame.K_ESCAPE):
                         dispatch_action('rune_gift_cancel', game_state, ui, screen, button_click_sound)
-                    elif event.key == pygame.K_ESCAPE and game_state.active_menu in ['player_status', 'player_list', 'equipment', 'talent', 'skill_manage', 'class_advance', 'village', 'village_storage', 'npc_dialogue', 'save_slot', 'load_slot', 'achievement', 'rebirth', 'bestiary', 'crafting', 'runes', 'world_map', 'room_select', 'random_event']:
+                    elif event.key == pygame.K_ESCAPE and game_state.active_menu in ['player_status', 'player_list', 'equipment', 'talent', 'skill_manage', 'class_advance', 'village', 'village_storage', 'npc_dialogue', 'save_slot', 'load_slot', 'achievement', 'rebirth', 'bestiary', 'crafting', 'runes', 'world_map', 'region_exchange', 'room_select', 'random_event']:
                         if game_state.equip_confirm_dialog:
                             game_state.equip_confirm_dialog = None
+                        elif game_state.active_menu == 'region_exchange':
+                            game_state.active_menu = 'world_map'
                         elif game_state.active_menu == 'npc_dialogue':
                             game_state.active_menu = 'village'
                             game_state.in_village = True

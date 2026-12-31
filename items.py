@@ -1,6 +1,7 @@
 ﻿import random
 import os
 import copy
+import relics
 
 ITEM_TYPES = {
     'consumable': '消耗品',
@@ -1237,6 +1238,62 @@ def generate_divine_blueprint():
     return create_item_instance('blueprint_divine_weapon')
 
 
+def generate_region_equipment(floor=1, region_id=None, rarity=None, player_class=None):
+    """生成地区专属套装装备：强制绑定地区元素与套装，并带地区专属标记。"""
+    if not region_id or region_id == 'main':
+        return None
+    try:
+        from world_map import get_region
+        region = get_region(region_id)
+    except Exception:
+        return None
+    if not region or region.get('id') == 'main':
+        return None
+    rarity = rarity or random.choice(['rare', 'epic'])
+    element = region.get('element_bias')
+    set_id = region.get('set_id')
+    item_id = None
+    if player_class:
+        item_id = _get_class_usable_equipment_id(rarity, player_class)
+    if not item_id:
+        item_id = get_random_item_by_rarity(rarity, player_class=player_class)
+    if not item_id:
+        item_id = get_random_item_id(item_type='equipment', rarities=[rarity],
+                                     player_class=player_class)
+    if not item_id:
+        return None
+    item = create_item_instance(item_id, preferred_element=element)
+    if not item or item.get('type') != 'equipment':
+        return None
+    # 强制归属地区主题套装(确认该套装允许此装备槽)
+    if set_id:
+        try:
+            from set_effects import EQUIPMENT_SETS
+            mapped_slot = EQUIP_SLOT_MAP.get(item.get('slot', ''), item.get('slot', ''))
+            if mapped_slot in EQUIPMENT_SETS.get(set_id, {}).get('slots', []):
+                item['set_id'] = set_id
+        except Exception:
+            pass
+    # 确保附带地区主题元素伤害
+    if element:
+        stats = item.get('stats', {}) or {}
+        base_val = max(4, int(max(stats.get('attack', 0) or 0,
+                                  stats.get('defense', 0) or 0,
+                                  int((stats.get('max_hp', 0) or 0) / 4))))
+        elem_val = max(4, int(base_val * random.uniform(0.8, 1.2)))
+        elem = item.setdefault('element_dmg', {})
+        elem[element] = max(int(elem.get(element, 0) or 0), elem_val)
+        item['element_desc'] = "、".join(
+            f"{_ELEMENT_NAMES_MAP.get(k, k)}+{v}" for k, v in elem.items())
+    item['region_exclusive'] = region_id
+    item['name'] = f"{region.get('name', '地区')}·{item.get('name', '装备')}"
+    item['description'] = f"【{region.get('name', '地区')}专属】" + str(item.get('description', ''))
+    buy_price = int(item.get('buy_price', 0) or 0)
+    if buy_price > 0:
+        _apply_buy_sell_price(item, int(buy_price * 1.2))
+    return item
+
+
 def generate_boss_forged_equipment(floor=1, player_class=None, slot_kind='weapon'):
     """用BOSS精魄打造一件首领级传说装备/饰品，返回独立实例。"""
     preferred = CLASS_ELEMENT_PREFERENCE.get(player_class)
@@ -1285,13 +1342,30 @@ def use_item(player, item):
     name = item.get('name', '物品')
     parts = []
 
+    potion_mod = 0
+    if hasattr(player, 'get_talent_stat'):
+        potion_mod = relics.get_relic_mod(player, 'potion_power_pct')
+    potion_mult = max(0.1, 1.0 + potion_mod / 100.0) if potion_mod else 1.0
+
     if 'heal' in effect:
-        actual = player.heal(effect['heal'])
+        heal_val = max(1, int(effect['heal'] * potion_mult)) if potion_mod else effect['heal']
+        actual = player.heal(heal_val)
         parts.append(f"恢复了 {actual} HP")
+        if hasattr(player, 'get_talent_stat'):
+            mp_pct = relics.get_relic_mod(player, 'potion_mp_pct')
+            if mp_pct > 0:
+                extra_mp = max(1, int(player.max_mp * mp_pct / 100.0))
+                mp_before = player.mp
+                player.restore_mp(extra_mp)
+                gained = player.mp - mp_before
+                if gained > 0:
+                    parts.append(f"额外恢复了 {gained} MP")
 
     # 回蓝: 静态药水用 restore_mp,BOSS药水/合成药用 mana,两者都支持
     mana_amount = effect.get('restore_mp', effect.get('mana', 0))
     if mana_amount:
+        if potion_mod:
+            mana_amount = max(1, int(mana_amount * potion_mult))
         player.restore_mp(mana_amount)
         parts.append(f"恢复了 {mana_amount} MP")
 
@@ -2941,6 +3015,42 @@ NEW_ITEM_TEMPLATES = [
         'icon': 'itembig_1012300503.png',
         'effect': {},
         'description': 'BOSS陨落时凝结的特殊锻造核心，可在锻造工坊中打造首领级装备与饰品。',
+    },
+    # ===== 地区专属材料（地区刷怪/地区首领/地区事件产出，用于地区兑换） =====
+    {
+        'id': 'forest_spore', 'name': '幽林毒囊', 'type': 'material',
+        'category': 'material', 'rarity': 'rare', 'base_price': 60,
+        'buy_price': 60, 'sell_price': 15,
+        'icon': 'itembig_1012300423.png', 'effect': {},
+        'description': '幽暗森林中采集的剧毒囊，可在幽暗森林声望兑换中使用。',
+    },
+    {
+        'id': 'volcano_core', 'name': '熔火余烬', 'type': 'material',
+        'category': 'material', 'rarity': 'rare', 'base_price': 60,
+        'buy_price': 60, 'sell_price': 15,
+        'icon': 'itembig_1012300433.png', 'effect': {},
+        'description': '熔火深渊中残留的炽热核心，可在熔火深渊声望兑换中使用。',
+    },
+    {
+        'id': 'tundra_crystal', 'name': '霜寂冰晶', 'type': 'material',
+        'category': 'material', 'rarity': 'rare', 'base_price': 60,
+        'buy_price': 60, 'sell_price': 15,
+        'icon': 'itembig_1012300503.png', 'effect': {},
+        'description': '霜寂雪原凝结的寒冰晶体，可在霜寂雪原声望兑换中使用。',
+    },
+    {
+        'id': 'highland_shard', 'name': '雷鸣碎晶', 'type': 'material',
+        'category': 'material', 'rarity': 'rare', 'base_price': 60,
+        'buy_price': 60, 'sell_price': 15,
+        'icon': 'itembig_1012300601.png', 'effect': {},
+        'description': '雷鸣高地雷击后留下的碎晶，可在雷鸣高地声望兑换中使用。',
+    },
+    {
+        'id': 'crypt_dust', 'name': '墓园暗尘', 'type': 'material',
+        'category': 'material', 'rarity': 'rare', 'base_price': 60,
+        'buy_price': 60, 'sell_price': 15,
+        'icon': 'Dragonshard (2).png', 'effect': {},
+        'description': '暗影墓园中飘散的暗影尘埃，可在暗影墓园声望兑换中使用。',
     },
 ]
 

@@ -1,11 +1,14 @@
 # combat.py
 import random
+import relics
 import sounds
 from game_state import GameState
 from data.classes import ALLY_TARGET_SKILL_TYPES
 
 # 连击终结技阈值与倍率(唯一事实源,降序)
 COMBO_THRESHOLDS = [(15, 2.0), (10, 1.7), (5, 1.4), (3, 1.2)]
+# 基础连击计数上限(遗物【无尽连击】可 +3)
+COMBO_BASE_CAP = 15
 
 # 元素/技能类型 → 战斗特效 key（对应 assets/images/effects/ 下的帧目录）
 _ELEMENT_FX_MAP = {
@@ -64,10 +67,75 @@ class CombatSystem:
     """战斗系统 - 增强版，包含连击、先手、无伤奖励"""
     
     @staticmethod
+    def _combo_cap(player):
+        cap = COMBO_BASE_CAP
+        if player is not None:
+            cap += int(relics.get_relic_mod(player, 'combo_cap_add'))
+        return max(1, cap)
+
+    @staticmethod
+    def _try_auto_potion(game_state, player):
+        """遗物【应急药剂】：生命首次低于30%时自动使用一瓶治疗药水(每场1次)。"""
+        if game_state is None or player is None or not getattr(player, 'is_alive', False):
+            return False
+        if not relics.has_relic_flag(player, 'auto_potion'):
+            return False
+        if player.hp > player.max_hp * 0.30:
+            return False
+        used = getattr(player, '_relic_battle_used', None)
+        if not isinstance(used, dict):
+            used = {}
+            player._relic_battle_used = used
+        if used.get('auto_potion'):
+            return False
+        inv = getattr(player, 'inventory', None) or []
+        potion = None
+        for item in inv:
+            if item.get('type') != 'consumable':
+                continue
+            effect = item.get('effect') or {}
+            if (effect.get('heal', 0) or 0) > 0:
+                potion = item
+                break
+        if potion is None:
+            return False
+        from items import use_item
+        ok, msg = use_item(player, potion)
+        if not ok:
+            return False
+        used['auto_potion'] = True
+        qty = int(potion.get('quantity', 1) or 1)
+        if qty <= 1:
+            inv.remove(potion)
+        else:
+            potion['quantity'] = qty - 1
+        game_state.add_log(f"✦ 遗物【应急药剂】自动触发：{msg}", (150, 255, 180))
+        game_state.add_floating_text("自动药水", _PLAYER_FX_X, _FX_Y, (150, 255, 180), effect='heal')
+        return True
+
+    @staticmethod
+    def _apply_player_turn_end_relics(game_state, player):
+        """玩家回合结束的遗物效果：回合扣血与自动药水检查。"""
+        if game_state is None or player is None:
+            return
+        if getattr(player, 'is_alive', False) and hasattr(player, 'get_talent_stat'):
+            drain = relics.get_relic_mod(player, 'turn_hp_drain_pct')
+            if drain > 0:
+                dmg = max(1, int(player.max_hp * drain / 100.0))
+                before = player.hp
+                player.hp = max(1, player.hp - dmg)
+                actual = before - player.hp
+                if actual > 0:
+                    game_state.add_log(f"✦ 遗物【无尽连击】反噬：{player.name} 损失 {actual} 点生命",
+                                       (255, 150, 120))
+        CombatSystem._try_auto_potion(game_state, player)
+
+    @staticmethod
     def _update_combo(game_state, damage_dealt):
         """更新连击计数"""
         if damage_dealt > 0:
-            game_state.current_combo += 1
+            cap = CombatSystem._combo_cap(getattr(game_state, 'player', None))
+            game_state.current_combo = min(cap, game_state.current_combo + 1)
             game_state.combo_timer = 3  # 3回合内延续连击
         else:
             game_state.current_combo = max(0, game_state.current_combo - 1)
@@ -110,7 +178,8 @@ class CombatSystem:
                 enemy, combo_mult=combo_mult)
 
         if total_dmg > 0:
-            game_state.current_combo += 1
+            cap = CombatSystem._combo_cap(player)
+            game_state.current_combo = min(cap, game_state.current_combo + 1)
             game_state.combo_timer = 3
         game_state.max_combo_reached = max(game_state.max_combo_reached, game_state.current_combo)
 
@@ -180,6 +249,7 @@ class CombatSystem:
             if hasattr(player, 'tick_skill_cooldowns'):
                 player.tick_skill_cooldowns()
             player.tick_statuses(log=lambda msg: game_state.add_log(msg, (180, 180, 220)))
+            CombatSystem._apply_player_turn_end_relics(game_state, player)
             if player.is_dead():
                 game_state.add_log(f"{player.name} 被击败了...", (255, 50, 50))
                 game_state.current_combo = 0
@@ -244,8 +314,11 @@ class CombatSystem:
                 fx_spawned = True
                 # 多段技能按一次行动计 1 次连击, 避免 5 段技能瞬间叠满连击
                 CombatSystem._update_combo(game_state, total_skill_dmg)
-                # 生命汲取对技能伤害同样生效
-                lifesteal = player.get_talent_rate('lifesteal') if hasattr(player, 'get_talent_rate') else 0
+                # 生命汲取对技能伤害同样生效(含遗物修正)
+                lifesteal = 0
+                if hasattr(player, 'get_talent_rate'):
+                    lifesteal = min(0.75, player.get_talent_rate('lifesteal')
+                                    + relics.get_relic_mod(player, 'lifesteal_pct') / 100.0)
                 if lifesteal > 0:
                     healed = player.heal(int(total_skill_dmg * lifesteal))
                     if healed > 0:
@@ -313,6 +386,7 @@ class CombatSystem:
         if hasattr(player, 'tick_skill_cooldowns'):
             player.tick_skill_cooldowns()
         player.tick_statuses(log=lambda msg: game_state.add_log(msg, (180, 180, 220)))
+        CombatSystem._apply_player_turn_end_relics(game_state, player)
         if player.is_dead():
             game_state.add_log(f"{player.name} 被击败了...", (255, 50, 50))
             game_state.current_combo = 0
@@ -425,6 +499,9 @@ class CombatSystem:
             game_state.current_combo = 0
             game_state._player_hit_this_battle = True
         
+        # 遗物【应急药剂】：受击后生命过低时自动使用治疗药水(每场1次)
+        CombatSystem._try_auto_potion(game_state, player)
+
         # 玩家若已被敌人行动击败：多人时队友仍存活则继续战斗，否则判负
         if player.is_dead():
             game_state.add_log(f"{player.name} 被击败了...", (255, 50, 50))
@@ -475,6 +552,7 @@ class CombatSystem:
         if hasattr(player, 'tick_skill_cooldowns'):
             player.tick_skill_cooldowns()
         player.tick_statuses(log=lambda msg: game_state.add_log(msg, (180, 180, 220)))
+        CombatSystem._apply_player_turn_end_relics(game_state, player)
         if player.is_dead():
             game_state.add_log(f"{player.name} 被击败了...", (255, 50, 50))
             game_state.current_combo = 0
