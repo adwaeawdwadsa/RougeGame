@@ -11,7 +11,7 @@
   "window_mode": 0,
   "show_fps": false,
   "battle_animation": true,
-  "battle_speed": 1,
+  "battle_speed": 3,
   "reduce_flash": false,
   "high_contrast": false
 }
