@@ -78,8 +78,37 @@ class BattleUIMixin:
         'counter': ('反', COLORS['HIGHLIGHT_BORDER']),
     }
 
+    def _wrap_topbar_text(self, text, font, max_width, max_lines=2):
+        """按像素宽度换行，超出最大行数时在末行追加省略号。"""
+        text = str(text or '')
+        if not text or max_width <= 0:
+            return ['']
+        lines = []
+        remaining = text
+        while remaining and len(lines) < max_lines:
+            if font.size(remaining)[0] <= max_width:
+                lines.append(remaining)
+                remaining = ''
+                break
+            lo, hi = 1, len(remaining)
+            while lo < hi:
+                mid = (lo + hi + 1) // 2
+                if font.size(remaining[:mid])[0] <= max_width:
+                    lo = mid
+                else:
+                    hi = mid - 1
+            cut = max(1, lo)
+            lines.append(remaining[:cut])
+            remaining = remaining[cut:]
+        if remaining and lines:
+            last = lines[-1]
+            while last and font.size(last + '…')[0] > max_width:
+                last = last[:-1]
+            lines[-1] = last + '…'
+        return lines or ['']
+
     def draw_top_bar(self, player, enemy=None, game_state=None):
-        """绘制顶部状态栏（玩家块 / 楼层 / 敌人块 分层排列，避免 HP/MP/EXP 文字互相挤压）"""
+        """绘制顶部状态栏（左玩家 / 中战况信息 / 右敌人 三栏布局，互不遮挡）"""
         bar_h = self.top_bar_height
         strip = pygame.Surface((self.width, bar_h), pygame.SRCALPHA)
         strip.fill((*theme.CARD, 224))
@@ -88,6 +117,7 @@ class BattleUIMixin:
 
         pad_x = int(self.width * 0.012)
         gap = int(self.height * 0.004)
+        gap_x = max(8, int(self.width * 0.010))
         font = get_font('MEDIUM')
         small_font = get_font('SMALL')
         block_w = int(self.width * 0.30)
@@ -95,15 +125,24 @@ class BattleUIMixin:
         bar_h_px = small_font.get_height() + 4
         exp_h = small_font.get_height() + 2
 
+        # 中央信息栏独立面板，避免楼层/台词/意图与左右状态块文字重叠
+        center_left = pad_x + block_w + gap_x
+        center_right = self.width - pad_x - block_w - gap_x
+        center_w = max(120, center_right - center_left)
+        center_panel = pygame.Rect(center_left, max(2, y0 - 2), center_w,
+                                   max(24, bar_h - max(4, y0 * 2 - 2)))
+        pygame.draw.rect(self.screen, theme.CARD_ELEVATED, center_panel,
+                         border_radius=theme.radius(theme.RADIUS_SM))
+        pygame.draw.rect(self.screen, theme.BORDER_STRONG, center_panel, 1,
+                         border_radius=theme.radius(theme.RADIUS_SM))
+
         if game_state and game_state.active_menu != 'equipment':
             x = pad_x
             name_row_h = font.get_height()
-            name_surf = font.render(f"{player.name} Lv.{player.level}", True, COLORS['WHITE'])
+            name_text = f"{player.name} Lv.{player.level}"
+            name_surf = font.render(theme.truncate_text(name_text, font, int(block_w * 0.5)),
+                                    True, COLORS['WHITE'])
             self.screen.blit(name_surf, (x, y0))
-            # 状态效果紧跟名字显示在同一行
-            self._draw_status_effects(player, x + name_surf.get_width() + 10,
-                                      y0 + (name_row_h - small_font.get_height()) // 2,
-                                      small_font, 'horizontal')
 
             # 金币右对齐到玩家信息块右缘
             gold_right = x + block_w
@@ -112,11 +151,21 @@ class BattleUIMixin:
                 icon_scaled = pygame.transform.scale(self.gold_icon, (icon_sz, icon_sz))
                 gold_surf = font.render(str(player.gold), True, COLORS['GOLD'])
                 gx = gold_right - gold_surf.get_width()
+                gold_left = gx - icon_sz - 4
                 self.screen.blit(gold_surf, (gx, y0))
-                self.screen.blit(icon_scaled, (gx - icon_sz - 4, y0 + (name_row_h - icon_sz) // 2))
+                self.screen.blit(icon_scaled, (gold_left, y0 + (name_row_h - icon_sz) // 2))
             else:
                 gold_surf = font.render(f"金币 {player.gold}", True, COLORS['GOLD'])
-                self.screen.blit(gold_surf, (gold_right - gold_surf.get_width(), y0))
+                gx = gold_right - gold_surf.get_width()
+                gold_left = gx
+                self.screen.blit(gold_surf, (gx, y0))
+
+            # 状态效果紧跟名字显示在同一行，超出可用宽度时自动折叠
+            status_x = x + name_surf.get_width() + 8
+            status_max_w = max(0, gold_left - 6 - status_x)
+            self._draw_status_effects(player, status_x,
+                                      y0 + (name_row_h - small_font.get_height()) // 2,
+                                      small_font, 'horizontal', max_width=status_max_w)
 
             y = y0 + name_row_h + gap
             draw_health_bar(self.screen, x, y, block_w, bar_h_px,
@@ -133,8 +182,9 @@ class BattleUIMixin:
             exp_text = small_font.render(f"EXP {player.exp}/{player.exp_to_next}", True, COLORS['WHITE'])
             self.screen.blit(exp_text, exp_text.get_rect(center=(x + block_w // 2, y + exp_h // 2)))
 
-        # 中间楼层信息(地区刷怪时附带地区名)
+        # 中央信息栏：楼层+速度 / BOSS 登场台词 / 敌方意图 / 上场统计
         if game_state:
+            battle_active = getattr(game_state, 'battle_active', False)
             floor_label = f"第 {game_state.dungeon_floor} 层"
             try:
                 from world_map import get_active_region_id, get_region
@@ -143,63 +193,97 @@ class BattleUIMixin:
                     floor_label += f" · {get_region(rid)['name']}"
             except Exception:
                 pass
-            floor_surf = font.render(floor_label, True, COLORS['FLOOR_GRAY'])
-            floor_rect = floor_surf.get_rect(center=(self.width // 2, y0 + font.get_height() // 2))
-            self.screen.blit(floor_surf, floor_rect)
-            # 战斗速度快捷切换(1x/2x/3x), 战斗中点击即可循环切换
-            if getattr(game_state, 'battle_active', False):
+            speed_surf = None
+            if battle_active:
                 from utils import get_battle_speed
                 speed = get_battle_speed(game_state.settings)
                 speed_surf = small_font.render(f"速度 {speed}x", True, COLORS['CYAN'])
-                speed_rect = speed_surf.get_rect(midleft=(floor_rect.right + int(self.width * 0.012),
-                                                          floor_rect.centery))
+            speed_pill_w = (speed_surf.get_width() + 10) if speed_surf else 0
+            floor_max_w = max(40, center_w - 20 - (speed_pill_w + 8 if speed_surf else 0))
+            floor_surf = font.render(theme.truncate_text(floor_label, font, floor_max_w),
+                                     True, COLORS['FLOOR_GRAY'])
+            total_w = floor_surf.get_width() + ((speed_pill_w + 8) if speed_surf else 0)
+            start_x = center_left + max(6, (center_w - total_w) // 2)
+            floor_rect = floor_surf.get_rect(midleft=(start_x, y0 + font.get_height() // 2))
+            self.screen.blit(floor_surf, floor_rect)
+            # 战斗速度快捷切换(1x/2x/3x), 战斗中点击即可循环切换
+            if speed_surf:
+                speed_rect = speed_surf.get_rect(midleft=(floor_rect.right + 8, floor_rect.centery))
                 speed_rect.inflate_ip(10, 4)
-                speed_rect.clamp_ip(pygame.Rect(4, 2, self.width - 8, bar_h - 4))
+                speed_rect.clamp_ip(center_panel.inflate(-4, -2))
                 game_state.ui_battle_speed_rect = speed_rect
-                pygame.draw.rect(self.screen, theme.CARD_ELEVATED, speed_rect,
+                pygame.draw.rect(self.screen, theme.CARD, speed_rect,
                                  border_radius=theme.radius(theme.RADIUS_SM))
                 pygame.draw.rect(self.screen, theme.BORDER_STRONG, speed_rect, 1,
                                  border_radius=theme.radius(theme.RADIUS_SM))
                 self.screen.blit(speed_surf, speed_surf.get_rect(center=speed_rect.center))
             else:
                 game_state.ui_battle_speed_rect = None
-            # 非战斗状态展示上一场战斗统计(总伤害/承伤/治疗/最高连击)
-            if not getattr(game_state, 'battle_active', False):
+            row_y = y0 + font.get_height() + 4
+            # BOSS 战前登场台词（前 2 回合展示）：独立卡片 + 最多两行换行
+            boss_line = getattr(game_state, 'boss_dialogue', None)
+            show_dialogue = bool(boss_line and battle_active
+                                 and getattr(game_state, 'turn_count', 0) <= 2)
+            if show_dialogue:
+                speaker = str(boss_line.get('speaker', 'BOSS') or 'BOSS')
+                line_text = str(boss_line.get('text', '') or '')
+                # 台词已包含说话者名字时去除重复前缀
+                if line_text.startswith(speaker):
+                    line_text = line_text[len(speaker):].lstrip(' ：:，,')
+                display_text = f"{speaker}：{line_text}" if line_text else speaker
+                lines = self._wrap_topbar_text(display_text, small_font,
+                                               max(40, center_w - 28), max_lines=2)
+                line_h = small_font.get_height() + 1
+                box_h = len(lines) * line_h + 5
+                box_rect = pygame.Rect(center_left + 6, row_y, center_w - 12, box_h)
+                pygame.draw.rect(self.screen, (46, 30, 28), box_rect, border_radius=4)
+                pygame.draw.rect(self.screen, (190, 120, 95), box_rect, 1, border_radius=4)
+                pygame.draw.rect(self.screen, (255, 170, 90),
+                                 (box_rect.x + 2, box_rect.y + 3, 3, box_rect.height - 6),
+                                 border_radius=2)
+                for i, line in enumerate(lines):
+                    line_surf = small_font.render(line, True, (255, 218, 170))
+                    self.screen.blit(line_surf, (box_rect.x + 10, box_rect.y + 2 + i * line_h))
+                row_y = box_rect.bottom + 3
+
+            # 敌方意图预告(普通/精英为下回合实际行动, BOSS为阶段与技能预告)
+            intent = None
+            if (enemy and enemy.is_alive and battle_active
+                    and hasattr(enemy, 'get_intent_label')):
+                intent = enemy.get_intent_label()
+            if intent:
+                danger = any(k in intent for k in ('BOSS', '狂暴', '重击'))
+                intent_color = (255, 140, 110) if danger else (255, 220, 150)
+                prefix = "⚠ 敌方意图: " if danger else "敌方意图: "
+                intent_text = theme.truncate_text(prefix + intent, small_font,
+                                                  max(40, center_w - 26))
+                intent_surf = small_font.render(intent_text, True, intent_color)
+                pill_w = min(center_w - 12, intent_surf.get_width() + 14)
+                pill_h = small_font.get_height() + 4
+                pill_y = min(row_y, max(center_panel.top + 2,
+                                        center_panel.bottom - pill_h - 2))
+                pill_rect = pygame.Rect(center_left + (center_w - pill_w) // 2,
+                                        pill_y, pill_w, pill_h)
+                pygame.draw.rect(self.screen, (28, 32, 48), pill_rect, border_radius=4)
+                pygame.draw.rect(self.screen, intent_color, pill_rect, 1, border_radius=4)
+                self.screen.blit(intent_surf, intent_surf.get_rect(center=pill_rect.center))
+            elif not battle_active:
+                # 非战斗状态展示上一场战斗统计(总伤害/承伤/治疗/最高连击)
                 last_stats = getattr(game_state, 'last_battle_stats', None) or {}
                 if last_stats:
                     stat_text = (f"上场统计：伤害 {last_stats.get('damage_dealt', 0)} · "
                                  f"承伤 {last_stats.get('damage_taken', 0)} · "
                                  f"治疗 {last_stats.get('healing_done', 0)} · "
                                  f"最高连击 {last_stats.get('max_combo', 0)}")
-                    stat_text = theme.truncate_text(stat_text, small_font, int(self.width * 0.56))
+                    stat_text = theme.truncate_text(stat_text, small_font,
+                                                    max(40, center_w - 16))
                     stat_surf = small_font.render(stat_text, True, (150, 220, 255))
                     self.screen.blit(stat_surf, stat_surf.get_rect(
-                        center=(self.width // 2, y0 + font.get_height() + 4)))
-            # BOSS 战前登场台词横幅（前 2 回合展示）
-            boss_line = getattr(game_state, 'boss_dialogue', None)
-            if (boss_line and getattr(game_state, 'battle_active', False)
-                    and getattr(game_state, 'turn_count', 0) <= 2):
-                line_text = f"{boss_line.get('speaker', 'BOSS')}：「{boss_line.get('text', '')}」"
-                line_text = theme.truncate_text(line_text, small_font, int(self.width * 0.56))
-                line_surf = small_font.render(line_text, True, (255, 210, 150))
-                line_rect = line_surf.get_rect(center=(self.width // 2, y0 + font.get_height() + 4))
-                bg_rect = line_rect.inflate(16, 6)
-                pygame.draw.rect(self.screen, (40, 26, 24), bg_rect, border_radius=6)
-                pygame.draw.rect(self.screen, (200, 120, 90), bg_rect, 1, border_radius=6)
-                self.screen.blit(line_surf, line_rect)
-            # 敌方意图预告(普通/精英为下回合实际行动, BOSS为阶段与技能预告)
-            if enemy and enemy.is_alive and getattr(game_state, 'battle_active', False) and hasattr(enemy, 'get_intent_label'):
-                intent = enemy.get_intent_label()
-                if intent:
-                    danger = any(k in intent for k in ('BOSS', '狂暴', '重击'))
-                    intent_color = (255, 140, 110) if danger else (255, 220, 150)
-                    intent_surf = small_font.render(f"敌方意图: {intent}", True, intent_color)
-                    self.screen.blit(intent_surf, intent_surf.get_rect(
-                        center=(self.width // 2, y0 + font.get_height() + 4)))
+                        midtop=(center_left + center_w // 2, row_y)))
 
         if enemy and enemy.is_alive:
             ex = self.width - pad_x - block_w
-            enemy_name = f"◆ {enemy.name} Lv.{enemy.level}"
+            enemy_name = theme.truncate_text(f"◆ {enemy.name} Lv.{enemy.level}", font, block_w)
             enemy_name_surf = font.render(enemy_name, True, COLORS['ENEMY_NAME'])
             self.screen.blit(enemy_name_surf, (ex, y0))
 
@@ -211,7 +295,8 @@ class BattleUIMixin:
                 draw_health_bar(self.screen, ex, y, block_w, bar_h_px,
                                enemy.mp, enemy.max_mp, COLORS['MP_BLUE'], COLORS['DARK_BLUE'])
                 y += bar_h_px + gap
-            self._draw_status_effects(enemy, ex, y, small_font, 'horizontal')
+            self._draw_status_effects(enemy, ex, y, small_font, 'horizontal',
+                                      max_width=block_w)
 
     def draw_battle_area(self, player, enemy, game_state, delta_time=0):
         """绘制战斗区域"""
@@ -582,27 +667,33 @@ class BattleUIMixin:
             self.screen.blit(text_surf, (10, y))
             y += line_h
 
-    def _draw_status_effects(self, entity, x, y, font, layout='vertical'):
-        """通用状态效果渲染：支持垂直/水平布局"""
-        offset = 0
+    def _draw_status_effects(self, entity, x, y, font, layout='vertical', max_width=None):
+        """通用状态效果渲染：支持垂直/水平布局；水平布局可限制宽度并折叠溢出项。"""
         step = max(int(self.height * 0.022), font.get_height() + 2) if layout == 'vertical' else 0
+        items = []
         if hasattr(entity, 'shield') and entity.shield > 0:
-            sh_surf = font.render(f"盾{entity.shield}", True, COLORS['SHIELD_BLUE'])
-            self.screen.blit(sh_surf, (x + offset, y))
-            if layout == 'vertical':
-                y += step
-            else:
-                offset += sh_surf.get_width() + 10
+            items.append((f"盾{entity.shield}", COLORS['SHIELD_BLUE']))
         for b in getattr(entity, 'buffs', []):
             icon_info = self.STATUS_ICONS.get(b['type'])
             if icon_info:
-                txt = f"{icon_info[0]}({b['duration']})"
-                b_surf = font.render(txt, True, icon_info[1])
-                self.screen.blit(b_surf, (x + offset, y))
-                if layout == 'vertical':
-                    y += step
-                else:
-                    offset += b_surf.get_width() + 10
+                items.append((f"{icon_info[0]}({b['duration']})", icon_info[1]))
+        if layout == 'vertical':
+            for i, (txt, color) in enumerate(items):
+                self.screen.blit(font.render(txt, True, color), (x, y + i * step))
+            return
+        offset = 0
+        gap = 6
+        for i, (txt, color) in enumerate(items):
+            surf = font.render(txt, True, color)
+            remaining = None if max_width is None else max_width - offset
+            if remaining is not None and surf.get_width() > remaining:
+                more = len(items) - i
+                more_surf = font.render(f"+{more}", True, COLORS['LIGHT_GRAY'])
+                if more_surf.get_width() <= remaining:
+                    self.screen.blit(more_surf, (x + offset, y))
+                break
+            self.screen.blit(surf, (x + offset, y))
+            offset += surf.get_width() + gap
 
     def draw_skill_detail(self, game_state):
         """在战斗区域底部绘制半透明技能信息面板，不占用日志区域"""
