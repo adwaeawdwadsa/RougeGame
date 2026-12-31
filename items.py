@@ -1337,6 +1337,12 @@ def use_item(player, item):
         return False, "该物品不可使用"
     if item.get('category') == 'blueprint':
         return False, "锻造图纸需在锻造系统中使用"
+    if item.get('category') == 'chest':
+        try:
+            import sounds
+            sounds.play('chest')
+        except Exception:
+            pass
 
     effect = item.get('effect', {})
     name = item.get('name', '物品')
@@ -2047,18 +2053,28 @@ def _freeze_value(value):
 
 
 def load_equipment_preset(player, preset_index):
-    """切换装备预设：穿戴预设快照并保持预设不变。
-
-    为防复制物品：若预设中的装备原件仍在背包/仓库，会先消耗对应原件；
-    切换前的旧装备放回背包（与新装备完全相同的直接替换，不重复入包）。
-    """
-    import copy
+    """切换装备预设：穿戴预设快照并保持预设不变。"""
     presets = _ensure_equipment_presets(player)
     if not (0 <= preset_index < len(presets)):
         return False, "预设编号无效"
     preset = presets[preset_index]
     if not isinstance(preset, dict) or not any(preset.values()):
         return False, f"装备预设 {preset_index + 1} 为空，请先保存"
+    ok, msg = apply_equipment_snapshot(player, preset)
+    if not ok:
+        return False, msg
+    return True, f"已切换装备预设 {preset_index + 1}"
+
+
+def apply_equipment_snapshot(player, preset):
+    """应用装备快照（配装预设与装备预设共用）。
+
+    为防复制物品：若预设中的装备原件仍在背包/仓库，会先消耗对应原件；
+    切换前的旧装备放回背包（与新装备完全相同的直接替换，不重复入包）。
+    """
+    import copy
+    if not isinstance(preset, dict):
+        return False, "装备预设数据无效"
     current = getattr(player, 'equipped_items', None) or {}
     inventory = getattr(player, 'inventory', None)
     if inventory is None:
@@ -2121,7 +2137,7 @@ def load_equipment_preset(player, preset_index):
             new_equipped[slot] = None
     player.equipped_items = new_equipped
     _refresh_set_bonuses(player)
-    return True, f"已切换装备预设 {preset_index + 1}"
+    return True, "已切换装备"
 
 
 def unequip_item(player, slot_name):

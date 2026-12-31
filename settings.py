@@ -18,7 +18,7 @@ else:
     DATA_DIR = BASE_DIR
 
 # 游戏版本号（语义化版本：主版本.次版本.修订号）
-GAME_VERSION = "1.4.0"
+GAME_VERSION = "1.5.0"
 
 # 窗口设置
 SCREEN_WIDTH = 1280
@@ -150,6 +150,9 @@ GAME_SETTINGS = {
     'window_mode': 0,        # 窗口模式索引: 0-窗口, 1-全屏窗口, 2-全屏
     'show_fps': False,       # 显示帧率
     'battle_animation': True, # 战斗动画
+    'battle_speed': 1,       # 战斗速度倍率: 1 / 2 / 3
+    'reduce_flash': False,   # 减少闪烁与淡入过渡
+    'high_contrast': False,  # 高对比度界面
 }
 
 # 设置配置文件路径（可写，使用 DATA_DIR）

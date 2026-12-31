@@ -87,6 +87,10 @@ class GameState:
         self.running = True
         self.battle_floating_texts = []  # 战斗伤害飘字(每场战斗清空)
         self.battle_effects = []  # 战斗特效动画队列(每场战斗清空)
+        self.battle_stats = self._new_battle_stats()  # 本场战斗统计
+        self.last_battle_stats = {}  # 上一场战斗统计(供战后展示)
+        self.last_battle_was_region = False  # 上一场是否为地区刷怪胜利(用于"再来一场")
+        self.ui_battle_speed_rect = None
         # 联机治疗目标选择状态（本地UI使用）
         self.heal_target_choices = []
         self.heal_target_index = 0
@@ -195,6 +199,7 @@ class GameState:
         self.bestiary_tab = 'enemy'       # 图鉴当前Tab: enemy/boss/item
         self.bestiary_scroll = 0          # 图鉴滚动
         self.bestiary_filter = 'recorded' # 图鉴筛选: recorded/all/unrecorded
+        self.bestiary_region = 'all'      # 图鉴地区筛选: all/main/forest/...
         
         # 战斗统计
         self.total_kills = 0
@@ -257,6 +262,41 @@ class GameState:
         self.ending_type = None       # None / 'normal' / 'true'
         self._ending_shown = False    # 本局是否已触发过通关结局(只触发一次)
         self._run_recorded = False    # 本局模式成绩是否已记录(防止重复记录)
+
+    # ===== 战斗统计 =====
+
+    @staticmethod
+    def _new_battle_stats():
+        return {'damage_dealt': 0, 'damage_taken': 0, 'healing_done': 0, 'max_combo': 0}
+
+    def reset_battle_stats(self):
+        """开始新一场战斗时清空本场统计。"""
+        self.battle_stats = self._new_battle_stats()
+
+    def record_battle_damage_dealt(self, amount):
+        if self.battle_active and amount and amount > 0:
+            self.battle_stats['damage_dealt'] = int(self.battle_stats.get('damage_dealt', 0)) + int(amount)
+
+    def record_battle_damage_taken(self, amount):
+        if self.battle_active and amount and amount > 0:
+            self.battle_stats['damage_taken'] = int(self.battle_stats.get('damage_taken', 0)) + int(amount)
+
+    def record_battle_heal(self, amount):
+        if self.battle_active and amount and amount > 0:
+            self.battle_stats['healing_done'] = int(self.battle_stats.get('healing_done', 0)) + int(amount)
+
+    def record_battle_combo(self, combo):
+        if self.battle_active and combo and combo > self.battle_stats.get('max_combo', 0):
+            self.battle_stats['max_combo'] = int(combo)
+
+    def finalize_battle_stats(self):
+        """战斗结束时封存本场统计并返回统计字典。"""
+        stats = dict(self._new_battle_stats())
+        stats.update(getattr(self, 'battle_stats', None) or {})
+        stats['max_combo'] = max(int(stats.get('max_combo', 0) or 0),
+                                 int(getattr(self, 'current_combo', 0) or 0))
+        self.last_battle_stats = stats
+        return stats
 
     def record_mode_result(self):
         """记录当前对局的模式成绩(无尽/每日/混沌), 每局仅记录一次。"""
@@ -796,6 +836,8 @@ class GameState:
             self.active_menu = 'action'
             self.selected_action = 0
             self.battle_effects = []  # 清空上一场战斗残留特效
+            self.reset_battle_stats()
+            self.last_battle_was_region = False
             self.heal_target_choices = []
             self.heal_target_index = 0
             self.heal_pending_skill_index = None
@@ -827,6 +869,12 @@ class GameState:
                 trait_name = getattr(self.current_enemy, 'elite_trait_name', '')
                 if trait_name:
                     self.add_log(f"精英特性：{trait_name}", (255, 180, 80))
+            if getattr(self.current_enemy, 'is_boss', False):
+                try:
+                    import sounds
+                    sounds.play('boss_intro')
+                except Exception:
+                    pass
             # 重置战斗循环状态
             if self._combat_loop:
                 self._combat_loop.reset()
@@ -877,6 +925,8 @@ class GameState:
             self.active_menu = 'action'
             self.selected_action = 0
             self.battle_effects = []
+            self.reset_battle_stats()
+            self.last_battle_was_region = False
             self.heal_target_choices = []
             self.heal_target_index = 0
             self.heal_pending_skill_index = None
@@ -918,6 +968,11 @@ class GameState:
         self.pending_random_event = event
         self.selected_room_index = 0
         self.active_menu = 'random_event'
+        try:
+            import sounds
+            sounds.play('discovery')
+        except Exception:
+            pass
         self.add_log(f"【随机事件】{event.title}", (255, 200, 100))
         self.add_log(event.desc, (200, 200, 255))
 
@@ -1290,6 +1345,14 @@ class GameState:
         # 记录最高连击(无论胜负都更新, 否则失败场次的连击不会计入成就)
         if self.current_combo > self.max_combo_reached:
             self.max_combo_reached = self.current_combo
+
+        # 封存本场战斗统计并输出摘要(总伤害/承伤/治疗/最高连击)
+        stats = self.finalize_battle_stats()
+        if any(stats.get(k, 0) for k in ('damage_dealt', 'damage_taken', 'healing_done', 'max_combo')):
+            self.add_log(
+                f"【战斗统计】造成伤害 {stats.get('damage_dealt', 0)} · 承受伤害 {stats.get('damage_taken', 0)}"
+                f" · 治疗 {stats.get('healing_done', 0)} · 最高连击 {stats.get('max_combo', 0)}",
+                (150, 220, 255))
         
         if victory:
             try:
@@ -1316,6 +1379,7 @@ class GameState:
             region_id = self._get_active_region_id()
             in_region = region_id != 'main'
             region = self._get_active_region() if in_region else {}
+            self.last_battle_was_region = bool(in_region)
 
             # 难度加成：经验 × player_exp 系数；金币 × player_gold 系数（再乘天赋加成）
             actual_exp = int(enemy.exp_reward * diff_mod.get('player_exp', 1.0) * combo_mult)
@@ -1596,6 +1660,7 @@ class GameState:
             except Exception:
                 pass
             self.add_log("战斗失败...", (255, 50, 50))
+            self.last_battle_was_region = False
             self.game_over = True
             self.current_combo = 0
             self.combo_timer = 0
@@ -1644,6 +1709,7 @@ class GameState:
                 self.in_battle = False
                 self.active_menu = None
                 self.current_enemy = None
+                self.last_battle_was_region = False
                 self._boss_chamber_active = False
                 # 逃跑后清理战斗内临时状态, 避免竞技场奖励/连击计数泄漏到后续战斗
                 self._in_arena = False

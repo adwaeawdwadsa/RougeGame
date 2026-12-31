@@ -704,10 +704,13 @@ class UIRenderer(BattleUIMixin, MenuUIMixin, InventoryUIMixin, ProgressUIMixin, 
         speed_mode = getattr(game_state, 'settings', {}).get('text_speed', 'normal')
         speed_factor = {'slow': 1.6, 'normal': 1.0, 'fast': 0.5}.get(speed_mode, 1.0)
         self._fade_duration = max(40, int(120 * speed_factor))
-        fade_key = (game_state.state, game_state.active_menu)
-        if fade_key != self._fade_key:
-            self._fade_key = fade_key
-            self._fade_start = pygame.time.get_ticks()
+        if getattr(game_state, 'settings', {}).get('reduce_flash', False):
+            self._fade_key = None
+        else:
+            fade_key = (game_state.state, game_state.active_menu)
+            if fade_key != self._fade_key:
+                self._fade_key = fade_key
+                self._fade_start = pygame.time.get_ticks()
         if game_state.state == 'main_menu':
             self.draw_main_menu(game_state.main_menu_selection, game_state)
             return
@@ -933,6 +936,20 @@ class UIRenderer(BattleUIMixin, MenuUIMixin, InventoryUIMixin, ProgressUIMixin, 
         pressed = None
         if self.pressed_action is not None and now - self.pressed_time < 150:
             pressed = self.pressed_action
+        hovered_action = None
+        for btn in self.buttons:
+            rect = btn['rect']
+            if rect.collidepoint(mouse_pos):
+                hovered_action = btn.get('action')
+                break
+        if hovered_action != getattr(self, '_last_hover_action', None):
+            self._last_hover_action = hovered_action
+            if hovered_action:
+                try:
+                    import sounds
+                    sounds.play('ui_hover')
+                except Exception:
+                    pass
         for btn in self.buttons:
             rect = btn['rect']
             if not rect.collidepoint(mouse_pos) and btn.get('action') != pressed:

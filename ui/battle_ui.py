@@ -144,7 +144,37 @@ class BattleUIMixin:
             except Exception:
                 pass
             floor_surf = font.render(floor_label, True, COLORS['FLOOR_GRAY'])
-            self.screen.blit(floor_surf, floor_surf.get_rect(center=(self.width // 2, y0 + font.get_height() // 2)))
+            floor_rect = floor_surf.get_rect(center=(self.width // 2, y0 + font.get_height() // 2))
+            self.screen.blit(floor_surf, floor_rect)
+            # 战斗速度快捷切换(1x/2x/3x), 战斗中点击即可循环切换
+            if getattr(game_state, 'battle_active', False):
+                from utils import get_battle_speed
+                speed = get_battle_speed(game_state.settings)
+                speed_surf = small_font.render(f"速度 {speed}x", True, COLORS['CYAN'])
+                speed_rect = speed_surf.get_rect(midleft=(floor_rect.right + int(self.width * 0.012),
+                                                          floor_rect.centery))
+                speed_rect.inflate_ip(10, 4)
+                speed_rect.clamp_ip(pygame.Rect(4, 2, self.width - 8, bar_h - 4))
+                game_state.ui_battle_speed_rect = speed_rect
+                pygame.draw.rect(self.screen, theme.CARD_ELEVATED, speed_rect,
+                                 border_radius=theme.radius(theme.RADIUS_SM))
+                pygame.draw.rect(self.screen, theme.BORDER_STRONG, speed_rect, 1,
+                                 border_radius=theme.radius(theme.RADIUS_SM))
+                self.screen.blit(speed_surf, speed_surf.get_rect(center=speed_rect.center))
+            else:
+                game_state.ui_battle_speed_rect = None
+            # 非战斗状态展示上一场战斗统计(总伤害/承伤/治疗/最高连击)
+            if not getattr(game_state, 'battle_active', False):
+                last_stats = getattr(game_state, 'last_battle_stats', None) or {}
+                if last_stats:
+                    stat_text = (f"上场统计：伤害 {last_stats.get('damage_dealt', 0)} · "
+                                 f"承伤 {last_stats.get('damage_taken', 0)} · "
+                                 f"治疗 {last_stats.get('healing_done', 0)} · "
+                                 f"最高连击 {last_stats.get('max_combo', 0)}")
+                    stat_text = theme.truncate_text(stat_text, small_font, int(self.width * 0.56))
+                    stat_surf = small_font.render(stat_text, True, (150, 220, 255))
+                    self.screen.blit(stat_surf, stat_surf.get_rect(
+                        center=(self.width // 2, y0 + font.get_height() + 4)))
             # 敌方意图预告(普通/精英为下回合实际行动, BOSS为阶段与技能预告)
             if enemy and enemy.is_alive and getattr(game_state, 'battle_active', False) and hasattr(enemy, 'get_intent_label'):
                 intent = enemy.get_intent_label()
@@ -382,6 +412,8 @@ class BattleUIMixin:
         except Exception:
             return
         from game_clock import now_ms
+        from utils import get_battle_speed
+        speed = get_battle_speed(game_state.settings)
         now = now_ms()
         window_scale = max(0.5, self.height / 720.0)
         alive = []
@@ -394,7 +426,7 @@ class BattleUIMixin:
             if not frames:
                 continue
             fps = max(1, int(cfg.get('fps', 30)))
-            elapsed = max(0, now - entry.get('start_time', now))
+            elapsed = max(0, now - entry.get('start_time', now)) * speed
             if elapsed >= len(frames) * 1000.0 / fps:
                 continue
             alive.append(entry)
@@ -420,11 +452,13 @@ class BattleUIMixin:
             game_state.battle_floating_texts = []
             return
         from game_clock import now_ms
+        from utils import get_battle_speed
+        speed = get_battle_speed(game_state.settings)
         now = now_ms()
         duration = 800
         alive = []
         for t in texts:
-            elapsed = now - t.get('start_time', now)
+            elapsed = (now - t.get('start_time', now)) * speed
             if elapsed >= duration:
                 continue
             alive.append(t)
@@ -478,6 +512,9 @@ class BattleUIMixin:
         # 文字速度设置: 控制最新一条日志的打字机显示速度(fast 直接完整显示)
         text_speed = game_state.settings.get('text_speed', 'normal')
         chars_per_sec = {'slow': 22, 'normal': 60, 'fast': 0}.get(text_speed, 60)
+        if chars_per_sec > 0:
+            from utils import get_battle_speed
+            chars_per_sec *= get_battle_speed(game_state.settings)
         if messages:
             anim_key = (len(messages), messages[-1][0], messages[-1][1])
             now = pygame.time.get_ticks()
@@ -813,6 +850,14 @@ class BattleUIMixin:
                 ("[A] 成就",        COLORS['ATK_UP'],       'achievement'),
                 ("[V] 转生",        (255, 150, 200),       'rebirth'),
             ]
+            # 地区战斗胜利后可一键"再来一场"继续刷怪
+            if getattr(game_state, 'last_battle_was_region', False):
+                try:
+                    from world_map import get_active_region_id
+                    if get_active_region_id(game_state) != 'main':
+                        btn_texts.insert(1, ("[F] 再来一场", (255, 220, 120), 'again'))
+                except Exception:
+                    pass
             # 入口排布: >16 项时使用小字体 8 列 3 行, 保证全部落在底部行动栏内
             if len(btn_texts) > 16:
                 font = small_font

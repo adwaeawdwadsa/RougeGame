@@ -37,6 +37,42 @@ GOLD_SOFT = (66, 54, 26)
 PURPLE = (190, 152, 255)
 PURPLE_SOFT = (52, 38, 86)
 
+# 高对比度模式：提高文字/边框/卡片明暗差，保持语义色相不变
+_DEFAULT_TOKENS = {
+    'BG': BG, 'CARD': CARD, 'CARD_ELEVATED': CARD_ELEVATED, 'CARD_HOVER': CARD_HOVER,
+    'POPOVER': POPOVER, 'MUTED': MUTED, 'MUTED_FG': MUTED_FG, 'FOREGROUND': FOREGROUND,
+    'BORDER': BORDER, 'BORDER_STRONG': BORDER_STRONG, 'INPUT_BG': INPUT_BG, 'RING': RING,
+    'SUCCESS': SUCCESS, 'WARNING': WARNING, 'DESTRUCTIVE': DESTRUCTIVE, 'INFO': INFO,
+    'GOLD': GOLD, 'PURPLE': PURPLE,
+}
+_HIGH_CONTRAST_TOKENS = {
+    'BG': (0, 0, 0),
+    'CARD': (16, 18, 28),
+    'CARD_ELEVATED': (26, 30, 46),
+    'CARD_HOVER': (38, 44, 66),
+    'POPOVER': (18, 20, 32),
+    'MUTED': (44, 48, 72),
+    'MUTED_FG': (206, 214, 236),
+    'FOREGROUND': (255, 255, 255),
+    'BORDER': (130, 140, 180),
+    'BORDER_STRONG': (196, 206, 240),
+    'INPUT_BG': (6, 8, 14),
+    'RING': (190, 214, 255),
+    'SUCCESS': (140, 255, 196),
+    'WARNING': (255, 214, 120),
+    'DESTRUCTIVE': (255, 128, 128),
+    'INFO': (160, 224, 255),
+    'GOLD': (255, 220, 130),
+    'PURPLE': (214, 184, 255),
+}
+
+
+def apply_high_contrast(enabled):
+    """切换高对比度主题(立即生效, 影响后续绘制的语义色)。"""
+    tokens = _HIGH_CONTRAST_TOKENS if enabled else _DEFAULT_TOKENS
+    globals().update(tokens)
+    return bool(enabled)
+
 # 圆角刻度（px @720p，按 UI 缩放）
 RADIUS_SM = 6
 RADIUS_MD = 10

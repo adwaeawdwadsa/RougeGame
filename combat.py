@@ -140,6 +140,8 @@ class CombatSystem:
         else:
             game_state.current_combo = max(0, game_state.current_combo - 1)
         game_state.max_combo_reached = max(game_state.max_combo_reached, game_state.current_combo)
+        if hasattr(game_state, 'record_battle_combo'):
+            game_state.record_battle_combo(game_state.current_combo)
         return game_state.current_combo
     
     @staticmethod
@@ -182,6 +184,8 @@ class CombatSystem:
             game_state.current_combo = min(cap, game_state.current_combo + 1)
             game_state.combo_timer = 3
         game_state.max_combo_reached = max(game_state.max_combo_reached, game_state.current_combo)
+        if hasattr(game_state, 'record_battle_combo'):
+            game_state.record_battle_combo(game_state.current_combo)
 
         crit_str = " 暴击!" if is_crit else ""
         double_str = " 连击!" if is_double else ""
@@ -301,7 +305,18 @@ class CombatSystem:
                 if cd > 0:
                     message = f"{message}（冷却 {cd} 回合）"
             game_state.add_log(message)
-            sounds.play('skill')
+            skill_type = ''
+            try:
+                skill_type = player.skills[skill_index].get('type', '')
+            except (AttributeError, IndexError, TypeError):
+                skill_type = ''
+            element_sound = {
+                'fire': 'skill_fire', 'ice': 'skill_ice', 'lightning': 'skill_lightning',
+                'poison': 'skill_poison', 'poison_damage': 'skill_poison',
+                'shadow': 'skill_shadow', 'drain': 'skill_shadow',
+                'debuff_damage': 'skill_shadow',
+            }.get(skill_type)
+            sounds.play(element_sound or 'skill')
             if skill_result and skill_result.get('is_crit'):
                 sounds.play('crit')
             skill_fx = _choose_skill_effect(player, skill_index, skill_result)

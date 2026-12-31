@@ -1080,6 +1080,9 @@ class MenuUIMixin:
             {'name': '界面大小', 'key': 'screen_size', 'type': 'screen_size'},
             {'name': '显示帧率', 'key': 'show_fps', 'type': 'toggle'},
             {'name': '战斗动画', 'key': 'battle_animation', 'type': 'toggle'},
+            {'name': '战斗速度', 'key': 'battle_speed', 'type': 'choice', 'options': ['1x', '2x', '3x']},
+            {'name': '减少闪烁', 'key': 'reduce_flash', 'type': 'toggle'},
+            {'name': '高对比度', 'key': 'high_contrast', 'type': 'toggle'},
             {'name': '自动保存', 'key': 'auto_save', 'type': 'toggle'},
             {'name': '显示提示', 'key': 'show_tips', 'type': 'toggle'},
         ]
@@ -1173,6 +1176,10 @@ class MenuUIMixin:
                     option_values = ['slow', 'normal', 'fast']
                     current_idx = option_values.index(value) if value in option_values else 1
                     choice_surf = font.render(options[current_idx], True, COLORS['GOLD'])
+                elif item['key'] == 'battle_speed':
+                    from utils import get_battle_speed
+                    speed = get_battle_speed(game_state.settings)
+                    choice_surf = font.render(f"{speed}x", True, COLORS['GOLD'])
                 elif item['key'] == 'music_source':
                     label_map = {'bgm': '游戏配乐', 'off': '关闭', 'local': '本地音乐库',
                                  'netease': '网易云音乐(登录)', 'external': '外部控制(仅外部客户端)'}

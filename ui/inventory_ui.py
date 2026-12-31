@@ -772,6 +772,10 @@ class InventoryUIMixin:
             ("读预设1", 'equip_preset_load_0', (40, 56, 92), (112, 148, 224)),
             ("存预设2", 'equip_preset_save_1', (38, 68, 52), (96, 178, 126)),
             ("读预设2", 'equip_preset_load_1', (40, 56, 92), (112, 148, 224)),
+            ("存配装1", 'loadout_preset_save_0', (54, 44, 84), (162, 130, 240)),
+            ("读配装1", 'loadout_preset_load_0', (44, 52, 96), (130, 164, 240)),
+            ("存配装2", 'loadout_preset_save_1', (54, 44, 84), (162, 130, 240)),
+            ("读配装2", 'loadout_preset_load_1', (44, 52, 96), (130, 164, 240)),
             ("一键最优装备", 'equip_auto_best', (86, 64, 28), (222, 174, 92)),
         ]
         tool_btn_ws = [tool_font.size(label)[0] + int(22 * k) for label, _, _, _ in tool_defs]

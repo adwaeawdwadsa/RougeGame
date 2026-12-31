@@ -615,6 +615,7 @@ def _player_to_dict(p):
         'rune_shards': int(getattr(p, 'rune_shards', 0) or 0),
         'equipment_presets': _presets_to_list(getattr(p, 'equipment_presets', None)),
         'rune_presets': _presets_to_list(getattr(p, 'rune_presets', None)),
+        'loadout_presets': _presets_to_list(getattr(p, 'loadout_presets', None)),
         'region_reputation': {str(k): int(v) for k, v in (getattr(p, 'region_reputation', {}) or {}).items()},
         'region_boss_defeated': {str(k): int(v) for k, v in (getattr(p, 'region_boss_defeated', {}) or {}).items()},
         'relics': list(getattr(p, 'relics', []) or []),
@@ -838,5 +839,11 @@ def _player_from_dict(d):
         for i, preset in enumerate(raw_rune_presets[:2]):
             if isinstance(preset, list) and preset:
                 p.rune_presets[i] = [copy.deepcopy(r) for r in preset if isinstance(r, dict)]
+    p.loadout_presets = [None, None]
+    raw_loadout_presets = d.get('loadout_presets')
+    if isinstance(raw_loadout_presets, list):
+        for i, preset in enumerate(raw_loadout_presets[:2]):
+            if isinstance(preset, dict) and any(preset.values()):
+                p.loadout_presets[i] = copy.deepcopy(preset)
 
     return True, p

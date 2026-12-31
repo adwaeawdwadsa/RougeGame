@@ -80,6 +80,87 @@ def normalize_enemy_name(name):
     return analyze_enemy_name(name)[0]
 
 
+# ===== 地区筛选 / 掉落来源 =====
+
+BESTIARY_REGION_ORDER = ('all', 'main', 'forest', 'volcano', 'tundra', 'highland', 'crypt')
+BESTIARY_REGION_NAMES = {
+    'all': '全部地区',
+    'main': '试炼主塔',
+    'forest': '幽暗森林',
+    'volcano': '熔火深渊',
+    'tundra': '霜寂雪原',
+    'highland': '雷鸣高地',
+    'crypt': '暗影墓园',
+}
+
+
+def get_enemy_region_map():
+    """返回 {图鉴基础名: {地区id...}}，来源为世界地图地区敌人池与地区首领。"""
+    mapping = {}
+    try:
+        from character import ENEMY_CONFIG
+        from world_map import REGIONS
+        for rid, region in (REGIONS or {}).items():
+            if rid == 'main':
+                continue
+            for img in (region.get('enemy_pool') or []):
+                cfg = ENEMY_CONFIG.get(img) or {}
+                name = normalize_enemy_name(cfg.get('name', ''))
+                if name:
+                    mapping.setdefault(name, set()).add(rid)
+            mini_boss = region.get('mini_boss') or {}
+            boss_name = normalize_enemy_name(mini_boss.get('name', ''))
+            if boss_name:
+                mapping.setdefault(boss_name, set()).add(rid)
+    except Exception:
+        pass
+    return mapping
+
+
+def get_enemy_regions(name):
+    """返回某敌人/BOSS 出没的地区 id 集合；未归类时归入 main。"""
+    base = normalize_enemy_name(name)
+    mapping = get_enemy_region_map()
+    regions = set(mapping.get(base, set()))
+    if not regions:
+        for key, rids in mapping.items():
+            if key and (base in key or key in base):
+                regions |= set(rids)
+                break
+    return regions or {'main'}
+
+
+def filter_bestiary_by_region(entries, region_id):
+    """按地区筛选图鉴条目 [(name, data)]；region_id 为 all 时原样返回。"""
+    if not region_id or region_id == 'all':
+        return list(entries)
+    return [(name, data) for name, data in entries if region_id in get_enemy_regions(name)]
+
+
+def get_item_source_hint(name):
+    """根据物品模板给出获取来源提示。"""
+    try:
+        from items import ITEMS
+        tpl = next((t for t in ITEMS.values()
+                    if isinstance(t, dict) and t.get('name') == name), None)
+        if tpl is None:
+            return '探索获取'
+        if tpl.get('source'):
+            return str(tpl['source'])
+        if tpl.get('type') == 'material':
+            return '地区兑换 / 分解装备'
+        category = tpl.get('category')
+        if category == 'chest':
+            return '商店购买 / 探索掉落'
+        if tpl.get('type') == 'consumable':
+            return '商店购买 / 探索掉落 / 事件奖励'
+        if tpl.get('type') == 'equipment':
+            return '战斗掉落 / 锻造 / 商店'
+        return '探索获取'
+    except Exception:
+        return '探索获取'
+
+
 def format_bestiary_reward(reward):
     """把图鉴里程碑奖励格式化为文本，例如 '金币+400 符文碎片+3'。"""
     if not isinstance(reward, dict) or not reward:

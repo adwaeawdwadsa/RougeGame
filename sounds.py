@@ -22,6 +22,18 @@ SFX_FILES = {
     'preset': 'preset.wav',
     'buy': 'buy.wav',
     'salvage': 'salvage.wav',
+    # 元素施法差异化音效
+    'skill_fire': 'skill_fire.wav',
+    'skill_ice': 'skill_ice.wav',
+    'skill_lightning': 'skill_lightning.wav',
+    'skill_poison': 'skill_poison.wav',
+    'skill_shadow': 'skill_shadow.wav',
+    # BOSS 登场 / 宝箱 / 探索发现 / UI 反馈
+    'boss_intro': 'boss_intro.wav',
+    'chest': 'chest.wav',
+    'discovery': 'discovery.wav',
+    'ui_hover': 'ui_hover.wav',
+    'ui_click': 'ui_click.wav',
 }
 
 _sounds = {}

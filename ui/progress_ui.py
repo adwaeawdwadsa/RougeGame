@@ -141,7 +141,9 @@ class ProgressUIMixin:
         bm = BestiaryManager.get()
         stats = bm.get_stats()
         from bestiary import (BESTIARY_FILTER_NAMES, BESTIARY_REWARDS,
-                              format_bestiary_reward, normalize_enemy_name)
+                              BESTIARY_REGION_NAMES, format_bestiary_reward,
+                              normalize_enemy_name, filter_bestiary_by_region,
+                              get_enemy_regions, get_item_source_hint)
 
         title = title_font.render("图鉴", True, theme.FOREGROUND)
         title_rect = title.get_rect(center=(self.width // 2, int(self.height * 0.08)))
@@ -194,17 +196,32 @@ class ProgressUIMixin:
 
         # 筛选按钮: 已记录 / 全部 / 未记录
         cur_filter = getattr(game_state, 'bestiary_filter', 'recorded')
-        filter_x = int(self.width * 0.76)
-        filter_w = int(self.width * 0.17)
+        filter_x = int(self.width * 0.872)
+        filter_w = int(self.width * 0.115)
         filter_h = int(self.height * 0.04)
         filter_label = f"筛选: {BESTIARY_FILTER_NAMES.get(cur_filter, '已记录')}"
+        filter_label = theme.truncate_text(filter_label, small_font, filter_w - 8)
         filter_rect = pygame.Rect(filter_x, tab_y, filter_w, filter_h)
         theme.draw_button(self.screen, filter_rect, filter_label, small_font, variant='outline',
                           hover=filter_rect.collidepoint(mouse), accent=theme.PURPLE,
                           radius_px=theme.RADIUS_MD)
         self.buttons.append({'action': 'bestiary_filter_cycle', 'rect': filter_rect})
 
+        # 地区筛选按钮(敌人/BOSS 图鉴): 全部地区 / 试炼主塔 / 各地区
+        cur_region = getattr(game_state, 'bestiary_region', 'all')
+        region_x = int(self.width * 0.74)
+        region_w = int(self.width * 0.125)
+        region_label = f"地区: {BESTIARY_REGION_NAMES.get(cur_region, '全部地区')}"
+        region_label = theme.truncate_text(region_label, small_font, region_w - 8)
+        region_rect = pygame.Rect(region_x, tab_y, region_w, filter_h)
+        theme.draw_button(self.screen, region_rect, region_label, small_font, variant='outline',
+                          hover=region_rect.collidepoint(mouse), accent=theme.INFO,
+                          radius_px=theme.RADIUS_MD)
+        self.buttons.append({'action': 'bestiary_region_cycle', 'rect': region_rect})
+
         filter_mode = cur_filter if cur_filter in BESTIARY_FILTER_NAMES else 'recorded'
+        region_mode = cur_region if cur_region in BESTIARY_REGION_NAMES else 'all'
+        info_max_w = int(self.width * 0.42)
         list_y = int(self.height * 0.26)
         list_h = max(int(self.height * 0.3), self.get_footer_top() - int(8 * scale) - list_y)
         item_h = int(self.height * 0.05)
@@ -237,7 +254,7 @@ class ProgressUIMixin:
                              border_radius=theme.radius(theme.RADIUS_SM))
 
         if game_state.bestiary_tab == 'enemy':
-            entries = bm.get_enemy_list(filter_mode)
+            entries = filter_bestiary_by_region(bm.get_enemy_list(filter_mode), region_mode)
             if not entries:
                 theme.draw_empty_state(self.screen, pygame.Rect(int(self.width * 0.1), list_y, int(self.width * 0.8), list_h),
                                        "暂无敌人记录", "继续探索吧！", med_font, small_font, glyph='敌')
@@ -264,6 +281,9 @@ class ProgressUIMixin:
                     chaos_c = int(data.get('chaos_count', 0) or 0)
                     if elite_c or chaos_c:
                         info += f"  精英: {elite_c} 混沌: {chaos_c}"
+                    regions = get_enemy_regions(name)
+                    info += "  地区: " + "/".join(BESTIARY_REGION_NAMES.get(r, r) for r in sorted(regions))
+                    info = theme.truncate_text(info, small_font, info_max_w)
                     info_color = COLORS['LIGHT_GRAY']
                 else:
                     info = "尚未遭遇（未记录）"
@@ -272,7 +292,7 @@ class ProgressUIMixin:
                 self.screen.blit(is_, (int(self.width * 0.5), iy + (item_h - is_.get_height()) // 2))
 
         elif game_state.bestiary_tab == 'boss':
-            entries = bm.get_boss_list(filter_mode)
+            entries = filter_bestiary_by_region(bm.get_boss_list(filter_mode), region_mode)
             if not entries:
                 theme.draw_empty_state(self.screen, pygame.Rect(int(self.width * 0.1), list_y, int(self.width * 0.8), list_h),
                                        "暂无BOSS记录", "继续挑战吧！", med_font, small_font, glyph='王')
@@ -296,6 +316,9 @@ class ProgressUIMixin:
                 self.screen.blit(ns, (name_x, iy + (item_h - ns.get_height()) // 2))
                 if recorded:
                     info = f"击杀: {data.get('count', 0)}  首次击败: 第{data.get('floor', 1)}层"
+                    regions = get_enemy_regions(name)
+                    info += "  地区: " + "/".join(BESTIARY_REGION_NAMES.get(r, r) for r in sorted(regions))
+                    info = theme.truncate_text(info, small_font, info_max_w)
                     info_color = COLORS['LIGHT_GRAY']
                 else:
                     info = "尚未击败（未记录）"
@@ -343,16 +366,19 @@ class ProgressUIMixin:
                 ns = med_font.render(name, True, rcolor if recorded else COLORS['GRAY'])
                 self.screen.blit(ns, (name_x, iy + (item_h - ns.get_height()) // 2))
                 rarity_name = ITEM_RARITY.get(rarity, {}).get('name', '普通')
+                source_hint = get_item_source_hint(name)
                 if recorded:
-                    info = f"{rarity_name}  获得: {data.get('count', 0)}次"
+                    info = f"{rarity_name}  获得: {data.get('count', 0)}次  来源: {source_hint}"
+                    info = theme.truncate_text(info, small_font, info_max_w)
                     info_color = COLORS['LIGHT_GRAY']
                 else:
-                    info = f"{rarity_name}  尚未获得（未记录）"
+                    info = f"{rarity_name}  来源: {source_hint}"
+                    info = theme.truncate_text(info, small_font, info_max_w)
                     info_color = (130, 130, 150)
                 is_ = small_font.render(info, True, info_color)
                 self.screen.blit(is_, (int(self.width * 0.5), iy + (item_h - is_.get_height()) // 2))
 
-        self.draw_footer_hint("[Tab] 切换分类  [F] 切换筛选  [↑↓] 滚动  [ESC] 关闭")
+        self.draw_footer_hint("[Tab] 切换分类  [F] 切换筛选  [G] 切换地区  [↑↓] 滚动  [ESC] 关闭")
         self.draw_close_button('close_bestiary')
 
     def draw_crafting_screen(self, game_state):

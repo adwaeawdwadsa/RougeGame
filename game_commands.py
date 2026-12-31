@@ -142,6 +142,22 @@ def _cmd_explore_step(game_state, cmd, actor_id):
     return CommandResult(True, 'battle_started', data={'battle_active': game_state.battle_active})
 
 
+@register_command('region_again')
+def _cmd_region_again(game_state, cmd, actor_id):
+    """地区刷怪连续挑战: 直接开启下一场地区战斗。"""
+    if game_state.battle_active or game_state.state != 'game':
+        return CommandResult(False, 'invalid_state', '当前无法开始探索')
+    try:
+        from world_map import get_active_region_id
+        in_region = get_active_region_id(game_state) != 'main'
+    except Exception:
+        in_region = False
+    if not in_region:
+        return CommandResult(False, 'not_in_region', '当前不在地区中，无法连续挑战')
+    game_state.start_battle()
+    return CommandResult(True, 'battle_started', data={'battle_active': game_state.battle_active})
+
+
 @register_command('select_room')
 def _cmd_select_room(game_state, cmd, actor_id):
     try:
@@ -1198,6 +1214,30 @@ def _cmd_rune_reroll(game_state, cmd, actor_id):
             pass
     return CommandResult(ok, 'reforged' if ok else 'reforge_failed', msg, color,
                          {'cost': cost, 'sound': 'reforge' if ok else ''})
+
+
+@register_command('loadout_preset')
+def _cmd_loadout_preset(game_state, cmd, actor_id):
+    """整套配装预设(装备+符文+技能+天赋)保存/读取。"""
+    player = _actor(game_state, actor_id)
+    if player is None:
+        return CommandResult(False, 'unknown_actor', '无法识别行动者')
+    mode = cmd.get('mode')
+    try:
+        idx = int(cmd.get('index', -1))
+    except (TypeError, ValueError):
+        return CommandResult(False, 'invalid_index', '预设序号无效')
+    from loadouts import save_loadout_preset, load_loadout_preset
+    if mode == 'save':
+        ok, msg = save_loadout_preset(player, idx)
+    elif mode == 'load':
+        ok, msg = load_loadout_preset(player, idx)
+    else:
+        return CommandResult(False, 'invalid_mode', '预设模式无效')
+    color = (150, 255, 150) if ok else (255, 120, 120)
+    game_state.add_log(f"[配装预设] {msg}", color)
+    return CommandResult(ok, 'preset_ok' if ok else 'preset_failed', msg, color,
+                         {'sound': 'preset' if ok else ''})
 
 
 @register_command('rune_preset')

@@ -260,6 +260,11 @@ def execute_room_effect(room_type, player, game_state):
                 messages.append((f"你在休息室安心休整，恢复了 {heal_amt} HP 和 {mp_amt} MP。", (100, 255, 150)))
         
     elif room_type == 'treasure':
+        try:
+            import sounds
+            sounds.play('chest')
+        except Exception:
+            pass
         from items import (drop_random_item, get_random_item_by_rarity, create_item_instance,
                            item_text_label, CLASS_ELEMENT_PREFERENCE, ITEM_RARITY)
         # 联机合作: 宝箱奖励发给所有存活队员, 各自按职业生成一件物品
@@ -483,6 +488,11 @@ def execute_room_effect(room_type, player, game_state):
         game_state._boss_chamber_active = True
 
     elif room_type == 'treasure_vault':
+        try:
+            import sounds
+            sounds.play('chest')
+        except Exception:
+            pass
         # 宝藏密室：大量金币与稀有宝石（联机时全队共享）
         coop = len(getattr(game_state, 'players', {}) or {}) > 1
         recipients = game_state.get_alive_players() if hasattr(game_state, 'get_alive_players') else [player]

@@ -417,13 +417,39 @@ def _sanitize_settings(settings):
     except (ValueError, TypeError):
         settings['screen_size'] = 0
     
-    for key in ('show_fps', 'battle_animation', 'auto_save', 'show_tips'):
+    for key in ('show_fps', 'battle_animation', 'auto_save', 'show_tips',
+                'reduce_flash', 'high_contrast'):
         if not isinstance(settings.get(key), bool):
             settings[key] = GAME_SETTINGS.get(key, False)
+
+    try:
+        speed = int(settings.get('battle_speed', 1))
+    except (ValueError, TypeError):
+        speed = 1
+    settings['battle_speed'] = speed if speed in (1, 2, 3) else 1
 
 def reset_settings():
     """重置为默认设置"""
     return GAME_SETTINGS.copy()
+
+
+def get_battle_speed(settings):
+    """读取战斗速度倍率(1/2/3), 非法值回退为 1。"""
+    try:
+        speed = int((settings or {}).get('battle_speed', 1))
+    except (ValueError, TypeError):
+        return 1
+    return speed if speed in (1, 2, 3) else 1
+
+
+def cycle_battle_speed(settings):
+    """按 1x -> 2x -> 3x -> 1x 循环切换战斗速度, 返回新倍率。"""
+    if not isinstance(settings, dict):
+        return 1
+    speed = get_battle_speed(settings)
+    nxt = speed + 1 if speed < 3 else 1
+    settings['battle_speed'] = nxt
+    return nxt
 
 
 def start_ime_input(rect=None):

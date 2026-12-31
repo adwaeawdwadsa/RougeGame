@@ -180,9 +180,14 @@ class SceneBgmBackend:
             self.notice = '音频设备不可用'
             return False
         try:
+            # 场景切换交叉淡入淡出: 旧曲先短暂淡出, 新曲淡入
+            if self.playing and not self.paused:
+                fadeout = getattr(pygame.mixer.music, 'fadeout', None)
+                if callable(fadeout):
+                    fadeout(180)
             pygame.mixer.music.load(path)
             pygame.mixer.music.set_volume(self.volume)
-            pygame.mixer.music.play(-1, fade_ms=350)
+            pygame.mixer.music.play(-1, fade_ms=450)
             self.playing = True
             self.paused = False
             self.notice = ''

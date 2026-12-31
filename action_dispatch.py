@@ -49,6 +49,9 @@ SETTINGS_ITEMS = [
     {'key': 'screen_size', 'name': '界面大小', 'type': 'screen_size'},
     {'key': 'show_fps', 'name': '显示帧率', 'type': 'toggle'},
     {'key': 'battle_animation', 'name': '战斗动画', 'type': 'toggle'},
+    {'key': 'battle_speed', 'name': '战斗速度', 'type': 'choice'},
+    {'key': 'reduce_flash', 'name': '减少闪烁', 'type': 'toggle'},
+    {'key': 'high_contrast', 'name': '高对比度', 'type': 'toggle'},
     {'key': 'auto_save', 'name': '自动保存', 'type': 'toggle'},
     {'key': 'show_tips', 'name': '显示提示', 'type': 'toggle'},
 ]
@@ -81,6 +84,12 @@ def adjust_setting(game_state, item_idx):
 
     if item['type'] == 'toggle':
         game_state.settings[key] = not value if value is not None else True
+        if key == 'high_contrast':
+            try:
+                from ui import theme
+                theme.apply_high_contrast(bool(game_state.settings[key]))
+            except Exception:
+                pass
     elif item['type'] == 'slider':
         try:
             current = int(value) if value is not None else 50
@@ -91,6 +100,8 @@ def adjust_setting(game_state, item_idx):
     elif item['type'] == 'choice':
         if key == 'text_speed':
             options = ['slow', 'normal', 'fast']
+        elif key == 'battle_speed':
+            options = [1, 2, 3]
         elif key == 'music_source':
             from music_manager import MUSIC_SOURCE_ORDER
             options = MUSIC_SOURCE_ORDER
@@ -629,6 +640,13 @@ def _h_explore_step(game_state, ui, screen, sound):
     return True
 
 
+def _h_explore_again(game_state, ui, screen, sound):
+    """地区刷怪胜利后一键再来一场(不经过随机事件判定)。"""
+    if not game_state.battle_active and game_state.state == 'game':
+        _cmd(game_state, 'region_again')
+    return True
+
+
 def _h_explore_inventory(game_state, ui, screen, sound):
     if not game_state.battle_active and game_state.state == 'game':
         game_state.state = 'inventory'
@@ -1121,6 +1139,19 @@ def _h_bestiary_filter_cycle(game_state, ui, screen, sound):
     except ValueError:
         idx = 0
     game_state.bestiary_filter = BESTIARY_FILTER_MODES[(idx + 1) % len(BESTIARY_FILTER_MODES)]
+    game_state.bestiary_scroll = 0
+    return True
+
+
+def _h_bestiary_region_cycle(game_state, ui, screen, sound):
+    """循环切换图鉴地区筛选。"""
+    from bestiary import BESTIARY_REGION_ORDER
+    cur = getattr(game_state, 'bestiary_region', 'all')
+    try:
+        idx = BESTIARY_REGION_ORDER.index(cur)
+    except ValueError:
+        idx = 0
+    game_state.bestiary_region = BESTIARY_REGION_ORDER[(idx + 1) % len(BESTIARY_REGION_ORDER)]
     game_state.bestiary_scroll = 0
     return True
 
@@ -1756,6 +1787,32 @@ def _h_equip_preset(action, game_state, ui, screen, sound):
     if mode not in ('save', 'load'):
         return False
     result = _cmd(game_state, 'equip_preset', mode=mode, index=idx)
+    game_state.equip_notice_text = result.message
+    game_state.equip_notice_color = result.color
+    if result.data.get('sound'):
+        try:
+            import sounds
+            sounds.play(result.data['sound'])
+        except Exception:
+            pass
+    return True
+
+
+def _h_loadout_preset(action, game_state, ui, screen, sound):
+    """整套配装预设保存/读取: loadout_preset_save_0 / loadout_preset_load_0 等。"""
+    if game_state.active_menu != 'equipment':
+        return False
+    parts = action.rsplit('_', 2)
+    if len(parts) != 3:
+        return False
+    mode, idx_raw = parts[1], parts[2]
+    try:
+        idx = int(idx_raw)
+    except ValueError:
+        return False
+    if mode not in ('save', 'load'):
+        return False
+    result = _cmd(game_state, 'loadout_preset', mode=mode, index=idx)
     game_state.equip_notice_text = result.message
     game_state.equip_notice_color = result.color
     if result.data.get('sound'):
@@ -2446,6 +2503,11 @@ def _h_reset_confirm_yes(game_state, ui, screen, sound):
     game_state.settings_selection = 0
     game_state.reset_confirm = False
     _apply_volume_only(game_state, sound)
+    try:
+        from ui import theme
+        theme.apply_high_contrast(False)
+    except Exception:
+        pass
     return True
 
 
@@ -2565,6 +2627,7 @@ _ACTION_REGISTRY = {
     # 探索
     'explore_explore': _h_explore_explore,
     'explore_step': _h_explore_step,
+    'explore_again': _h_explore_again,
     'explore_inventory': _h_explore_inventory,
     'explore_shop': _h_explore_shop,
     'explore_equipment': _h_explore_equipment,
@@ -2586,6 +2649,7 @@ _ACTION_REGISTRY = {
     'close_crafting': _h_close_crafting,
     'close_bestiary': _h_close_bestiary,
     'bestiary_filter_cycle': _h_bestiary_filter_cycle,
+    'bestiary_region_cycle': _h_bestiary_region_cycle,
     'close_room_select': _h_close_room_select,
     'event_result_close': _h_event_result_close,
     'close_save_slot': _h_close_save_slot,
@@ -2716,6 +2780,7 @@ _PREFIX_HANDLERS = {
     'equip_unequip_': _h_equip_unequip,
     'equip_select_': _h_equip_select,
     'equip_preset_': _h_equip_preset,
+    'loadout_preset_': _h_loadout_preset,
     'class_select_': _h_class_select,
     'mp_field_': _h_mp_field,
     'mp_kick_': _h_mp_kick,

@@ -180,6 +180,11 @@ def main():
     game_state = GameState()
     game_state.settings = load_settings()
     apply_volume_settings(game_state.settings)
+    try:
+        from ui import theme
+        theme.apply_high_contrast(bool(game_state.settings.get('high_contrast', False)))
+    except Exception:
+        pass
     
     # 创建战斗循环处理器
     combat_loop = CombatLoop(game_state)
@@ -508,6 +513,11 @@ def main():
                             game_state.settings_selection = 0
                             game_state.reset_confirm = False
                             apply_volume_settings(game_state.settings)
+                            try:
+                                from ui import theme
+                                theme.apply_high_contrast(False)
+                            except Exception:
+                                pass
                             if button_click_sound:
                                 button_click_sound.set_volume(game_state.settings.get('sound_volume', 100) / 100.0)
                         elif event.key == pygame.K_n or event.key == pygame.K_ESCAPE:
@@ -585,6 +595,8 @@ def main():
                             elif item['type'] == 'choice':
                                 if key == 'text_speed':
                                     options = ['slow', 'normal', 'fast']
+                                elif key == 'battle_speed':
+                                    options = [1, 2, 3]
                                 elif key == 'music_source':
                                     from music_manager import MUSIC_SOURCE_ORDER
                                     options = MUSIC_SOURCE_ORDER
@@ -622,6 +634,12 @@ def main():
                             
                             elif item['type'] == 'toggle':
                                 game_state.settings[key] = not value if value is not None else True
+                                if key == 'high_contrast':
+                                    try:
+                                        from ui import theme
+                                        theme.apply_high_contrast(bool(game_state.settings[key]))
+                                    except Exception:
+                                        pass
                     elif event.key == pygame.K_RETURN:
                         if game_state.settings_selection < len(settings_items):
                             item = settings_items[game_state.settings_selection]
@@ -787,6 +805,8 @@ def main():
                         idx = BESTIARY_FILTER_MODES.index(cur) if cur in BESTIARY_FILTER_MODES else 0
                         game_state.bestiary_filter = BESTIARY_FILTER_MODES[(idx + 1) % len(BESTIARY_FILTER_MODES)]
                         game_state.bestiary_scroll = 0
+                    elif event.key == pygame.K_g:
+                        dispatch_action('bestiary_region_cycle', game_state, ui, screen, button_click_sound)
                     elif event.key == pygame.K_UP:
                         game_state.bestiary_scroll = max(0, game_state.bestiary_scroll - 1)
                     elif event.key == pygame.K_DOWN:
@@ -1170,6 +1190,10 @@ def main():
                         dispatch_action('explore_step', game_state, ui, screen, button_click_sound)
                         if game_state.battle_active:
                             combat_loop.reset()  # 重置战斗循环状态
+                    elif event.key == pygame.K_f and getattr(game_state, 'last_battle_was_region', False):
+                        dispatch_action('explore_again', game_state, ui, screen, button_click_sound)
+                        if game_state.battle_active:
+                            combat_loop.reset()
                     elif event.key == pygame.K_i:
                         game_state.state = 'inventory'
                         game_state.selected_item_index = 0

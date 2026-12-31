@@ -109,9 +109,20 @@ class CombatLoop:
         """处理主行动菜单"""
         gs = self.game_state
 
-        # 鼠标左键: 点击行动按钮 / 点击角色或敌人立绘快捷查看信息
+        # 鼠标左键: 点击行动按钮 / 速度切换 / 点击角色或敌人立绘快捷查看信息
         if event.type == pygame.MOUSEBUTTONDOWN:
             if event.button == 1:
+                speed_rect = getattr(gs, 'ui_battle_speed_rect', None)
+                if speed_rect and speed_rect.collidepoint(event.pos):
+                    from utils import cycle_battle_speed
+                    new_speed = cycle_battle_speed(gs.settings)
+                    gs.add_log(f"战斗速度切换为 {new_speed}x", (120, 220, 255))
+                    try:
+                        import sounds
+                        sounds.play('ui_click')
+                    except Exception:
+                        pass
+                    return True
                 for idx, rect in getattr(gs, 'ui_battle_action_rects', None) or []:
                     if rect.collidepoint(event.pos):
                         gs.selected_action = idx
@@ -158,6 +169,16 @@ class CombatLoop:
             return True
         elif event.key == pygame.K_h:
             return self._quick_use_potion()
+        elif event.key == pygame.K_f:
+            from utils import cycle_battle_speed
+            new_speed = cycle_battle_speed(gs.settings)
+            gs.add_log(f"战斗速度切换为 {new_speed}x", (120, 220, 255))
+            try:
+                import sounds
+                sounds.play('ui_click')
+            except Exception:
+                pass
+            return True
         elif event.key == pygame.K_LEFT:
             gs.selected_action = max(0, gs.selected_action - 1)
             return True

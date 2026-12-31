@@ -52,10 +52,13 @@ class GameUIMixin:
                             accent=room.color if is_selected else None,
                             radius_px=theme.RADIUS_LG, accent_bar=is_selected)
 
-            # 隐藏房间闪烁效果
+            # 隐藏房间闪烁效果(开启"减少闪烁"时使用静态光晕)
             if is_hidden:
-                pulse = 0.5 + 0.5 * math.sin(pygame.time.get_ticks() / 200.0)
-                glow_alpha = int(36 + 44 * pulse)
+                if game_state.settings.get('reduce_flash', False):
+                    glow_alpha = 58
+                else:
+                    pulse = 0.5 + 0.5 * math.sin(pygame.time.get_ticks() / 200.0)
+                    glow_alpha = int(36 + 44 * pulse)
                 glow = pygame.Surface((card_w, card_h), pygame.SRCALPHA)
                 glow.fill((room.color[0], room.color[1], room.color[2], glow_alpha))
                 self.screen.blit(glow, (x, card_y), special_flags=pygame.BLEND_RGBA_ADD)
@@ -112,6 +115,30 @@ class GameUIMixin:
         panel_x = (self.width - panel_w) // 2
         panel_y = (self.height - panel_h) // 2
         theme.draw_dialog(self.screen, pygame.Rect(panel_x, panel_y, panel_w, panel_h), accent=theme.GOLD)
+
+        # 事件图标徽章 + 地区标签(卡牌式表现)
+        glyph = '事'
+        for kw, g in (('宝箱', '宝'), ('藏宝', '宝'), ('商', '商'), ('贩', '商'), ('祭', '祭'),
+                      ('神', '祭'), ('怪', '战'), ('战', '战'), ('袭', '战'), ('泉', '泉'),
+                      ('休', '泉'), ('书', '书'), ('图', '图'), ('王', '王')):
+            if kw in event.title:
+                glyph = g
+                break
+        icon_size = int(panel_h * 0.14)
+        icon_rect = pygame.Rect(panel_x + int(panel_w * 0.08),
+                                panel_y + int(panel_h * 0.11) - icon_size // 2,
+                                icon_size, icon_size)
+        theme.draw_icon_badge(self.screen, icon_rect, glyph, bg=theme.MUTED,
+                              fg=theme.GOLD, font=med_font, radius_px=theme.RADIUS_LG)
+        region_id = getattr(event, 'region_id', None)
+        if region_id:
+            try:
+                from world_map import get_region
+                region_name = get_region(region_id).get('name', region_id)
+            except Exception:
+                region_name = str(region_id)
+            theme.draw_badge(self.screen, (icon_rect.right + int(8 * scale), icon_rect.centery),
+                             region_name, variant='info', font=small_font, anchor='midleft')
 
         title = title_font.render(f"【{event.title}】", True, theme.GOLD)
         self.screen.blit(title, title.get_rect(center=(self.width // 2, panel_y + int(panel_h * 0.11))))

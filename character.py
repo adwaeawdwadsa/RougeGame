@@ -111,6 +111,16 @@ class Character:
                         dmg = max(1, int(dmg * max(0.1, 1 + pct / 100.0)))
                 self.hp = max(0, self.hp - dmg)
                 logs.append(f"{self.name} 受到 {dmg} 点中毒伤害")
+                try:
+                    get_gs = getattr(self, '_get_game_state', None)
+                    gs = get_gs() if callable(get_gs) else None
+                    if gs is not None and getattr(gs, 'battle_active', False):
+                        if hasattr(self, 'get_talent_stat'):
+                            gs.record_battle_damage_taken(dmg)
+                        else:
+                            gs.record_battle_damage_dealt(dmg)
+                except Exception:
+                    pass
                 if self.hp <= 0:
                     self.is_alive = False
         # 护盾不随回合衰减，由 take_damage 消耗
@@ -316,7 +326,20 @@ class Character:
                     except Exception:
                         pass
         # 返回实际扣除的生命值(不含溢伤)
-        return min(actual_damage, hp_before)
+        dealt = min(actual_damage, hp_before)
+        # 战斗统计: 区分玩家承伤 / 玩家对敌输出(仅战斗进行中且存在有效攻击者时计入)
+        try:
+            get_gs = getattr(self, '_get_game_state', None)
+            gs = get_gs() if callable(get_gs) else None
+            if gs is not None and getattr(gs, 'battle_active', False):
+                if hasattr(self, 'get_talent_stat'):
+                    if attacker is not None and not hasattr(attacker, 'get_talent_stat'):
+                        gs.record_battle_damage_taken(dealt)
+                elif attacker is not None and hasattr(attacker, 'get_talent_stat'):
+                    gs.record_battle_damage_dealt(dealt)
+        except Exception:
+            pass
+        return dealt
     
     def heal(self, amount):
         """治疗，返回实际治疗量"""
@@ -328,7 +351,16 @@ class Character:
                 amount = max(1, int(amount * max(0.0, 1.0 + pct / 100.0)))
         before = self.hp
         self.hp = min(self.max_hp, self.hp + amount)
-        return self.hp - before
+        healed = self.hp - before
+        if healed > 0 and hasattr(self, 'get_talent_stat'):
+            try:
+                get_gs = getattr(self, '_get_game_state', None)
+                gs = get_gs() if callable(get_gs) else None
+                if gs is not None and getattr(gs, 'battle_active', False):
+                    gs.record_battle_heal(healed)
+            except Exception:
+                pass
+        return healed
 
     def gain_shield(self, amount):
         """获得护盾，返回实际增加量。护盾上限为最大生命的50%，防止无限叠加"""
@@ -484,6 +516,7 @@ class Player(Character):
         # 装备/符文预设(2 套快捷配置, 随存档保存)
         self.equipment_presets = [None, None]
         self.rune_presets = [None, None]
+        self.loadout_presets = [None, None]
         # 符文系统: 符文背包、已装备符文槽、符文经验(分解获得, 用于强化符文)与符文碎片(分解获得, 用于合成符文)
         self.runes = []
         self.equipped_runes = []
