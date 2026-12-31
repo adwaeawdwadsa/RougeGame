@@ -92,6 +92,20 @@ class MenuUIMixin:
                     rec_surf = small_font.render(f"混沌记录: 最高{rec.get('max_floor', 0)}层 | 本次到达{game_state.dungeon_floor}层", True, (200, 140, 255))
                     self.screen.blit(rec_surf, (panel_x + int(panel_width * 0.15), stats_y))
                     stats_y += small_font.get_height() + 6
+                elif game_state.game_mode == 'weekly':
+                    wc = rm.get_weekly_challenge()
+                    score = calculate_score(game_state)
+                    rec_surf = small_font.render(f"本周分数: {score} | 最佳: {wc.get('best_score', 0)}", True, (120, 220, 255))
+                    self.screen.blit(rec_surf, (panel_x + int(panel_width * 0.15), stats_y))
+                    stats_y += small_font.get_height() + 6
+                elif game_state.game_mode == 'boss_rush':
+                    from endgame import format_boss_rush_time, get_boss_rush_elapsed
+                    br = rm.get_boss_rush_records()
+                    rec_surf = small_font.render(
+                        f"试炼塔: 击败{game_state.boss_rush_clears}位 | 用时{format_boss_rush_time(get_boss_rush_elapsed(game_state))}"
+                        f" | 最佳{br.get('best_score', 0)}", True, (255, 190, 100))
+                    self.screen.blit(rec_surf, (panel_x + int(panel_width * 0.15), stats_y))
+                    stats_y += small_font.get_height() + 6
             except Exception:
                 pass
 
@@ -276,16 +290,78 @@ class MenuUIMixin:
         hint_rect = hint_surf.get_rect(center=(self.width // 2, self.height - int(self.height * 0.06)))
         self.screen.blit(hint_surf, hint_rect)
 
+    def _draw_boss_rush_result(self, game_state):
+        """绘制试炼塔（BOSS Rush）通关结算界面"""
+        from endgame import (BOSS_RUSH_TOTAL, calculate_boss_rush_score,
+                             format_boss_rush_time, get_boss_rush_elapsed)
+        theme.draw_page_backdrop(self.screen, self.overlay, self.width, self.height,
+                                 tint=(24, 14, 10), alpha=230, glow=(210, 140, 60), glow_alpha=34)
+        panel_rect = pygame.Rect(int(self.width * 0.10), int(self.height * 0.08),
+                                 int(self.width * 0.80), int(self.height * 0.84))
+        theme.draw_card(self.screen, panel_rect, accent=theme.GOLD, radius_px=theme.RADIUS_XL)
+        title_font = get_font('TITLE')
+        font = get_font('MEDIUM')
+        small_font = get_font('SMALL')
+
+        title_surf = title_font.render("试炼塔 · 全首领制霸", True, (255, 220, 140))
+        self.screen.blit(title_surf, title_surf.get_rect(center=(self.width // 2, int(self.height * 0.16))))
+        theme.draw_badge(self.screen, (self.width // 2, int(self.height * 0.24)),
+                         "★ 试炼塔通关 ★", variant='gold', font=font, anchor='center', padding=13)
+
+        elapsed = getattr(game_state, '_boss_rush_finish_time', None)
+        if elapsed is None:
+            elapsed = get_boss_rush_elapsed(game_state)
+        clears = int(getattr(game_state, 'boss_rush_clears', 0) or 0)
+        damage = int(getattr(game_state, 'boss_rush_damage_taken', 0) or 0)
+        score = int(getattr(game_state, '_boss_rush_score', 0) or 0)
+        if not score:
+            score = calculate_boss_rush_score(clears, elapsed, damage)
+        try:
+            from game_modes import GameRecordManager
+            best = GameRecordManager.get().get_boss_rush_records().get('best_score', 0)
+        except Exception:
+            best = 0
+        lines = [
+            f"击败首领：{clears} / {BOSS_RUSH_TOTAL}",
+            f"挑战用时：{format_boss_rush_time(elapsed)}",
+            f"累计承伤：{damage}",
+            f"本次评分：{score}",
+            f"历史最佳：{best}",
+        ]
+        y = int(self.height * 0.34)
+        for text in lines:
+            surf = font.render(text, True, (255, 235, 190))
+            self.screen.blit(surf, surf.get_rect(center=(self.width // 2, y)))
+            y += int(self.height * 0.075)
+
+        btn_width = int(self.width * 0.24)
+        btn_height = int(self.height * 0.07)
+        btn_rect = pygame.Rect(self.width // 2 - btn_width // 2, int(self.height * 0.76), btn_width, btn_height)
+        self.buttons.append({'action': 'ending_continue', 'rect': btn_rect})
+        theme.draw_button(self.screen, btn_rect, "返回冒险", font, variant='default',
+                          hover=btn_rect.collidepoint(pygame.mouse.get_pos()),
+                          radius_px=theme.RADIUS_MD, shadow=True)
+        hint_surf = small_font.render("[Enter / 空格] 返回冒险", True, theme.MUTED_FG)
+        self.screen.blit(hint_surf, hint_surf.get_rect(center=(self.width // 2, int(self.height * 0.88))))
+
     def draw_ending(self, game_state):
-        """绘制通关结局/真结局界面"""
+        """绘制通关结局/真结局/深渊结局/试炼塔结算界面"""
         from data.classes import CLASSES
 
-        is_true = (getattr(game_state, 'ending_type', None) == 'true')
+        ending_type = getattr(game_state, 'ending_type', None)
+        is_true = (ending_type == 'true')
+        is_abyss = (ending_type == 'abyss')
+        is_boss_rush = (ending_type == 'boss_rush')
+        if is_boss_rush:
+            self._draw_boss_rush_result(game_state)
+            return
         theme.draw_page_backdrop(self.screen, self.overlay, self.width, self.height,
-                                 tint=(16, 10, 32) if is_true else (11, 13, 24), alpha=226,
-                                 glow=(180, 140, 70) if is_true else (96, 78, 190), glow_alpha=36)
+                                 tint=(16, 10, 32) if is_true else ((26, 10, 34) if is_abyss else (11, 13, 24)),
+                                 alpha=226,
+                                 glow=(180, 140, 70) if is_true else ((190, 80, 220) if is_abyss else (96, 78, 190)),
+                                 glow_alpha=36)
 
-        border_color = theme.GOLD if is_true else theme.PRIMARY
+        border_color = theme.GOLD if is_true else ((200, 110, 240) if is_abyss else theme.PRIMARY)
         panel_rect = pygame.Rect(int(self.width * 0.06), int(self.height * 0.06),
                                  self.width - int(self.width * 0.12), self.height - int(self.height * 0.12))
         theme.draw_card(self.screen, panel_rect, accent=border_color, radius_px=theme.RADIUS_XL)
@@ -294,17 +370,37 @@ class MenuUIMixin:
         font = get_font('MEDIUM')
         small_font = get_font('SMALL')
 
-        title_text = "真结局 · 轮回的终章" if is_true else "通关结局 · 黎明之前"
-        title_color = (255, 230, 150) if is_true else theme.GOLD
+        if is_abyss:
+            title_text = "深渊结局 · 奈落之底"
+            title_color = (255, 170, 230)
+        elif is_true:
+            title_text = "真结局 · 轮回的终章"
+            title_color = (255, 230, 150)
+        else:
+            title_text = "通关结局 · 黎明之前"
+            title_color = theme.GOLD
         title_surf = title_font.render(title_text, True, title_color)
         title_rect = title_surf.get_rect(center=(self.width // 2, int(self.height * 0.15)))
         self.screen.blit(title_surf, title_rect)
 
-        subtitle_text = "★ 真结局达成 ★" if is_true else "守关者已倒下，冒险暂告一段落"
+        if is_abyss:
+            subtitle_text = "★ 深渊回廊已征服 ★"
+        elif is_true:
+            subtitle_text = "★ 真结局达成 ★"
+        else:
+            subtitle_text = "守关者已倒下，冒险暂告一段落"
         theme.draw_badge(self.screen, (self.width // 2, int(self.height * 0.22)), subtitle_text,
-                         variant='gold' if is_true else 'secondary', font=font, anchor='center', padding=13)
+                         variant='gold' if (is_true or is_abyss) else 'secondary',
+                         font=font, anchor='center', padding=13)
 
-        if is_true:
+        if is_abyss:
+            story = [
+                "深渊主宰·奈落倒下的瞬间，回廊中回荡千年的低语终于停息。",
+                "那些刻在墙上的名字逐一亮起微光，像是终于等到了有人替他们走完这条路。",
+                "黑曜石巨门崩解，深渊的阴影褪去，你回头望向来时的阶梯。",
+                "塔顶的晨光第一次照进回廊，你带着所有前人的记忆，继续向前。",
+            ]
+        elif is_true:
             story = [
                 "当守关者倒下的那一刻，你听见了来自灵魂深处的回响——",
                 "三度轮回的记忆如潮水般涌来：每一次倒下、每一次重生，都是你亲手写下的命运。",
@@ -323,7 +419,7 @@ class MenuUIMixin:
         story_y = int(self.height * 0.29)
         max_lines = max(1, int(self.height * 0.42) // (font.get_height() + 8))
         drawn = 0
-        line_color = (240, 230, 255) if is_true else COLORS['WHITE']
+        line_color = (240, 230, 255) if (is_true or is_abyss) else COLORS['WHITE']
         for para in story:
             for line in wrap_text(para, font, panel_width):
                 if drawn >= max_lines:
@@ -729,6 +825,8 @@ class MenuUIMixin:
             endless = rm.get_endless_records()
             chaos = rm.get_chaos_records()
             daily_all = rm.records.get('daily', {})
+            weekly = rm.get_weekly_challenge()
+            boss_rush = rm.get_boss_rush_records()
             lifetime = rm.get_lifetime_records()
             history = rm.get_run_history(3)
         except Exception:
@@ -763,6 +861,17 @@ class MenuUIMixin:
             lines.append((f"今日每日: {today_data.get('score', 0)}分 / {today_data.get('floor', 0)}层", (100, 200, 255)))
         else:
             lines.append(("今日每日: 未挑战", COLORS['GRAY']))
+        if weekly.get('best_score', 0) > 0:
+            affix_name = (weekly.get('affix') or {}).get('name', '')
+            lines.append((f"本周挑战({affix_name}): {weekly.get('best_score', 0)}分", (120, 220, 255)))
+            for rank, entry in enumerate((weekly.get('leaderboard') or [])[:3], 1):
+                lines.append((f"  #{rank} {entry.get('score', 0)}分 {entry.get('floor', 0)}层", (150, 200, 230)))
+        else:
+            lines.append(("本周挑战: 未挑战", COLORS['GRAY']))
+        if boss_rush.get('runs', 0) > 0:
+            lines.append((f"试炼塔: 最佳{boss_rush.get('best_score', 0)}分 / 击败{boss_rush.get('best_clears', 0)}位", (255, 190, 100)))
+        else:
+            lines.append(("试炼塔: 暂无记录", COLORS['GRAY']))
         lines.append(("近期每日挑战:", COLORS['LIGHT_GRAY']))
         if recent:
             for day, rec in recent:
@@ -845,8 +954,12 @@ class MenuUIMixin:
             ]
 
         menu_width = int(self.width * 0.22)
-        # 选项较多(含混沌/联机)时进一步压缩行高与间距, 避免与底部版本号/提示重叠
-        if len(menu_options) > 7:
+        # 选项较多(含混沌/试炼塔/每周/联机)时进一步压缩行高与间距, 避免与底部版本号/提示重叠
+        if len(menu_options) > 8:
+            menu_height = int(self.height * 0.044)
+            menu_gap = int(self.height * 0.006)
+            start_y = int(self.height * 0.245)
+        elif len(menu_options) > 7:
             menu_height = int(self.height * 0.052)
             menu_gap = int(self.height * 0.008)
             start_y = int(self.height * 0.255)
@@ -1185,21 +1298,22 @@ class MenuUIMixin:
                                  'netease': '网易云音乐(登录)', 'external': '外部控制(仅外部客户端)'}
                     choice_surf = font.render(label_map.get(value, '游戏配乐'), True, COLORS['GOLD'])
                 elif item['key'] == 'difficulty':
-                    # 困难难度需1次转生解锁: 未解锁时显示普通并标注解锁条件
-                    from rebirth import is_hard_unlocked
-                    hard_unlocked = is_hard_unlocked(game_state)
-                    label_map = {'easy': '简单', 'normal': '正常', 'hard': '困难'}
-                    shown = value if (value in label_map and (value != 'hard' or hard_unlocked)) else 'normal'
-                    choice_text = label_map[shown]
-                    if not hard_unlocked:
-                        choice_text += " (困难需1次转生)"
+                    # 高难度需转生解锁: 未解锁时显示普通并标注解锁条件
+                    from rebirth import get_available_difficulties
+                    from endgame import DIFFICULTY_LABELS
+                    available = get_available_difficulties(game_state)
+                    shown = value if value in available else 'normal'
+                    choice_text = DIFFICULTY_LABELS.get(shown, shown)
+                    if len(available) < 5:
+                        next_hint = '梦魇需8次转生' if len(available) == 3 else (
+                            '折磨需10次转生' if len(available) == 4 else '困难需1次转生')
+                        choice_text += f" ({next_hint})"
                         choice_surf = small_font.render(choice_text, True, COLORS['GOLD'])
                     else:
                         choice_surf = font.render(choice_text, True, COLORS['GOLD'])
                 else:
-                    option_values = ['easy', 'normal', 'hard']
-                    current_idx = option_values.index(value) if value in option_values else 1
-                    choice_surf = font.render(options[current_idx], True, COLORS['GOLD'])
+                    from endgame import DIFFICULTY_LABELS
+                    choice_surf = font.render(DIFFICULTY_LABELS.get(value, '普通'), True, COLORS['GOLD'])
                 self.screen.blit(choice_surf, (item_x + int(self.width * 0.2), y + int(self.height * 0.015)))
 
             elif item['type'] == 'screen_size':

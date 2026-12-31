@@ -407,7 +407,7 @@ def _sanitize_settings(settings):
     if settings.get('text_speed') not in text_speed_values:
         settings['text_speed'] = 'normal'
     
-    difficulty_values = ['easy', 'normal', 'hard']
+    difficulty_values = ['easy', 'normal', 'hard', 'nightmare', 'torment']
     if settings.get('difficulty') not in difficulty_values:
         settings['difficulty'] = 'normal'
     

@@ -2679,9 +2679,11 @@ ENEMY_CONFIG = discover_enemies()
 
 # 难度设置对敌人属性与奖励的倍率
 DIFFICULTY_MODIFIERS = {
-    'easy':   {'enemy_stat': 0.80, 'enemy_exp': 1.00, 'enemy_gold': 1.00, 'player_exp': 1.15, 'player_gold': 1.10},
-    'normal': {'enemy_stat': 1.00, 'enemy_exp': 1.00, 'enemy_gold': 1.00, 'player_exp': 1.00, 'player_gold': 1.00},
-    'hard':   {'enemy_stat': 1.40, 'enemy_exp': 1.00, 'enemy_gold': 1.00, 'player_exp': 1.35, 'player_gold': 1.30},
+    'easy':      {'enemy_stat': 0.80, 'enemy_exp': 1.00, 'enemy_gold': 1.00, 'player_exp': 1.15, 'player_gold': 1.10},
+    'normal':    {'enemy_stat': 1.00, 'enemy_exp': 1.00, 'enemy_gold': 1.00, 'player_exp': 1.00, 'player_gold': 1.00},
+    'hard':      {'enemy_stat': 1.40, 'enemy_exp': 1.00, 'enemy_gold': 1.00, 'player_exp': 1.35, 'player_gold': 1.30},
+    'nightmare': {'enemy_stat': 1.75, 'enemy_exp': 1.00, 'enemy_gold': 1.00, 'player_exp': 1.60, 'player_gold': 1.55},
+    'torment':   {'enemy_stat': 2.20, 'enemy_exp': 1.00, 'enemy_gold': 1.00, 'player_exp': 2.00, 'player_gold': 2.00},
 }
 
 # 保底机制配置

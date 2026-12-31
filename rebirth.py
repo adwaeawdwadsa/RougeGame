@@ -32,6 +32,8 @@ REBIRTH_UNLOCKS = [
     {'count': 2, 'id': 'unlock_assassin', 'name': '刺客职业', 'desc': '职业选择解锁刺客（高暴击高速度）', 'type': 'class'},
     {'count': 3, 'id': 'unlock_ending', 'name': '真结局', 'desc': '通关后触发真结局剧情', 'type': 'story'},
     {'count': 5, 'id': 'unlock_chaos', 'name': '混沌模式', 'desc': '每层随机事件+敌人词缀', 'type': 'mode'},
+    {'count': 8, 'id': 'unlock_nightmare', 'name': '梦魇难度', 'desc': '解锁梦魇难度：敌人更强并附带 1 条梦魇词缀', 'type': 'difficulty'},
+    {'count': 10, 'id': 'unlock_torment', 'name': '折磨难度', 'desc': '解锁折磨难度：敌人更强并附带 2 条折磨词缀', 'type': 'difficulty'},
 ]
 
 
@@ -85,17 +87,31 @@ def is_class_unlocked(game_state, class_key):
     return is_unlocked(game_state, unlock_id)
 
 
+# 难度 -> 解锁项 id；easy/normal 默认解锁
+DIFFICULTY_UNLOCK_MAP = {
+    'hard': 'unlock_hard',
+    'nightmare': 'unlock_nightmare',
+    'torment': 'unlock_torment',
+}
+DIFFICULTY_ORDER = ['easy', 'normal', 'hard', 'nightmare', 'torment']
+
+
+def is_difficulty_unlocked(game_state, difficulty):
+    """检查指定难度是否已解锁（easy/normal 默认解锁）。"""
+    unlock_id = DIFFICULTY_UNLOCK_MAP.get(difficulty)
+    if not unlock_id:
+        return True
+    return is_unlocked(game_state, unlock_id)
+
+
 def is_hard_unlocked(game_state):
     """困难难度是否已解锁(1次转生解锁)"""
     return is_unlocked(game_state, 'unlock_hard')
 
 
 def get_available_difficulties(game_state):
-    """当前可选难度列表; 困难难度需1次转生解锁"""
-    options = ['easy', 'normal']
-    if is_hard_unlocked(game_state):
-        options.append('hard')
-    return options
+    """当前可选难度列表；困难/梦魇/折磨分别需 1/8/10 次转生解锁。"""
+    return [d for d in DIFFICULTY_ORDER if is_difficulty_unlocked(game_state, d)]
 
 
 def get_rebirth_data(game_state):

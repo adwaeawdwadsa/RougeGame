@@ -122,6 +122,16 @@ def save_game(game_state, slot_index):
         'pending_story_id': getattr(game_state, 'pending_story_id', None),
         'game_mode': getattr(game_state, 'game_mode', 'normal'),
         'daily_seed': getattr(game_state, 'daily_seed', 0),
+        'weekly_seed': getattr(game_state, 'weekly_seed', 0),
+        'weekly_affix_id': (getattr(game_state, 'weekly_affix', None) or {}).get('id', ''),
+        'boss_rush_wave': int(getattr(game_state, 'boss_rush_wave', 0) or 0),
+        'boss_rush_clears': int(getattr(game_state, 'boss_rush_clears', 0) or 0),
+        'boss_rush_damage_taken': int(getattr(game_state, 'boss_rush_damage_taken', 0) or 0),
+        'boss_rush_start_time': float(getattr(game_state, 'boss_rush_start_time', 0) or 0),
+        'boss_rush_finished': bool(getattr(game_state, '_boss_rush_finished', False)),
+        'boss_rush_score': int(getattr(game_state, '_boss_rush_score', 0) or 0),
+        'abyss_boss_defeated': bool(getattr(game_state, 'abyss_boss_defeated', False)),
+        'abyss_ending_shown': bool(getattr(game_state, '_abyss_ending_shown', False)),
         'current_region': getattr(game_state, 'current_region', 'main'),
         'region_kills': getattr(game_state, 'region_kills', 0),
         'region_boss_pending': bool(getattr(game_state, 'region_boss_pending', False)),
@@ -132,8 +142,8 @@ def save_game(game_state, slot_index):
         'rebirth_perks': getattr(game_state, 'rebirth_perks', {}),
         'player': _player_to_dict(game_state.player) if game_state.player else None,
     }
-    # 每日挑战保存随机数状态, 保证读档后仍与同种子对局保持一致
-    if data.get('game_mode') == 'daily':
+    # 每日/每周挑战保存随机数状态, 保证读档后仍与同种子对局保持一致
+    if data.get('game_mode') in ('daily', 'weekly'):
         try:
             rng_state = random.getstate()
             data['rng_state'] = [rng_state[0], list(rng_state[1]), rng_state[2]]
@@ -192,6 +202,27 @@ def load_game(game_state, slot_index):
                 game_state.daily_seed = GameRecordManager.get().get_daily_seed()
             except Exception:
                 game_state.daily_seed = 0
+    # 每周挑战: 恢复固定种子与本周词缀
+    game_state.weekly_seed = int(data.get('weekly_seed', 0) or 0)
+    game_state.weekly_affix = None
+    if game_state.game_mode == 'weekly':
+        try:
+            from game_modes import GameRecordManager
+            from endgame import get_weekly_affix
+            if not game_state.weekly_seed:
+                game_state.weekly_seed = GameRecordManager.get().get_weekly_seed()
+            game_state.weekly_affix = get_weekly_affix(game_state.weekly_seed)
+        except Exception:
+            game_state.weekly_affix = None
+    # 试炼塔 / 深渊回廊进度
+    game_state.boss_rush_wave = int(data.get('boss_rush_wave', 0) or 0)
+    game_state.boss_rush_clears = int(data.get('boss_rush_clears', 0) or 0)
+    game_state.boss_rush_damage_taken = int(data.get('boss_rush_damage_taken', 0) or 0)
+    game_state.boss_rush_start_time = float(data.get('boss_rush_start_time', 0) or 0)
+    game_state._boss_rush_finished = bool(data.get('boss_rush_finished', False))
+    game_state._boss_rush_score = int(data.get('boss_rush_score', 0) or 0)
+    game_state.abyss_boss_defeated = bool(data.get('abyss_boss_defeated', False))
+    game_state._abyss_ending_shown = bool(data.get('abyss_ending_shown', False))
     # 世界地图/地区刷怪状态(旧存档无字段时按层数推断)
     game_state.current_region = data.get('current_region', 'main') or 'main'
     game_state.region_kills = int(data.get('region_kills', 0) or 0)
@@ -270,9 +301,9 @@ def load_game(game_state, slot_index):
     except Exception:
         pass
 
-    # 每日挑战: 在所有读档后处理(如刷新商店)完成后再恢复随机数状态,
+    # 每日/每周挑战: 在所有读档后处理(如刷新商店)完成后再恢复随机数状态,
     # 否则后续随机消耗会推进序列, 导致读档后与保存时不一致
-    if game_state.game_mode == 'daily':
+    if game_state.game_mode in ('daily', 'weekly'):
         rng_restored = False
         rng_state = data.get('rng_state')
         if isinstance(rng_state, list) and len(rng_state) == 3:
@@ -281,8 +312,10 @@ def load_game(game_state, slot_index):
                 rng_restored = True
             except Exception:
                 rng_restored = False
-        if not rng_restored and game_state.daily_seed:
-            random.seed(game_state.daily_seed)
+        seed_value = (game_state.daily_seed if game_state.game_mode == 'daily'
+                      else game_state.weekly_seed)
+        if not rng_restored and seed_value:
+            random.seed(seed_value)
 
     if used_backup:
         try:

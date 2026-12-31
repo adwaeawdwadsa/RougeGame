@@ -70,7 +70,8 @@ class StoryUIMixin:
         footer_top = self.get_footer_top()
         margin_x = int(self.width * 0.06)
         gap = int(self.width * 0.025)
-        card_w = (self.width - margin_x * 2 - gap) // 2
+        cols = max(1, len(ENDING_ORDER))
+        card_w = (self.width - margin_x * 2 - gap * (cols - 1)) // cols
         top_y = int(self.height * 0.16)
         card_h = max(int(self.height * 0.50), footer_top - top_y - int(24 * scale))
         for idx, ending_id in enumerate(ENDING_ORDER):

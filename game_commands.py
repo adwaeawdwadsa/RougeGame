@@ -116,6 +116,10 @@ def _cmd_explore_step(game_state, cmd, actor_id):
     """探索(空格): 按随机事件规则触发事件或直接开战，由权威端统一掷骰避免各端刷出不同怪物。"""
     if game_state.battle_active or game_state.state != 'game':
         return CommandResult(False, 'invalid_state', '当前无法开始探索')
+    # 试炼塔：每次探索直接迎战下一位守关者，不触发随机事件
+    if getattr(game_state, 'game_mode', 'normal') == 'boss_rush':
+        game_state.start_battle()
+        return CommandResult(True, 'battle_started', data={'battle_active': game_state.battle_active})
     in_region = False
     try:
         from world_map import get_active_region_id

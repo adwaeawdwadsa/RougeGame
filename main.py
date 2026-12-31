@@ -370,6 +370,16 @@ def main():
                             game_state.game_mode = 'daily'
                             game_state.state = 'class_select'
                             game_state.selected_class = 0
+                        elif selected_option == 'weekly':
+                            game_state.game_mode = 'weekly'
+                            game_state.state = 'class_select'
+                            game_state.selected_class = 0
+                        elif selected_option == 'boss_rush':
+                            from rebirth import is_unlocked
+                            if is_unlocked(game_state, 'unlock_ending'):
+                                game_state.game_mode = 'boss_rush'
+                                game_state.state = 'class_select'
+                                game_state.selected_class = 0
                         elif selected_option == 'chaos':
                             game_state.game_mode = 'chaos'
                             game_state.state = 'class_select'

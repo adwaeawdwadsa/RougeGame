@@ -220,6 +220,24 @@ def _h_main_menu_daily(game_state, ui, screen, sound):
     return True
 
 
+def _h_main_menu_weekly(game_state, ui, screen, sound):
+    game_state.game_mode = 'weekly'
+    game_state.state = 'class_select'
+    game_state.selected_class = 0
+    return True
+
+
+def _h_main_menu_boss_rush(game_state, ui, screen, sound):
+    # 试炼塔入口仅在 3 次转生解锁后显示, 未解锁时忽略
+    from rebirth import is_unlocked
+    if not is_unlocked(game_state, 'unlock_ending'):
+        return True
+    game_state.game_mode = 'boss_rush'
+    game_state.state = 'class_select'
+    game_state.selected_class = 0
+    return True
+
+
 def _h_main_menu_chaos(game_state, ui, screen, sound):
     # 混沌模式入口仅在5次转生解锁后显示, 未解锁时忽略
     from rebirth import is_unlocked
@@ -2675,6 +2693,8 @@ _ACTION_REGISTRY = {
     'gift_gold_confirm': _h_gift_gold_confirm,
     'main_menu_endless': _h_main_menu_endless,
     'main_menu_daily': _h_main_menu_daily,
+    'main_menu_weekly': _h_main_menu_weekly,
+    'main_menu_boss_rush': _h_main_menu_boss_rush,
     'main_menu_chaos': _h_main_menu_chaos,
     'main_menu_multiplayer': _h_main_menu_multiplayer,
     'mp_host': _h_mp_host,

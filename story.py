@@ -45,9 +45,25 @@ STORY_CHAPTERS = {
             "答案不在言语里，而在你手中的武器上。",
         ],
     },
+    'ch16': {
+        'id': 'ch16', 'floor': 16, 'title': '第十六章 · 深渊回廊',
+        'lines': [
+            "塔顶的阶梯并未通向天空，而是向下延伸，通往被遗忘的深渊回廊。",
+            "这里的空气带着腐朽的甜味，墙壁上刻满了历代失败者的名字。",
+            "回廊尽头，有什么东西正在等待——那是连守关者都畏惧的存在。",
+        ],
+    },
+    'ch30': {
+        'id': 'ch30', 'floor': 30, 'title': '第三十章 · 奈落之底',
+        'lines': [
+            "回廊的尽头，一扇由黑曜石铸成的巨门缓缓开启。",
+            "「终于有人走到这里了。」深渊主宰·奈落的声音在虚空中回响。",
+            "它抬起手，整座回廊的阴影都化作利刃——最后一战，开始了。",
+        ],
+    },
 }
 
-CHAPTER_ORDER = ['prologue', 'ch3', 'ch5', 'ch10', 'ch15']
+CHAPTER_ORDER = ['prologue', 'ch3', 'ch5', 'ch10', 'ch15', 'ch16', 'ch30']
 
 
 def get_chapter(chapter_id):
@@ -73,6 +89,8 @@ def get_boss_dialogue(game_state, enemy=None):
     floor = max(1, int(getattr(game_state, 'dungeon_floor', 1) or 1))
     if getattr(enemy, 'is_region_boss', False):
         text = f"「这里是我的领地，{name} 从不退让。」——它踏碎了脚下的岩石，向你逼近。"
+    elif getattr(enemy, 'is_abyss_boss', False):
+        text = f"「深渊从未有过尽头，{name} 便是尽头本身。」——阴影在它身后张开了双翼。"
     elif floor >= 15:
         text = f"「轮回的锁链就在你眼前，{name} 在此等候多时。」"
     elif floor % 5 == 0:
@@ -87,6 +105,8 @@ def get_boss_defeat_world_change(game_state, floor=None, enemy=None):
     floor = int(floor if floor is not None else getattr(game_state, 'dungeon_floor', 1) or 1)
     if getattr(enemy, 'is_region_boss', False):
         return "地区首领倒下了，笼罩这片地区的阴霾散开，远方的村庄传来欢呼。"
+    if getattr(enemy, 'is_abyss_boss', False):
+        return "深渊主宰轰然倒下，回廊尽头的黑曜石巨门崩解，深渊的阴影第一次褪去。"
     if floor >= 15:
         return "守关者轰然倒下，塔顶的契约之光开始松动，世界仿佛屏住了呼吸。"
     if floor >= 10:
@@ -155,8 +175,19 @@ ENDING_GALLERY = {
             '黎明破晓，地牢崩塌。这一次，你终于走出了轮回，迎向没有终点的自由。',
         ],
     },
+    'abyss': {
+        'id': 'abyss', 'title': '深渊结局 · 奈落之底',
+        'condition': '击败第 30 层深渊主宰·奈落',
+        'desc': '你穿过深渊回廊，在奈落之底终结了连守关者都畏惧的存在。',
+        'lines': [
+            '深渊主宰·奈落倒下的瞬间，回廊中回荡千年的低语终于停息。',
+            '那些刻在墙上的名字逐一亮起微光，像是终于等到了有人替他们走完这条路。',
+            '黑曜石巨门崩解，深渊的阴影褪去，你回头望向来时的阶梯。',
+            '塔顶的晨光第一次照进回廊，你带着所有前人的记忆，继续向前。',
+        ],
+    },
 }
-ENDING_ORDER = ['normal', 'true']
+ENDING_ORDER = ['normal', 'true', 'abyss']
 
 
 def _gallery_path():

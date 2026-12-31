@@ -216,8 +216,20 @@ class GameState:
         self._player_hit_this_battle = False  # 本场战斗是否受击
         
         # 游戏模式
-        self.game_mode = 'normal'  # 'normal', 'endless', 'daily'
+        self.game_mode = 'normal'  # 'normal', 'endless', 'daily', 'weekly', 'chaos', 'boss_rush'
         self.daily_seed = 0
+        self.weekly_seed = 0
+        self.weekly_affix = None
+
+        # 终局内容：试炼塔 / 深渊回廊
+        self.boss_rush_wave = 0
+        self.boss_rush_clears = 0
+        self.boss_rush_damage_taken = 0
+        self.boss_rush_start_time = 0.0
+        self._boss_rush_finished = False
+        self._boss_rush_score = 0
+        self.abyss_boss_defeated = False
+        self._abyss_ending_shown = False
         
         # 转生系统
         self.rebirth_count = 0
@@ -483,22 +495,23 @@ class GameState:
             combat_loop.game_state = self
 
     def normalize_settings_difficulty(self):
-        """未解锁困难难度时, 将设置中的困难回退为普通(1次转生解锁)"""
-        if self.settings.get('difficulty') == 'hard':
+        """未解锁对应难度时, 将设置中的高难度回退为普通(困难/梦魇/折磨需转生解锁)"""
+        diff = self.settings.get('difficulty', 'normal')
+        if diff in ('hard', 'nightmare', 'torment'):
             try:
-                from rebirth import is_hard_unlocked
-                if not is_hard_unlocked(self):
+                from rebirth import is_difficulty_unlocked
+                if not is_difficulty_unlocked(self, diff):
                     self.settings['difficulty'] = 'normal'
             except Exception:
                 self.settings['difficulty'] = 'normal'
 
     def get_difficulty(self):
         diff = self.settings.get('difficulty', 'normal')
-        # 困难难度需1次转生解锁, 未解锁时实际按普通难度结算
-        if diff == 'hard':
+        # 高难度需转生解锁, 未解锁时实际按普通难度结算
+        if diff in ('hard', 'nightmare', 'torment'):
             try:
-                from rebirth import is_hard_unlocked
-                if not is_hard_unlocked(self):
+                from rebirth import is_difficulty_unlocked
+                if not is_difficulty_unlocked(self, diff):
                     return 'normal'
             except Exception:
                 return 'normal'
@@ -786,6 +799,41 @@ class GameState:
                 self.add_log(f"混沌词缀: {enemy.chaos_affix_desc}", (200, 140, 255))
         except Exception:
             pass
+
+    def _apply_mode_enemy_affixes(self, enemy):
+        """按当前模式与难度为敌人附加词缀：混沌 + 梦魇/折磨难度词缀。"""
+        if enemy is None:
+            return
+        self._apply_chaos_enemy_affixes(enemy)
+        try:
+            difficulty = self.get_difficulty()
+            if difficulty in ('nightmare', 'torment'):
+                from game_modes import apply_difficulty_affixes
+                affixes = apply_difficulty_affixes(enemy, difficulty, self.dungeon_floor)
+                if affixes:
+                    from endgame import DIFFICULTY_LABELS
+                    self.add_log(
+                        f"{DIFFICULTY_LABELS.get(difficulty, difficulty)}词缀: {enemy.difficulty_affix_desc}",
+                        (255, 140, 140))
+        except Exception:
+            pass
+
+    def _apply_endgame_enemy_effects(self, enemy, allow_weekly=True):
+        """应用每周挑战词缀与深渊回廊层数强化。"""
+        if enemy is None:
+            return enemy
+        try:
+            from endgame import apply_weekly_affix_to_enemy, apply_abyss_to_enemy, is_abyss_floor
+            if allow_weekly:
+                apply_weekly_affix_to_enemy(self, enemy)
+            if (getattr(self, 'game_mode', 'normal') != 'boss_rush'
+                    and not getattr(enemy, 'is_abyss_boss', False)
+                    and self._get_active_region_id() == 'main'
+                    and is_abyss_floor(self.dungeon_floor)):
+                apply_abyss_to_enemy(enemy, self.dungeon_floor)
+        except Exception:
+            pass
+        return enemy
         
     def add_log(self, message, color=(255, 255, 255)):
         """添加日志"""
@@ -896,6 +944,28 @@ class GameState:
     def start_battle(self, enemy=None):
         """开始战斗；可注入指定敌人（如BOSS密室），默认生成普通敌人。"""
         if not self.battle_active:
+            # 试炼塔：按进度直接生成下一位 BOSS，每场开始前恢复满状态
+            if getattr(self, 'game_mode', 'normal') == 'boss_rush' and enemy is None:
+                try:
+                    from endgame import (BOSS_RUSH_TOTAL, create_boss_rush_enemy,
+                                         format_boss_rush_time, get_boss_rush_elapsed)
+                    wave = int(getattr(self, 'boss_rush_wave', 0) or 0)
+                    if wave >= BOSS_RUSH_TOTAL:
+                        self.add_log("试炼塔已全部通关！可返回主菜单再次挑战。", (255, 215, 120))
+                        return
+                    enemy = create_boss_rush_enemy(self)
+                    if enemy is None:
+                        return
+                    if self.player is not None:
+                        self.player.heal(self.player.max_hp)
+                        self.player.restore_mp(self.player.max_mp)
+                    self.add_log(
+                        f"【试炼塔】第 {wave + 1}/{BOSS_RUSH_TOTAL} 位守关者登场！"
+                        f"已用时 {format_boss_rush_time(get_boss_rush_elapsed(self))}",
+                        (255, 180, 80))
+                except Exception:
+                    enemy = None
+                    return
             injected = enemy is not None
             region_id = self._get_active_region_id()
             region_boss_ready = (enemy is None and region_id != 'main'
@@ -922,6 +992,7 @@ class GameState:
                 )
             if not injected:
                 self._apply_region_effects_to_enemy(self.current_enemy)
+            self._apply_endgame_enemy_effects(self.current_enemy)
             if self.current_enemy is not None:
                 self.current_enemy.game_state = self
             self.battle_active = True
@@ -958,8 +1029,8 @@ class GameState:
             relics.reset_battle_relic_state(self.player)
             # 装备"每战护盾"词条
             self._grant_equipment_battle_shield()
-            # 混沌模式: 敌人随机词缀
-            self._apply_chaos_enemy_affixes(self.current_enemy)
+            # 混沌/梦魇/折磨词缀
+            self._apply_mode_enemy_affixes(self.current_enemy)
             if hasattr(self.current_enemy, 'choose_intent'):
                 self.current_enemy.choose_intent()
             self.add_log(f"遭遇了 {self.current_enemy.name}！", (255, 200, 100))
@@ -1019,6 +1090,7 @@ class GameState:
                     apply_region_elements_to_enemy(enemy, region_id)
                 except Exception:
                     pass
+            self._apply_endgame_enemy_effects(enemy)
             enemy.game_state = self
             self.current_enemy = enemy
             self.battle_active = True
@@ -1047,8 +1119,8 @@ class GameState:
             relics.reset_battle_relic_state(self.player)
             # 装备"每战护盾"词条
             self._grant_equipment_battle_shield()
-            # 混沌模式: 敌人随机词缀
-            self._apply_chaos_enemy_affixes(self.current_enemy)
+            # 混沌/梦魇/折磨词缀
+            self._apply_mode_enemy_affixes(self.current_enemy)
             if hasattr(self.current_enemy, 'choose_intent'):
                 self.current_enemy.choose_intent()
             self.add_log(f"遭遇了 {self.current_enemy.name}！", (255, 100, 100))
@@ -1205,10 +1277,24 @@ class GameState:
                 self.first_boss_buff_given = True
             else:
                 self.add_log("BOSS战前整顿：HP/MP已完全恢复！", (100, 255, 150))
-            # 生成BOSS并开始战斗
-            self.current_enemy = get_boss_enemy(self.dungeon_floor, self.get_difficulty(),
-                                                self.player, getattr(self, 'consecutive_defeats', 0),
-                                                party=getattr(self, 'players', None))
+            # 生成BOSS并开始战斗；第30层为深渊回廊最终BOSS
+            try:
+                from endgame import is_abyss_final_floor
+                is_abyss_final = is_abyss_final_floor(self.dungeon_floor)
+            except Exception:
+                is_abyss_final = False
+            if (is_abyss_final and self.game_mode != 'endless'
+                    and not getattr(self, 'abyss_boss_defeated', False)):
+                from endgame import create_abyss_final_boss
+                self.current_enemy = create_abyss_final_boss(
+                    self.dungeon_floor, self.get_difficulty(), self.player,
+                    getattr(self, 'consecutive_defeats', 0),
+                    party=getattr(self, 'players', None))
+            else:
+                self.current_enemy = get_boss_enemy(self.dungeon_floor, self.get_difficulty(),
+                                                    self.player, getattr(self, 'consecutive_defeats', 0),
+                                                    party=getattr(self, 'players', None))
+            self._apply_endgame_enemy_effects(self.current_enemy)
             if self.current_enemy:
                 self.current_enemy.game_state = self
                 try:
@@ -1229,8 +1315,8 @@ class GameState:
                 self._player_hit_this_battle = False
                 # 装备"每战护盾"词条(与首次BOSS备战护盾叠加)
                 self._grant_equipment_battle_shield()
-                # 混沌模式: BOSS同样可能附带随机词缀
-                self._apply_chaos_enemy_affixes(self.current_enemy)
+                # 混沌/梦魇/折磨词缀（BOSS同样适用）
+                self._apply_mode_enemy_affixes(self.current_enemy)
                 if hasattr(self.current_enemy, 'choose_intent'):
                     self.current_enemy.choose_intent()
                 self.add_log(f"⚠ BOSS出现！{self.current_enemy.name}！⚠", (255, 0, 0))
@@ -1535,6 +1621,16 @@ class GameState:
             actual_exp = int(enemy.exp_reward * diff_mod.get('player_exp', 1.0) * combo_mult)
             gold_bonus_mult = 1.0 + self.player.get_talent_stat('gold_bonus', 0) / 100.0 if hasattr(self.player, 'get_talent_stat') else 1.0
             actual_gold = int(enemy.gold_reward * gold_bonus_mult * diff_mod.get('player_gold', 1.0) * combo_mult)
+            # 每周挑战词缀奖励倍率
+            try:
+                from endgame import get_weekly_reward_mults
+                weekly_exp_mult, weekly_gold_mult = get_weekly_reward_mults(self)
+                if weekly_exp_mult != 1.0:
+                    actual_exp = int(actual_exp * weekly_exp_mult)
+                if weekly_gold_mult != 1.0:
+                    actual_gold = int(actual_gold * weekly_gold_mult)
+            except Exception:
+                pass
             if in_region:
                 actual_exp = int(actual_exp * float(region.get('exp_mult', 1.0) or 1.0))
                 actual_gold = int(actual_gold * float(region.get('gold_mult', 1.0) or 1.0))
@@ -1578,6 +1674,8 @@ class GameState:
             )
             if is_boss:
                 self.boss_kills = int(getattr(self, 'boss_kills', 0) or 0) + 1
+                if getattr(enemy, 'is_abyss_boss', False):
+                    self.abyss_boss_defeated = True
                 try:
                     from story import get_boss_defeat_world_change
                     world_line = get_boss_defeat_world_change(self, battle_floor, enemy)
@@ -1631,7 +1729,8 @@ class GameState:
             self.add_log(f"胜利！{party_prefix}获得 {'、'.join(reward_parts)}", (100, 255, 100))
             
             if self.get_difficulty() != 'normal':
-                diff_label = {'easy': '简单', 'hard': '困难'}.get(self.get_difficulty(), self.get_difficulty())
+                from endgame import DIFFICULTY_LABELS
+                diff_label = DIFFICULTY_LABELS.get(self.get_difficulty(), self.get_difficulty())
                 self.add_log(f"（{diff_label}难度奖励加成）", (255, 215, 0))
             
             if self.consecutive_victories >= 3:
@@ -1783,6 +1882,25 @@ class GameState:
             except Exception:
                 import traceback
                 traceback.print_exc()
+
+            # 试炼塔（BOSS Rush）：累计承伤并推进到下一场
+            if getattr(self, 'game_mode', 'normal') == 'boss_rush':
+                try:
+                    self.boss_rush_damage_taken = (
+                        int(getattr(self, 'boss_rush_damage_taken', 0) or 0)
+                        + int(stats.get('damage_taken', 0) or 0))
+                    self.boss_rush_clears = int(getattr(self, 'boss_rush_clears', 0) or 0) + 1
+                    self.boss_rush_wave = int(getattr(self, 'boss_rush_wave', 0) or 0) + 1
+                    from endgame import BOSS_RUSH_TOTAL
+                    if self.boss_rush_wave >= BOSS_RUSH_TOTAL:
+                        self._finish_boss_rush()
+                    else:
+                        self.add_log(
+                            f"【试炼塔】已击败 {self.boss_rush_clears}/{BOSS_RUSH_TOTAL} 位守关者，"
+                            "下一位即将登场！", (255, 180, 80))
+                except Exception:
+                    import traceback
+                    traceback.print_exc()
             
             # 检查是否完成当前层（地区刷怪不推进主塔层数）
             if not in_region and self.enemies_defeated_floor >= self.enemies_per_floor:
@@ -1791,6 +1909,9 @@ class GameState:
                 self.event_choices_made = 0  # 重置事件计数
                 self.refresh_shop()
                 self.add_log(f"=== 进入第 {self.dungeon_floor} 层 ===", (255, 215, 0))
+                if self.dungeon_floor == 16:
+                    self.add_log("★ 已踏入深渊回廊（第16~30层），敌人全面强化，"
+                                 "第30层潜伏着最终BOSS【深渊主宰·奈落】！", (255, 120, 200))
                 self.trigger_event(EventType.FLOOR_ENTERED, {'floor': self.dungeon_floor})
                 # 到达15层解锁世界地图
                 try:
@@ -1811,13 +1932,23 @@ class GameState:
                 self.current_enemy = None
 
             # 通关结局: 击败第 ENDING_FLOOR 层及以上的BOSS触发(3次转生解锁真结局)
-            # 无尽模式不触发结局, 保持无尽挑战连续进行
+            # 无尽模式与试炼塔不触发结局, 保持挑战连续进行
             try:
                 from rebirth import ENDING_FLOOR
                 if (is_boss and battle_floor >= ENDING_FLOOR
-                        and self.game_mode != 'endless'
+                        and not getattr(enemy, 'is_abyss_boss', False)
+                        and self.game_mode not in ('endless', 'boss_rush')
                         and not getattr(self, '_ending_shown', False)):
                     self._trigger_ending()
+            except Exception:
+                pass
+            # 深渊结局: 击败第30层深渊回廊最终BOSS
+            try:
+                from endgame import ABYSS_FINAL_FLOOR
+                if (is_boss and battle_floor >= ABYSS_FINAL_FLOOR
+                        and self.game_mode not in ('endless', 'boss_rush')
+                        and not getattr(self, '_abyss_ending_shown', False)):
+                    self._trigger_abyss_ending()
             except Exception:
                 pass
         else:
@@ -1867,12 +1998,53 @@ class GameState:
         except Exception:
             pass
 
+    def _finish_boss_rush(self):
+        """试炼塔全部通关：记录成绩并打开结算界面。"""
+        self._boss_rush_finished = True
+        from game_modes import record_current_run
+        record_current_run(self, result='ending')
+        try:
+            from endgame import (BOSS_RUSH_TOTAL, calculate_boss_rush_score,
+                                 format_boss_rush_time, get_boss_rush_elapsed)
+            elapsed = get_boss_rush_elapsed(self)
+            score = calculate_boss_rush_score(
+                self.boss_rush_clears, elapsed, self.boss_rush_damage_taken)
+            self._boss_rush_score = score
+            self._boss_rush_finish_time = elapsed
+            self.add_log(
+                f"★ 试炼塔全首领制霸！评分 {score} | 用时 {format_boss_rush_time(elapsed)}"
+                f" | 总承伤 {self.boss_rush_damage_taken}", (255, 215, 0))
+        except Exception:
+            pass
+        self.state = 'ending'
+        self.ending_type = 'boss_rush'
+
+    def _trigger_abyss_ending(self):
+        """触发深渊回廊结局：击败第 30 层深渊主宰。"""
+        self.record_mode_result()
+        self._abyss_ending_shown = True
+        self.ending_type = 'abyss'
+        self.state = 'ending'
+        self.add_log("★ 深渊结局 · 奈落之底", (255, 120, 200))
+        try:
+            from story import record_ending_unlocked
+            record_ending_unlocked('abyss')
+        except Exception:
+            pass
+        try:
+            self.trigger_event(EventType.ENDING_REACHED, {'ending': 'abyss', 'floor': self.dungeon_floor})
+        except Exception:
+            pass
+
     def close_ending(self):
         """关闭结局界面, 继续当前冒险流程"""
         if self.state == 'ending':
             self.state = 'game'
         self.ending_type = None
-        self.add_log("冒险仍在继续……", (200, 180, 255))
+        if getattr(self, '_boss_rush_finished', False):
+            self.add_log("试炼塔挑战已完成，可返回主菜单再次挑战。", (200, 180, 255))
+        else:
+            self.add_log("冒险仍在继续……", (200, 180, 255))
 
     def escape_battle(self):
         """逃离战斗"""
