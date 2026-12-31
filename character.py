@@ -115,7 +115,7 @@ class Character:
                     get_gs = getattr(self, '_get_game_state', None)
                     gs = get_gs() if callable(get_gs) else None
                     if gs is not None and getattr(gs, 'battle_active', False):
-                        if hasattr(self, 'get_talent_stat'):
+                        if isinstance(self, Player):
                             gs.record_battle_damage_taken(dmg)
                         else:
                             gs.record_battle_damage_dealt(dmg)
@@ -332,10 +332,10 @@ class Character:
             get_gs = getattr(self, '_get_game_state', None)
             gs = get_gs() if callable(get_gs) else None
             if gs is not None and getattr(gs, 'battle_active', False):
-                if hasattr(self, 'get_talent_stat'):
-                    if attacker is not None and not hasattr(attacker, 'get_talent_stat'):
+                if isinstance(self, Player):
+                    if attacker is not None and not isinstance(attacker, Player):
                         gs.record_battle_damage_taken(dealt)
-                elif attacker is not None and hasattr(attacker, 'get_talent_stat'):
+                elif attacker is not None and isinstance(attacker, Player):
                     gs.record_battle_damage_dealt(dealt)
         except Exception:
             pass
@@ -352,7 +352,7 @@ class Character:
         before = self.hp
         self.hp = min(self.max_hp, self.hp + amount)
         healed = self.hp - before
-        if healed > 0 and hasattr(self, 'get_talent_stat'):
+        if healed > 0 and isinstance(self, Player):
             try:
                 get_gs = getattr(self, '_get_game_state', None)
                 gs = get_gs() if callable(get_gs) else None

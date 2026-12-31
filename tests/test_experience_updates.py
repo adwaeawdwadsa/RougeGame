@@ -79,6 +79,32 @@ class BattleStatsTests(unittest.TestCase):
         self.assertEqual(stats['max_combo'], 7)
         self.assertEqual(gs.last_battle_stats['damage_dealt'], 60)
 
+    def test_tracks_real_enemy_damage_and_ignores_enemy_heal(self):
+        from character import Enemy
+        gs = make_game(0)
+        p = gs.player
+        enemy = Enemy('训练魔像', 200, 10, 0, 1, 5, 5)
+        enemy.game_state = gs
+        enemy._get_game_state = lambda: gs
+        p.game_state = gs
+        gs.state = 'game'
+        gs.battle_active = True
+        gs.reset_battle_stats()
+
+        dealt = enemy.take_damage(40, attacker=p)
+        enemy.hp = max(1, enemy.hp - 20)
+        enemy.heal(10)
+        taken = p.take_damage(30, attacker=enemy)
+        enemy.add_status('poison', 10, 2, '测试')
+        enemy.tick_statuses()
+
+        stats = gs.finalize_battle_stats()
+        self.assertGreater(dealt, 0)
+        self.assertGreater(taken, 0)
+        self.assertGreater(stats['damage_dealt'], dealt)
+        self.assertEqual(stats['damage_taken'], taken)
+        self.assertEqual(stats['healing_done'], 0)
+
     def test_region_again_command_starts_battle(self):
         gs = make_game(0)
         gs.state = 'game'

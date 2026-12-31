@@ -1110,33 +1110,33 @@ class ProgressUIMixin:
     def _draw_status_footer_buttons(self, game_state, panel_y, panel_h, scale, med_font):
         """绘制状态界面底部按钮: 详细属性切换 + 遗物总览 + 关闭"""
         show_detail = bool(getattr(game_state, 'status_detail_view', False))
+        toggle_text = "基础属性 [Tab]" if show_detail else "详细属性 [Tab]"
+        relic_text = "遗物总览 [R]"
+        gap = int(12 * scale)
         close_btn_w = max(int(120 * scale), med_font.size("关闭 [ESC]")[0] + int(24 * scale))
+        toggle_w = max(int(140 * scale), med_font.size(toggle_text)[0] + int(24 * scale))
+        relic_w = max(int(128 * scale), med_font.size(relic_text)[0] + int(24 * scale))
         close_btn_h = max(int(35 * scale), med_font.get_height() + int(10 * scale))
-        close_btn_x = self.width // 2 - close_btn_w // 2
+
+        # 三枚按钮作为整体水平居中排列：遗物总览 / 属性切换 / 关闭
+        total_w = relic_w + gap + toggle_w + gap + close_btn_w
+        start_x = max(int(8 * scale), (self.width - total_w) // 2)
+        relic_x = start_x
+        toggle_x = relic_x + relic_w + gap
+        close_btn_x = toggle_x + toggle_w + gap
         close_btn_y = min(panel_y + panel_h + int(6 * scale), self.height - close_btn_h - int(6 * scale))
 
-        toggle_text = "基础属性 [Tab]" if show_detail else "详细属性 [Tab]"
-        toggle_w = max(int(140 * scale), med_font.size(toggle_text)[0] + int(24 * scale))
-        gap = int(12 * scale)
-        toggle_x = close_btn_x - toggle_w - gap
-        if toggle_x < int(8 * scale):
-            toggle_x = close_btn_x + close_btn_w + gap
-        toggle_rect = pygame.Rect(toggle_x, close_btn_y, toggle_w, close_btn_h)
-        theme.draw_button(self.screen, toggle_rect, toggle_text, med_font, variant='secondary',
-                          hover=toggle_rect.collidepoint(pygame.mouse.get_pos()),
-                          accent=theme.GOLD, radius_px=theme.RADIUS_MD)
-        self.buttons.append({'action': 'toggle_status_detail', 'rect': toggle_rect})
-
-        relic_text = "遗物总览 [R]"
-        relic_w = max(int(128 * scale), med_font.size(relic_text)[0] + int(24 * scale))
-        relic_x = toggle_x - relic_w - gap
-        if relic_x < int(8 * scale):
-            relic_x = close_btn_x + close_btn_w + gap
         relic_rect = pygame.Rect(relic_x, close_btn_y, relic_w, close_btn_h)
         theme.draw_button(self.screen, relic_rect, relic_text, med_font, variant='secondary',
                           hover=relic_rect.collidepoint(pygame.mouse.get_pos()),
                           accent=theme.PURPLE, radius_px=theme.RADIUS_MD)
         self.buttons.append({'action': 'open_relic_overview', 'rect': relic_rect})
+
+        toggle_rect = pygame.Rect(toggle_x, close_btn_y, toggle_w, close_btn_h)
+        theme.draw_button(self.screen, toggle_rect, toggle_text, med_font, variant='secondary',
+                          hover=toggle_rect.collidepoint(pygame.mouse.get_pos()),
+                          accent=theme.GOLD, radius_px=theme.RADIUS_MD)
+        self.buttons.append({'action': 'toggle_status_detail', 'rect': toggle_rect})
 
         close_btn_img = self.equip_close_btn
         close_btn_rect = pygame.Rect(close_btn_x, close_btn_y, close_btn_w, close_btn_h)
