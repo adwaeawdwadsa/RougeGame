@@ -1,7 +1,7 @@
 {
-  "sound_volume": 50,
+  "sound_volume": 30,
   "music_source": "bgm",
-  "music_volume": 20,
+  "music_volume": 10,
   "music_folder": "",
   "text_speed": "normal",
   "auto_save": true,
@@ -10,5 +10,8 @@
   "screen_size": 0,
   "window_mode": 0,
   "show_fps": false,
-  "battle_animation": true
+  "battle_animation": true,
+  "battle_speed": 1,
+  "reduce_flash": false,
+  "high_contrast": false
 }
