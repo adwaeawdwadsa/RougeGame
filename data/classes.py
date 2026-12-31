@@ -18,7 +18,7 @@ CLASSES = {
             {'name': '破甲斩', 'cost': 12, 'damage_mult': 1.5, 'debuff': 'def_down', 'value': 40, 'duration': 3, 'type': 'debuff_damage', 'desc': '伤害并降低敌人防御'},
             {'name': '狂暴连击', 'cost': 20, 'damage_mult': 3.3, 'type': 'physical', 'combo_finisher': True, 'desc': '连击终结技，消耗连击造成巨额伤害'},
             {'name': '钢铁意志', 'cost': 16, 'heal_amount': 15, 'shield': 25, 'type': 'shield_heal', 'desc': '同时回血和获得护盾'},
-            {'name': '反击风暴', 'cost': 14, 'hits': 4, 'damage_mult': 0.65, 'type': 'multi_hit', 'desc': '4次快速打击'},
+            {'name': '反击风暴', 'cost': 14, 'hits': 4, 'damage_mult': 0.65, 'type': 'multi_hit', 'aoe': True, 'desc': '4次快速打击，横扫所有敌人'},
         ]
     },
     'mage': {
@@ -33,9 +33,9 @@ CLASSES = {
             {'name': '冰霜新星', 'cost': 18, 'damage_mult': 2.9, 'type': 'ice', 'aoe': True, 'desc': '群体攻击：寒霜席卷所有敌人'},
             {'name': '治疗术', 'cost': 15, 'heal_amount': 40, 'type': 'heal'},
             {'name': '雷电术', 'cost': 16, 'damage_mult': 2.6, 'type': 'lightning'},
-            {'name': '剧毒云', 'cost': 14, 'poison': 12, 'duration': 3, 'type': 'poison', 'desc': '使敌人中毒持续掉血'},
+            {'name': '剧毒云', 'cost': 14, 'poison': 12, 'duration': 3, 'type': 'poison', 'aoe': True, 'desc': '释放剧毒云雾，使所有敌人中毒持续掉血'},
             {'name': '奥术爆发', 'cost': 25, 'hits': 3, 'damage_mult': 0.9, 'type': 'multi_hit', 'desc': '连续攻击3次'},
-            {'name': '元素风暴', 'cost': 30, 'damage_mult': 3.8, 'type': 'fire', 'combo_finisher': True, 'desc': '连击终结技，元素爆发'},
+            {'name': '元素风暴', 'cost': 30, 'damage_mult': 3.8, 'type': 'fire', 'combo_finisher': True, 'aoe': True, 'desc': '连击终结技，元素风暴席卷所有敌人'},
             {'name': '时空冻结', 'cost': 20, 'damage_mult': 0.5, 'debuff': 'atk_down', 'value': 50, 'duration': 4, 'type': 'debuff_damage', 'desc': '大幅降低敌人攻击并造成少量伤害'},
             {'name': '魔力护盾', 'cost': 18, 'shield': 50, 'duration': 4, 'type': 'shield', 'desc': '大量护盾保护'},
         ]
@@ -48,8 +48,8 @@ CLASSES = {
         'passive': {'crit_rate': 10, 'double_strike_chance': 8},
         'skills': [
             {'name': '普通攻击', 'cost': 0, 'damage_mult': 1.0, 'type': 'physical'},
-            {'name': '穿透箭', 'cost': 6, 'damage_mult': 1.8, 'type': 'physical'},
-            {'name': '多重射击', 'cost': 12, 'hits': 2, 'damage_mult': 0.9, 'type': 'multi_hit', 'desc': '射出2支箭'},
+            {'name': '穿透箭', 'cost': 6, 'damage_mult': 1.8, 'type': 'physical', 'aoe': True, 'desc': '射出穿透箭矢，贯穿所有敌人'},
+            {'name': '多重射击', 'cost': 12, 'hits': 2, 'damage_mult': 0.9, 'type': 'multi_hit', 'aoe': True, 'desc': '射出2支箭，覆盖多个敌人'},
             {'name': '闪避', 'cost': 8, 'buff': 'def_up', 'value': 50, 'duration': 2, 'type': 'buff', 'desc': '提升防御闪避'},
             {'name': '毒箭', 'cost': 10, 'damage_mult': 1.0, 'poison': 8, 'duration': 3, 'type': 'poison_damage', 'desc': '伤害并使敌人中毒'},
             {'name': '致盲射击', 'cost': 12, 'damage_mult': 1.2, 'debuff': 'atk_down', 'value': 35, 'duration': 3, 'type': 'debuff_damage', 'desc': '降低敌人攻击力'},
@@ -73,7 +73,7 @@ CLASSES = {
             {'name': '神圣护盾', 'cost': 15, 'shield': 40, 'duration': 3, 'type': 'shield', 'desc': '获得护盾'},
             {'name': '祝福', 'cost': 18, 'buff': 'atk_up', 'value': 30, 'duration': 4, 'type': 'buff', 'desc': '提升攻击力'},
             {'name': '净化', 'cost': 10, 'heal_amount': 30, 'cleanse': True, 'type': 'cleanse', 'desc': '治疗并清除负面状态'},
-            {'name': '神圣审判', 'cost': 25, 'damage_mult': 3.5, 'type': 'lightning', 'combo_finisher': True, 'desc': '连击终结技，圣光雷霆裁决'},
+            {'name': '神圣审判', 'cost': 25, 'damage_mult': 3.5, 'type': 'lightning', 'combo_finisher': True, 'aoe': True, 'desc': '连击终结技，圣光雷霆裁决所有敌人'},
             {'name': '冰霜圣歌', 'cost': 16, 'damage_mult': 1.8, 'type': 'ice', 'aoe': True, 'desc': '吟唱寒霜圣歌，群体伤害并削弱敌人'},
             {'name': '圣辉庇护', 'cost': 20, 'shield': 35, 'heal_amount': 20, 'type': 'shield_heal', 'desc': '护盾与治疗并存'},
         ]
@@ -87,11 +87,11 @@ CLASSES = {
         'skills': [
             {'name': '普通攻击', 'cost': 0, 'damage_mult': 1.0, 'type': 'physical', 'element': 'shadow', 'desc': '蕴含暗影之力的普通攻击'},
             {'name': '暗影箭', 'cost': 8, 'damage_mult': 2.0, 'type': 'shadow', 'desc': '凝聚暗影能量射向敌人'},
-            {'name': '腐蚀诅咒', 'cost': 14, 'damage_mult': 1.4, 'poison': 15, 'duration': 4, 'type': 'poison_damage', 'element': 'shadow', 'desc': '暗影腐蚀敌人并使其中毒'},
+            {'name': '腐蚀诅咒', 'cost': 14, 'damage_mult': 1.4, 'poison': 15, 'duration': 4, 'type': 'poison_damage', 'element': 'shadow', 'aoe': True, 'desc': '暗影腐蚀所有敌人并使其中毒'},
             {'name': '吸血虹吸', 'cost': 12, 'damage_mult': 1.8, 'drain': 0.4, 'type': 'drain', 'element': 'shadow', 'desc': '以暗影吸取敌人生命值'},
             {'name': '灵魂爆裂', 'cost': 20, 'damage_mult': 2.8, 'type': 'shadow', 'desc': '引爆暗影灵魂造成重创'},
             {'name': '亡灵护盾', 'cost': 14, 'shield': 35, 'duration': 3, 'type': 'shield', 'desc': '黑暗护盾'},
-            {'name': '虚弱诅咒', 'cost': 10, 'damage_mult': 0.8, 'debuff': 'atk_down', 'value': 40, 'duration': 3, 'type': 'debuff_damage', 'element': 'shadow', 'desc': '暗影诅咒大幅削弱敌人攻击'},
+            {'name': '虚弱诅咒', 'cost': 10, 'damage_mult': 0.8, 'debuff': 'atk_down', 'value': 40, 'duration': 3, 'type': 'debuff_damage', 'element': 'shadow', 'aoe': True, 'desc': '暗影诅咒大幅削弱所有敌人的攻击'},
             {'name': '死亡凋零', 'cost': 28, 'damage_mult': 3.2, 'poison': 10, 'duration': 3, 'type': 'poison_damage', 'element': 'shadow', 'combo_finisher': True, 'aoe': True, 'desc': '连击终结技，暗影凋零覆盖所有敌人'},
             {'name': '生命汲取', 'cost': 16, 'heal_amount': 25, 'type': 'heal', 'desc': '吸取生命恢复HP'},
             {'name': '骨之屏障', 'cost': 18, 'shield': 25, 'buff': 'def_up', 'value': 30, 'duration': 3, 'type': 'shield', 'desc': '骨头护盾提升防御'},
@@ -109,7 +109,7 @@ CLASSES = {
             {'name': '普通攻击', 'cost': 0, 'damage_mult': 1.0, 'type': 'physical'},
             {'name': '影袭', 'cost': 6, 'damage_mult': 1.9, 'type': 'physical', 'desc': '如影随形般突刺敌人'},
             {'name': '毒刃', 'cost': 10, 'damage_mult': 1.0, 'poison': 9, 'duration': 3, 'type': 'poison_damage', 'desc': '造成伤害并使敌人中毒'},
-            {'name': '疾风连刺', 'cost': 12, 'hits': 3, 'damage_mult': 0.8, 'type': 'multi_hit', 'desc': '连续突刺3次'},
+            {'name': '疾风连刺', 'cost': 12, 'hits': 3, 'damage_mult': 0.8, 'type': 'multi_hit', 'aoe': True, 'desc': '连续突刺3次，覆盖多个敌人'},
             {'name': '暗影步', 'cost': 8, 'buff': 'def_up', 'value': 45, 'duration': 2, 'type': 'buff', 'desc': '隐入暗影，大幅提升防御'},
             {'name': '割裂', 'cost': 12, 'damage_mult': 1.3, 'debuff': 'def_down', 'value': 35, 'duration': 3, 'type': 'debuff_damage', 'desc': '伤害并降低敌人防御'},
             {'name': '嗜血之刃', 'cost': 14, 'damage_mult': 2.0, 'drain': 0.5, 'type': 'drain', 'desc': '伤害并吸取50%伤害为HP'},
@@ -134,6 +134,9 @@ ELEMENT_CONFIG = {
 HEAL_SKILL_TYPES = ('heal', 'shield_heal', 'cleanse')
 # 友方辅助类技能(治疗/护盾/增益): 多人联机下均可选择生效目标
 ALLY_TARGET_SKILL_TYPES = HEAL_SKILL_TYPES + ('shield', 'buff')
+# 伤害/控制类技能: 多敌人编队时由玩家选择释放目标(群体技能 aoe 除外)
+ENEMY_TARGET_SKILL_TYPES = ('physical', 'fire', 'ice', 'lightning', 'shadow',
+                            'poison', 'poison_damage', 'debuff_damage', 'multi_hit', 'drain')
 
 # 技能解锁等级: 初始仅解锁前4个技能(普通攻击+3个基础技能), 其余技能随角色升级自动解锁
 INITIAL_UNLOCKED_SKILL_COUNT = 4

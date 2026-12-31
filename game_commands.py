@@ -216,6 +216,19 @@ def _cmd_combat_action(game_state, cmd, actor_id):
     except (TypeError, ValueError):
         skill_index = 0
     target_actor_id = cmd.get('target_actor_id') or cmd.get('target_actor')
+    target_enemy_index = cmd.get('target_enemy_index')
+    if target_enemy_index is not None:
+        try:
+            target_enemy_index = int(target_enemy_index)
+        except (TypeError, ValueError):
+            target_enemy_index = None
+    if action_type == 'skill' and target_enemy_index is not None:
+        enemies = game_state.get_enemies() if hasattr(game_state, 'get_enemies') else []
+        if (target_enemy_index < 0 or target_enemy_index >= len(enemies)
+                or enemies[target_enemy_index] is None
+                or not getattr(enemies[target_enemy_index], 'is_alive', False)
+                or getattr(enemies[target_enemy_index], 'hp', 0) <= 0):
+            return CommandResult(False, 'invalid_target', '目标敌人不存在或已倒下', (255, 120, 120))
     if action_type == 'skill' and target_actor_id:
         skills = getattr(actor, 'skills', None) or []
         skill = skills[skill_index] if 0 <= skill_index < len(skills) else None
@@ -231,7 +244,8 @@ def _cmd_combat_action(game_state, cmd, actor_id):
                     (255, 120, 120))
     from combat import CombatSystem
     result = CombatSystem.perform_turn(game_state, action_type, skill_index,
-                                       target_actor_id=target_actor_id)
+                                       target_actor_id=target_actor_id,
+                                       target_enemy_index=target_enemy_index)
     code = _resolve_result_code(result)
     return CommandResult(True, code, data={'raw': result})
 

@@ -219,12 +219,26 @@ class CombatSystem:
         return {'damage': total_dmg, 'crit': is_crit, 'double': is_double, 'combo': game_state.current_combo}
 
     @staticmethod
-    def process_player_action(game_state, action_type, skill_index=0, target_actor_id=None):
+    def process_player_action(game_state, action_type, skill_index=0, target_actor_id=None,
+                              target_enemy_index=None):
         """处理玩家行动"""
         if not game_state.battle_active:
             return
         
         player = game_state.player
+        # 技能目标选择: 按索引指定本回合的攻击目标(多敌人编队)
+        if target_enemy_index is not None and hasattr(game_state, 'get_enemies'):
+            try:
+                enemies = game_state.get_enemies()
+                idx = int(target_enemy_index)
+                if 0 <= idx < len(enemies):
+                    chosen = enemies[idx]
+                    if (chosen is not None and getattr(chosen, 'is_alive', False)
+                            and getattr(chosen, 'hp', 0) > 0):
+                        game_state.current_enemy = chosen
+                        game_state.selected_enemy_index = idx
+            except (TypeError, ValueError):
+                pass
         enemy = (game_state.get_target_enemy() if hasattr(game_state, 'get_target_enemy')
                  else game_state.current_enemy)
         
@@ -370,6 +384,13 @@ class CombatSystem:
                 # 纯中毒技能无伤害数字，但需要展示毒系特效与提示
                 game_state.add_floating_text(f"中毒 {skill_result.get('amount', 0)}", _enemy_fx_x(enemy), _FX_Y,
                                              (160, 220, 90), effect='poison')
+                for hit in skill_result.get('aoe_targets', []) or []:
+                    try:
+                        game_state.add_floating_text(
+                            f"中毒 {hit.get('poison', 0)}", float(hit.get('x', _ENEMY_FX_X)),
+                            _FX_Y, (160, 220, 90), effect='poison')
+                    except (TypeError, ValueError):
+                        pass
                 fx_spawned = True
             if not fx_spawned and skill_result and skill_fx:
                 spawn_x = _PLAYER_FX_X if skill_fx == 'heal' else _ENEMY_FX_X
@@ -647,14 +668,16 @@ class CombatSystem:
         return {'item_action': True}
 
     @staticmethod
-    def perform_turn(game_state, action_type, skill_index=0, target_actor_id=None):
+    def perform_turn(game_state, action_type, skill_index=0, target_actor_id=None,
+                     target_enemy_index=None):
         """执行完整回合"""
         if not game_state.battle_active:
             return
         
         # 玩家行动
         result = CombatSystem.process_player_action(game_state, action_type, skill_index,
-                                                    target_actor_id=target_actor_id)
+                                                    target_actor_id=target_actor_id,
+                                                    target_enemy_index=target_enemy_index)
         if result:
             game_state.turn_count = int(getattr(game_state, 'turn_count', 0) or 0) + 1
         

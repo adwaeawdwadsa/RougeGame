@@ -102,6 +102,7 @@ LOCAL_UI_MENUS = {
     'village', 'village_storage', 'crafting', 'runes', 'world_map', 'region_exchange',
     'player_status', 'player_list', 'achievement', 'rebirth', 'bestiary',
     'save_slot', 'load_slot', 'help', 'gift_target', 'story', 'ending_gallery',
+    'enemy_target',
 }
 
 

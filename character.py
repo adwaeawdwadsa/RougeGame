@@ -1626,6 +1626,32 @@ class Player(Character):
             message = f"{message}，并波及 {'、'.join(parts)}"
         return result, message
 
+    def _apply_aoe_poison_followup(self, game_state, primary_target, skill, skill_mult, result, message):
+        """群体纯中毒技能：对除主目标外的其余存活敌人施加同等中毒效果。"""
+        if not skill.get('aoe') or game_state is None or not hasattr(game_state, 'get_alive_enemies'):
+            return result, message
+        others = [e for e in game_state.get_alive_enemies()
+                  if e is not primary_target and e is not None]
+        if not others:
+            return result, message
+        poison_dmg = self._calc_poison_damage(skill, skill_mult)
+        duration = skill.get('duration', 3)
+        skill_name = skill.get('name', '')
+        aoe_targets = []
+        parts = []
+        for other in others:
+            other.add_status('poison', poison_dmg, duration, skill_name)
+            try:
+                x = float(getattr(other, 'battle_x', 0.85))
+            except (TypeError, ValueError):
+                x = 0.85
+            aoe_targets.append({'name': other.name, 'damage': 0, 'poison': poison_dmg, 'x': x})
+            parts.append(f"{other.name}（中毒 {poison_dmg}）")
+        result['aoe_targets'] = aoe_targets
+        if parts:
+            message = f"{message}，并波及 {'、'.join(parts)}"
+        return result, message
+
     def use_skill(self, skill_index, target, ally_target=None, game_state=None):
         """使用技能；治疗类技能可通过 ally_target 指定友方生效目标（默认自身）。"""
         if skill_index >= len(self.skills):
@@ -1721,8 +1747,12 @@ class Player(Character):
         if skill_type == 'poison':
             poison_dmg = self._calc_poison_damage(skill, skill_mult)
             target.add_status('poison', poison_dmg, skill.get('duration', 3), name)
-            return {'type': 'poison', 'amount': poison_dmg}, \
-                   f"{self.name} 使用了 {name}，使 {target.name} 中毒，每回合 {poison_dmg} 伤害"
+            result = {'type': 'poison', 'amount': poison_dmg}
+            message = f"{self.name} 使用了 {name}，使 {target.name} 中毒，每回合 {poison_dmg} 伤害"
+            if skill.get('aoe'):
+                result, message = self._apply_aoe_poison_followup(
+                    game_state, target, skill, skill_mult, result, message)
+            return result, message
 
         # 伤害+中毒
         if skill_type == 'poison_damage':
@@ -1941,6 +1971,13 @@ class Player(Character):
             lines.append(f"吸取 {int(skill.get('drain', 0.5) * 100)}% 伤害值为HP")
         else:  # physical/fire/ice/lightning/shadow
             lines.append(f"造成 {skill.get('damage_mult', 1.0) * mult:.1f}x 攻击力伤害")
+
+        # 群体技能说明行
+        if skill.get('aoe'):
+            if skill_type == 'poison':
+                lines.append("群体技能：使所有存活敌人中毒")
+            else:
+                lines.append("群体技能：对主目标全额伤害，其余存活敌人 75% 伤害")
 
         # 元素行
         elem_names = {'fire': '火焰', 'ice': '冰霜', 'lightning': '雷电', 'shadow': '暗影', 'physical': '物理'}

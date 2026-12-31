@@ -1312,6 +1312,133 @@ class BattleUIMixin:
                 foot_hint = small_font.render("[数字键/方向键] 选择  [回车/点击] 确认  [右键/ESC] 返回", True, COLORS['GRAY'])
                 self.screen.blit(foot_hint, foot_hint.get_rect(midright=(self.width - margin_x, footer_mid_y)))
 
+        elif game_state.battle_active and game_state.active_menu == 'enemy_target':
+            scale = get_ui_scale()
+            margin_x = int(self.width * 0.015)
+            header_h = small_font.get_height() + int(8 * scale)
+            footer_h = small_font.get_height() + int(8 * scale)
+            zone_top = self.log_top
+            zone_h = self.height - zone_top
+
+            zone_surf = pygame.Surface((self.width, zone_h))
+            zone_surf.fill(theme.BG)
+            self.screen.blit(zone_surf, (0, zone_top))
+            pygame.draw.line(self.screen, COLORS['RED'], (0, zone_top), (self.width, zone_top), 2)
+
+            header_mid_y = zone_top + header_h // 2
+            skill_idx = getattr(game_state, 'enemy_target_pending_skill_index', None)
+            skill_name = ''
+            if skill_idx is not None and game_state.player and 0 <= skill_idx < len(game_state.player.skills):
+                skill_name = game_state.player.skills[skill_idx].get('name', '')
+            title_text = f"选择技能释放目标 · {skill_name}" if skill_name else "选择技能释放目标"
+            header_text = font.render(title_text, True, COLORS['GOLD'])
+            self.screen.blit(header_text, header_text.get_rect(midleft=(margin_x, header_mid_y)))
+            back_surf = small_font.render("[右键/ESC] 返回", True, COLORS['GRAY'])
+            self.screen.blit(back_surf, back_surf.get_rect(midright=(self.width - margin_x, header_mid_y)))
+
+            choices = list(getattr(game_state, 'enemy_target_choices', []) or [])
+            selected_pos = int(getattr(game_state, 'enemy_target_index', 0) or 0)
+            if choices:
+                selected_pos %= len(choices)
+            enemies = game_state.get_enemies() if hasattr(game_state, 'get_enemies') else []
+            grid_top = zone_top + header_h + int(2 * scale)
+            grid_bottom = self.height - footer_h
+            avail_w = self.width - margin_x * 2
+            card_gap = max(int(self.width * 0.012), 6)
+            n = max(1, len(choices))
+            card_w = max(120, min(int(self.width * 0.24), (avail_w - card_gap * (n - 1)) // n))
+            total_w = card_w * n + card_gap * (n - 1)
+            x0 = max(margin_x, (self.width - total_w) // 2)
+            area_h = max(20, grid_bottom - grid_top - int(4 * scale))
+            card_h = min(area_h, max(int(self.height * 0.17), small_font.get_height() * 5 + int(12 * scale)))
+            y = grid_top + max(0, (grid_bottom - grid_top - card_h) // 2)
+            mouse_pos = pygame.mouse.get_pos()
+            target_rects = []
+            for i, enemy_index in enumerate(choices):
+                if enemy_index < 0 or enemy_index >= len(enemies):
+                    continue
+                enemy = enemies[enemy_index]
+                if enemy is None:
+                    continue
+                rect = pygame.Rect(x0 + i * (card_w + card_gap), y, card_w, card_h)
+                target_rects.append((enemy_index, rect))
+                selected = (i == selected_pos)
+                hovered = rect.collidepoint(mouse_pos)
+                theme.draw_card(self.screen, rect, selected=selected, hover=hovered,
+                                accent=COLORS['GOLD'] if selected else COLORS['RED'],
+                                fill=theme.CARD_ELEVATED if selected else None,
+                                radius_px=theme.RADIUS_MD, shadow=False)
+
+                num_surf = small_font.render(f"{i + 1}", True, COLORS['GOLD'] if selected else COLORS['GRAY'])
+                self.screen.blit(num_surf, (rect.x + 5, rect.y + 3))
+
+                portrait_size = max(20, min(card_h - 10, int(card_h * 0.62)))
+                ax = rect.x + int(6 * scale)
+                ay = rect.centery - portrait_size // 2
+                portrait_rect = pygame.Rect(ax, ay, portrait_size, portrait_size)
+                enemy_img = (resource_manager.get_enemy_frame(enemy.image_name)
+                             if hasattr(enemy, 'image_name') and enemy.image_name else None)
+                if enemy_img is not None:
+                    self.blit_contained(enemy_img, portrait_rect, smooth=False)
+                else:
+                    pygame.draw.circle(self.screen, COLORS['RED'],
+                                       portrait_rect.center, portrait_size // 2)
+                if selected:
+                    pygame.draw.rect(self.screen, COLORS['GOLD'], portrait_rect.inflate(4, 4), 2, border_radius=4)
+
+                text_x = ax + portrait_size + int(6 * scale)
+                text_w = max(10, rect.right - text_x - 4)
+                name = getattr(enemy, 'name', '敌人')
+                name_surf = small_font.render(name, True, COLORS['GOLD'] if selected else COLORS['WHITE'])
+                if name_surf.get_width() > text_w:
+                    short = name
+                    while short and small_font.size(short + "…")[0] > text_w:
+                        short = short[:-1]
+                    name_surf = small_font.render(short + "…", True, COLORS['GOLD'] if selected else COLORS['WHITE'])
+                line_y = rect.y + max(2, int(3 * scale))
+                self.screen.blit(name_surf, (text_x, line_y))
+                line_y += small_font.get_height() + int(1 * scale)
+
+                tag = 'BOSS' if getattr(enemy, 'is_boss', False) else (
+                    '精英' if getattr(enemy, 'is_elite', False) or name.startswith('精英·') else '')
+                sub_text = f"Lv.{getattr(enemy, 'level', 1)}" + (f" · {tag}" if tag else "")
+                sub_surf = small_font.render(sub_text, True, COLORS['LIGHT_GRAY'])
+                self.screen.blit(sub_surf, (text_x, line_y))
+                line_y += small_font.get_height() + int(1 * scale)
+
+                hp_surf = small_font.render(f"HP {enemy.hp}/{enemy.max_hp}", True, COLORS['HP_RED'])
+                if hp_surf.get_width() > text_w:
+                    hp_surf = small_font.render(f"{enemy.hp}/{enemy.max_hp}", True, COLORS['HP_RED'])
+                self.screen.blit(hp_surf, (text_x, line_y))
+                line_y += small_font.get_height() + int(1 * scale)
+
+                bar_h = max(4, min(int(7 * scale), rect.bottom - line_y - 2))
+                ratio = max(0.0, min(1.0, enemy.hp / max(1, enemy.max_hp)))
+                theme.draw_progress(self.screen, pygame.Rect(text_x, line_y, text_w, bar_h),
+                                    ratio, color=theme.DANGER if hasattr(theme, 'DANGER') else COLORS['RED'])
+
+                info_y = line_y + bar_h + int(1 * scale)
+                if info_y + small_font.get_height() <= rect.bottom - 2:
+                    elem_names = enemy.get_element_names() if hasattr(enemy, 'get_element_names') else []
+                    extra = f"元素：{'、'.join(elem_names)}" if elem_names else "无元素"
+                    if selected:
+                        extra = "当前目标"
+                    extra_surf = small_font.render(extra, True, COLORS['GOLD'] if selected else COLORS['LIGHT_GRAY'])
+                    if extra_surf.get_width() > text_w:
+                        short = extra
+                        while short and small_font.size(short + "…")[0] > text_w:
+                            short = short[:-1]
+                        extra_surf = small_font.render(short + "…", True, COLORS['GOLD'] if selected else COLORS['LIGHT_GRAY'])
+                    self.screen.blit(extra_surf, (text_x, info_y))
+            game_state.ui_enemy_target_rects = target_rects
+
+            footer_mid_y = grid_bottom + footer_h // 2
+            tip_surf = small_font.render("选择本回合技能的释放目标", True, COLORS['LIGHT_GRAY'])
+            self.screen.blit(tip_surf, tip_surf.get_rect(midleft=(margin_x, footer_mid_y)))
+            if game_state.settings.get('show_tips', True):
+                foot_hint = small_font.render("[数字键/方向键] 选择  [回车/点击] 确认  [右键/ESC] 返回", True, COLORS['GRAY'])
+                self.screen.blit(foot_hint, foot_hint.get_rect(midright=(self.width - margin_x, footer_mid_y)))
+
         elif game_state.battle_active and game_state.active_menu == 'escape_confirm':
             mouse_pos = pygame.mouse.get_pos()
             btn_w = max(int(self.width * 0.10), font.size("[Y] 是")[0] + int(24 * get_ui_scale()))

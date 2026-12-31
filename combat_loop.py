@@ -3,7 +3,7 @@
 
 import pygame
 from combat import CombatSystem
-from data.classes import ALLY_TARGET_SKILL_TYPES
+from data.classes import ALLY_TARGET_SKILL_TYPES, ENEMY_TARGET_SKILL_TYPES
 
 
 class CombatLoop:
@@ -13,6 +13,7 @@ class CombatLoop:
     MENU_ACTION = 'action'
     MENU_SKILLS = 'skills'
     MENU_HEAL_TARGET = 'heal_target'
+    MENU_ENEMY_TARGET = 'enemy_target'
     MENU_ESCAPE_CONFIRM = 'escape_confirm'
     MENU_ENEMY_INFO = 'enemy_info'
     MENU_PLAYER_STATUS = 'player_status'
@@ -31,12 +32,14 @@ class CombatLoop:
         # 不调用 reset()，避免在非战斗状态下错误设置 active_menu
         # reset() 只在真正开始战斗时调用
     
-    def _execute_turn(self, action_type, skill_index=0, target_actor_id=None):
+    def _execute_turn(self, action_type, skill_index=0, target_actor_id=None, target_enemy_index=None):
         """联机时把战斗指令交给权威主机/服务器，单机直接本地结算。"""
         gs = self.game_state
         command = {'type': 'combat_action', 'action_type': action_type, 'skill_index': skill_index}
         if target_actor_id:
             command['target_actor_id'] = target_actor_id
+        if target_enemy_index is not None:
+            command['target_enemy_index'] = int(target_enemy_index)
         server = getattr(gs, 'mp_server', None)
         if server is not None and getattr(server, '_running', False):
             result = server.apply_local_command(command, actor_id=getattr(gs, 'local_player_id', 'player'))
@@ -58,7 +61,8 @@ class CombatLoop:
                 return None
             return result.data.get('raw')
         return CombatSystem.perform_turn(gs, action_type, skill_index,
-                                         target_actor_id=target_actor_id)
+                                         target_actor_id=target_actor_id,
+                                         target_enemy_index=target_enemy_index)
 
     def reset(self):
         """重置战斗循环状态"""
@@ -68,6 +72,9 @@ class CombatLoop:
         gs.heal_target_choices = []
         gs.heal_target_index = 0
         gs.heal_pending_skill_index = None
+        gs.enemy_target_choices = []
+        gs.enemy_target_index = 0
+        gs.enemy_target_pending_skill_index = None
         if gs.player and hasattr(gs.player, 'selected_skill_index'):
             gs.player.selected_skill_index = 0
     
@@ -96,6 +103,8 @@ class CombatLoop:
             return self._handle_skills_menu(event)
         elif menu == self.MENU_HEAL_TARGET:
             return self._handle_heal_target_menu(event)
+        elif menu == self.MENU_ENEMY_TARGET:
+            return self._handle_enemy_target_menu(event)
         elif menu == self.MENU_ESCAPE_CONFIRM:
             return self._handle_escape_confirm(event)
         elif menu == self.MENU_ENEMY_INFO:
@@ -391,6 +400,10 @@ class CombatLoop:
         if skill.get('type') in ALLY_TARGET_SKILL_TYPES and self._should_choose_heal_target():
             self._open_heal_target_menu(skill_index)
             return
+        # 多敌人编队: 伤害/控制类单体技能先选择释放目标
+        if self._should_choose_enemy_target(skill):
+            self._open_enemy_target_menu(skill_index)
+            return
         result = self._execute_turn('skill', skill_index)
         self._on_turn_result(result)
 
@@ -527,6 +540,146 @@ class CombatLoop:
             gs.add_log(f"MP不足，无法使用 {skill_name}（需要 {cost} MP）", (255, 100, 100))
             return True
         result = self._execute_turn('skill', skill_index, target_actor_id=actor_id)
+        self._on_turn_result(result)
+        return True
+
+    # ----- 多敌人编队: 技能释放目标选择 -----
+
+    def _should_choose_enemy_target(self, skill):
+        """多敌人编队下，非群体的伤害/控制类技能需要选择释放目标。"""
+        gs = self.game_state
+        if not skill or skill.get('aoe'):
+            return False
+        if skill.get('type') not in ENEMY_TARGET_SKILL_TYPES:
+            return False
+        alive = gs.get_alive_enemies() if hasattr(gs, 'get_alive_enemies') else []
+        return len(alive) > 1
+
+    def _open_enemy_target_menu(self, skill_index):
+        gs = self.game_state
+        enemies = gs.get_enemies() if hasattr(gs, 'get_enemies') else []
+        choices = [i for i, enemy in enumerate(enemies)
+                   if enemy is not None and getattr(enemy, 'is_alive', False)
+                   and getattr(enemy, 'hp', 0) > 0]
+        if not choices:
+            return
+        gs.enemy_target_choices = choices
+        default_pos = 0
+        current = getattr(gs, 'current_enemy', None)
+        for pos, enemy_index in enumerate(choices):
+            if enemies[enemy_index] is current:
+                default_pos = pos
+                break
+        gs.enemy_target_index = default_pos
+        gs.enemy_target_pending_skill_index = skill_index
+        gs.active_menu = self.MENU_ENEMY_TARGET
+
+    def _cancel_enemy_target(self):
+        gs = self.game_state
+        gs.enemy_target_choices = []
+        gs.enemy_target_index = 0
+        gs.enemy_target_pending_skill_index = None
+        gs.active_menu = self.MENU_SKILLS
+        return True
+
+    def _handle_enemy_target_menu(self, event):
+        """处理技能释放目标选择菜单: 点击/方向键/数字键选择, 回车/点击确认, 右键/ESC返回。"""
+        gs = self.game_state
+        choices = list(getattr(gs, 'enemy_target_choices', []) or [])
+        if not choices:
+            return self._cancel_enemy_target()
+
+        if event.type == pygame.MOUSEBUTTONDOWN:
+            if event.button == 1:
+                for enemy_index, rect in getattr(gs, 'ui_enemy_target_rects', None) or []:
+                    if rect.collidepoint(event.pos):
+                        return self._confirm_enemy_target(enemy_index)
+                enemies = gs.get_enemies() if hasattr(gs, 'get_enemies') else []
+                for unit, rect in getattr(gs, 'ui_battle_enemy_rects', None) or []:
+                    if rect.collidepoint(event.pos):
+                        try:
+                            idx = enemies.index(unit)
+                        except ValueError:
+                            continue
+                        if idx in choices:
+                            return self._confirm_enemy_target(idx)
+                return False
+            if event.button == 3:
+                return self._cancel_enemy_target()
+            return False
+
+        if event.type == pygame.MOUSEWHEEL:
+            idx = (int(getattr(gs, 'enemy_target_index', 0) or 0) - event.y) % len(choices)
+            gs.enemy_target_index = idx
+            return True
+
+        if event.type != pygame.KEYDOWN:
+            return False
+
+        idx = int(getattr(gs, 'enemy_target_index', 0) or 0) % len(choices)
+        if event.key in (pygame.K_LEFT, pygame.K_a, pygame.K_UP, pygame.K_w):
+            gs.enemy_target_index = (idx - 1) % len(choices)
+            return True
+        if event.key in (pygame.K_RIGHT, pygame.K_d, pygame.K_DOWN, pygame.K_s, pygame.K_TAB):
+            gs.enemy_target_index = (idx + 1) % len(choices)
+            return True
+        number_keys = [pygame.K_1, pygame.K_2, pygame.K_3, pygame.K_4,
+                       pygame.K_5, pygame.K_6, pygame.K_7, pygame.K_8,
+                       pygame.K_9, pygame.K_0]
+        keypad_keys = [pygame.K_KP1, pygame.K_KP2, pygame.K_KP3, pygame.K_KP4,
+                       pygame.K_KP5, pygame.K_KP6, pygame.K_KP7, pygame.K_KP8,
+                       pygame.K_KP9, pygame.K_KP0]
+        for i, key in enumerate(number_keys):
+            if event.key == key and i < len(choices):
+                gs.enemy_target_index = i
+                return True
+        for i, key in enumerate(keypad_keys):
+            if event.key == key and i < len(choices):
+                gs.enemy_target_index = i
+                return True
+        if event.key in (pygame.K_RETURN, pygame.K_KP_ENTER, pygame.K_SPACE):
+            return self._confirm_enemy_target(choices[idx])
+        if event.key in (pygame.K_ESCAPE, pygame.K_BACKSPACE):
+            return self._cancel_enemy_target()
+        return False
+
+    def _confirm_enemy_target(self, enemy_index):
+        """确认技能释放目标并结算技能（含冷却/MP/目标状态二次校验）。"""
+        gs = self.game_state
+        skill_index = getattr(gs, 'enemy_target_pending_skill_index', None)
+        choices = list(getattr(gs, 'enemy_target_choices', []) or [])
+        gs.enemy_target_choices = []
+        gs.enemy_target_index = 0
+        gs.enemy_target_pending_skill_index = None
+        gs.active_menu = self.MENU_ACTION
+        if skill_index is None or enemy_index not in choices:
+            return False
+        player = gs.player
+        if player is None or skill_index < 0 or skill_index >= len(player.skills):
+            return False
+        enemies = gs.get_enemies() if hasattr(gs, 'get_enemies') else []
+        if enemy_index < 0 or enemy_index >= len(enemies):
+            gs.add_log("目标已无法选择，请重新选择", (255, 100, 100))
+            gs.active_menu = self.MENU_SKILLS
+            return True
+        target_enemy = enemies[enemy_index]
+        if (target_enemy is None or not getattr(target_enemy, 'is_alive', False)
+                or getattr(target_enemy, 'hp', 0) <= 0):
+            gs.add_log("目标已倒下，请重新选择", (255, 100, 100))
+            gs.active_menu = self.MENU_SKILLS
+            return True
+        skill_name = player.skills[skill_index].get('name', '技能')
+        if hasattr(player, 'is_skill_on_cooldown') and player.is_skill_on_cooldown(skill_index):
+            gs.add_log(f"{skill_name}冷却中，还需 {player.get_skill_cooldown_remaining(skill_index)} 回合", (255, 100, 100))
+            return True
+        cost = player.get_skill_cost(skill_index) if hasattr(player, 'get_skill_cost') else player.skills[skill_index].get('cost', 0)
+        if cost > player.mp:
+            gs.add_log(f"MP不足，无法使用 {skill_name}（需要 {cost} MP）", (255, 100, 100))
+            return True
+        if hasattr(gs, 'select_enemy_target'):
+            gs.select_enemy_target(enemy=target_enemy)
+        gs.add_log(f"选择目标：{target_enemy.name}", (255, 200, 100))
+        result = self._execute_turn('skill', skill_index, target_enemy_index=enemy_index)
         self._on_turn_result(result)
         return True
     

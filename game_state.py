@@ -83,6 +83,11 @@ class GameState:
         self.enemies = []
         self.selected_enemy_index = 0
         self.ui_battle_enemy_rects = []
+        # 技能释放目标选择(多敌人编队)
+        self.enemy_target_choices = []
+        self.enemy_target_index = 0
+        self.enemy_target_pending_skill_index = None
+        self.ui_enemy_target_rects = []
         self.battle_active = False
         self.player_turn = True
         self.turn_count = 0
@@ -1157,6 +1162,10 @@ class GameState:
             self.heal_target_choices = []
             self.heal_target_index = 0
             self.heal_pending_skill_index = None
+            self.enemy_target_choices = []
+            self.enemy_target_index = 0
+            self.enemy_target_pending_skill_index = None
+            self.ui_enemy_target_rects = []
             # 重置连击状态，防止跨战斗延续（技能冷却跨战斗保留，不在此重置）
             self.current_combo = 0
             self.combo_timer = 0
@@ -1279,6 +1288,10 @@ class GameState:
             self.heal_target_choices = []
             self.heal_target_index = 0
             self.heal_pending_skill_index = None
+            self.enemy_target_choices = []
+            self.enemy_target_index = 0
+            self.enemy_target_pending_skill_index = None
+            self.ui_enemy_target_rects = []
             # 重置连击状态（技能冷却跨战斗保留）
             self.current_combo = 0
             self.combo_timer = 0
