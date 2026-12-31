@@ -16,7 +16,7 @@ from game_modes import (GameRecordManager, apply_difficulty_affixes, apply_game_
                         get_main_menu_options, record_current_run)
 from game_state import GameState
 from character import DIFFICULTY_MODIFIERS, Enemy, get_random_enemy
-from endgame import (ABYSS_FINAL_BOSS_NAME, ABYSS_FINAL_FLOOR, ABYSS_START_FLOOR,
+from endgame import (ABYSS_FINAL_BOSS_IMAGE, ABYSS_FINAL_BOSS_NAME, ABYSS_FINAL_FLOOR, ABYSS_START_FLOOR,
                      BOSS_RUSH_FLOORS, BOSS_RUSH_TOTAL, DIFFICULTY_AFFIX_COUNTS,
                      WEEKLY_AFFIXES, apply_abyss_to_enemy, apply_weekly_affix_to_enemy,
                      calculate_boss_rush_score, create_abyss_final_boss,
@@ -141,6 +141,8 @@ class AbyssTests(_TempRecordsMixin, unittest.TestCase):
         self.assertEqual(boss.name, ABYSS_FINAL_BOSS_NAME)
         self.assertTrue(boss.is_boss)
         self.assertTrue(boss.is_abyss_boss)
+        self.assertEqual(boss.image_name, ABYSS_FINAL_BOSS_IMAGE)
+        self.assertEqual(boss.boss_archetype, 'demon')
 
     def test_floor_30_spawns_final_boss_and_abyss_ending(self):
         old_save_dir = save_manager.SAVE_DIR

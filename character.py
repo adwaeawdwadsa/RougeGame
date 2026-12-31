@@ -2063,15 +2063,29 @@ BOSS_ARCHETYPE_INFO = {
 
 def get_boss_archetype(image_name='', name=''):
     """根据 BOSS 模板/名称判断其类型，用于赋予专属被动与技能。"""
+    try:
+        from data.boss_pack import get_boss_pack_archetype
+        pack_arch = get_boss_pack_archetype(image_name)
+        if pack_arch:
+            return pack_arch
+    except Exception:
+        pass
     key = f"{image_name or ''} {name or ''}".lower()
     if 'dragon' in key or '飞鸟龙' in key:
         return 'dragon'
     if 'gigas' in key or '巨人' in key:
         return 'giant'
-    if 'diablo' in key or 'belfagel' in key or '暗黑破坏神' in key or '贝尔法格' in key:
+    if ('diablo' in key or 'belfagel' in key or 'nyarlathotep' in key
+            or '暗黑破坏神' in key or '贝尔法格' in key or '奈落' in key):
         return 'demon'
     if 'behemotking' in key or '巨兽王' in key:
         return 'king'
+    try:
+        from data.monster_pack import MONSTER_PACK_BOSS_STEMS, normalize_pack_stem
+        if normalize_pack_stem(image_name) in MONSTER_PACK_BOSS_STEMS:
+            return 'demon'
+    except Exception:
+        pass
     return 'generic'
 
 
@@ -2650,7 +2664,7 @@ def calculate_enemy_stats(base_name):
     # 使用子串匹配(兼容 bluedragon / behemotking 等全小写拼接文件名)
     if 'dragon' in base_name_lower:
         difficulty = 3.0
-    elif 'diablo' in base_name_lower or 'belfagel' in base_name_lower:
+    elif 'diablo' in base_name_lower or 'belfagel' in base_name_lower or 'nyarlathotep' in base_name_lower:
         difficulty = 3.0
     elif 'behemoth' in base_name_lower:
         difficulty = 2.8
@@ -2750,15 +2764,48 @@ def discover_enemies():
             image_name = filename.replace('.png', '')
         else:
             continue
-        
+
+        try:
+            from data.monster_pack import (build_monster_pack_config,
+                                           is_excluded_monster_pack_image)
+            if is_excluded_monster_pack_image(image_name):
+                continue
+            pack_config = build_monster_pack_config(image_name)
+        except Exception:
+            pack_config = None
+        if pack_config is not None:
+            config[image_name] = pack_config
+            continue
+
         name = generate_enemy_name(image_name)
         stats = calculate_enemy_stats(image_name)
-        
+
         config[image_name] = {
             'name': name,
             **stats,
         }
-    
+
+    # 扫描 enemies/BOSS 子目录：该目录下的素材全部作为 BOSS 模板
+    boss_dir = os.path.join(enemy_dir, 'BOSS')
+    if os.path.isdir(boss_dir):
+        for filename in os.listdir(boss_dir):
+            if filename.lower().endswith('.bmp'):
+                image_name = filename.replace('.bmp', '')
+            elif filename.lower().endswith('.png'):
+                image_name = filename.replace('.png', '')
+            else:
+                continue
+            try:
+                from data.boss_pack import build_boss_pack_config
+                boss_config = build_boss_pack_config(image_name)
+            except Exception:
+                boss_config = None
+            if boss_config is None:
+                name = generate_enemy_name(image_name)
+                stats = calculate_enemy_stats(image_name)
+                boss_config = {'name': name, **stats}
+            config[image_name] = boss_config
+
     return config
 
 ENEMY_CONFIG = discover_enemies()
@@ -3114,6 +3161,25 @@ def create_enemy_by_config(image_name, floor=1, difficulty='normal', player=None
 
 # BOSS专属敌人关键词(不作为普通小怪随机出现)
 BOSS_KEYWORDS = ['king', 'lord', 'god', 'titan', 'dragon', 'diablo', 'gigas', 'behemoth', 'belfagel']
+try:
+    from data.monster_pack import MONSTER_PACK_BOSS_STEMS
+    BOSS_KEYWORDS = BOSS_KEYWORDS + [
+        stem.lower() for stem in sorted(MONSTER_PACK_BOSS_STEMS)
+        if stem.lower() not in BOSS_KEYWORDS
+    ]
+except Exception:
+    pass
+try:
+    from settings import PATHS as _PATHS
+    _boss_dir = os.path.join(_PATHS['ENEMIES'], 'BOSS')
+    if os.path.isdir(_boss_dir):
+        for _filename in os.listdir(_boss_dir):
+            if _filename.lower().endswith(('.png', '.bmp')):
+                _stem = os.path.splitext(_filename)[0].lower()
+                if _stem not in BOSS_KEYWORDS:
+                    BOSS_KEYWORDS.append(_stem)
+except Exception:
+    pass
 
 
 def get_random_enemy(floor=1, difficulty='normal', player=None, consecutive_defeats=0, party=None,

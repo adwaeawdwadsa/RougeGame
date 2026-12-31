@@ -28,7 +28,7 @@ DIFFICULTY_AFFIX_PREFIX = {
 
 ABYSS_START_FLOOR = 16
 ABYSS_FINAL_FLOOR = 30
-ABYSS_FINAL_BOSS_IMAGE = 'diablo'
+ABYSS_FINAL_BOSS_IMAGE = 'nyarlathotep-face-vx[1]'
 ABYSS_FINAL_BOSS_NAME = '深渊主宰·奈落'
 
 # ===== 试炼塔 / BOSS Rush =====

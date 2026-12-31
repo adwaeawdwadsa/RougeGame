@@ -268,13 +268,17 @@ class ResourceManager:
             return True
         
         enemy_path = os.path.join(PATHS['ENEMIES'], image_name)
-        
-        extensions = ['', '.bmp', '.png']
+        boss_path = os.path.join(PATHS['ENEMIES'], 'BOSS', image_name)
+
+        extensions = ['', '.bmp', '.png', '.jpg', '.jpeg']
         found_path = None
-        for ext in extensions:
-            test_path = enemy_path + ext
-            if os.path.exists(test_path):
-                found_path = test_path
+        for base_path in (enemy_path, boss_path):
+            for ext in extensions:
+                test_path = base_path + ext
+                if os.path.exists(test_path):
+                    found_path = test_path
+                    break
+            if found_path:
                 break
         
         if found_path:
