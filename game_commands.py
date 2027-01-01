@@ -1206,7 +1206,8 @@ def _cmd_npc_claim_sidequest(game_state, cmd, actor_id):
 
 @register_command('story_continue')
 def _cmd_story_continue(game_state, cmd, actor_id):
-    if game_state.active_menu != 'story':
+    # 本地打开了剧情弹窗, 或联机权威端仅持有待触发剧情(pending_story_id), 都视为可继续
+    if game_state.active_menu != 'story' and not getattr(game_state, 'pending_story_id', None):
         return CommandResult(False, 'invalid_state', '当前不在剧情界面')
     game_state.finish_story()
     return CommandResult(True, 'story_closed')

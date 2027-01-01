@@ -57,6 +57,16 @@ class RegionContentTests(unittest.TestCase):
                 self.assertGreaterEqual(len(ev.choices), 1)
                 self.assertTrue(ev.title)
 
+    def test_new_region_exclusive_assets_defined(self):
+        from items import ITEMS
+        from set_effects import EQUIPMENT_SETS
+        for rid in ('desert', 'ocean', 'sky'):
+            region = REGIONS[rid]
+            self.assertIn(region['material_id'], ITEMS, rid)
+            self.assertIn(region['set_id'], EQUIPMENT_SETS, rid)
+            self.assertTrue(RUNE_TEMPLATES.get(region['rune_type']), rid)
+            self.assertTrue(region.get('flavor'), rid)
+
     def test_region_enemy_pool_and_theme_elements(self):
         gs = self._region_game('volcano', floor=25)
         pool = REGIONS['volcano']['enemy_pool']
@@ -99,9 +109,10 @@ class RegionContentTests(unittest.TestCase):
     def test_region_event_effects_grant_progress(self):
         for rid in REGION_IDS:
             region = REGIONS[rid]
+            floor = max(25, int(region.get('unlock_floor', 25) or 25))
             for ev in REGION_EVENTS[rid]:
                 for choice in ev.choices:
-                    gs = self._region_game(rid, floor=25)
+                    gs = self._region_game(rid, floor=floor)
                     gs.player.max_hp = gs.player.hp = 10000
                     gs.player.gold = 5000
                     choice['effect'](gs.player, gs)
@@ -109,7 +120,7 @@ class RegionContentTests(unittest.TestCase):
                     self.assertGreaterEqual(gs.player.hp, 1)
                     self.assertGreaterEqual(gs.player.gold, 0)
             # 至少有一个事件能给到地区材料或声望
-            gs = self._region_game(rid, floor=25)
+            gs = self._region_game(rid, floor=floor)
             ev = next(e for e in REGION_EVENTS[rid] if e.id.endswith('_gather'))
             ev.choices[0]['effect'](gs.player, gs)
             self.assertGreaterEqual(get_region_reputation(gs.player, rid), 5)

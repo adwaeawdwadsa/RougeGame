@@ -18,7 +18,7 @@ from items import (_generate_equipment, create_item_instance, drop_random_item, 
                    CLASS_EQUIPMENT_CONFIG, ITEM_RARITY, EQUIP_RARITY_PRICE_MULT,
                    get_accessory_icon_kind, normalize_equipment_slot, resolve_equipment_slot,
                    RING_ICON_ASSETS, NECKLACE_ICON_ASSETS,
-                   DIVINE_WEAPON_SUBTYPE_WEIGHTS, generate_divine_weapon,
+                   CLASS_DIVINE_SETS, generate_divine_weapon,
                    generate_divine_armor, generate_divine_accessory,
                    get_divine_blueprint_drop_chance, get_dismantle_essence,
                    dismantle_item, get_slot_rarity_icon, ARMOR_RARITY_ICONS,
@@ -474,6 +474,10 @@ class DivineForgeTests(unittest.TestCase):
         self.assertEqual(recipe['materials'].get('blueprint_divine_weapon'), 1)
         need_essence = recipe['materials'].get('forge_essence', 0)
         self.assertGreaterEqual(need_essence, 20)
+        # 神品锻造需要额外的地区材料（至少来自3个不同地区）
+        region_mats = {m: q for m, q in recipe['materials'].items()
+                       if m not in ('blueprint_divine_weapon', 'forge_essence')}
+        self.assertGreaterEqual(len(region_mats), 3)
         for idx, cls in enumerate(CLASSES.keys()):
             gs = make_game(idx, rebirth_count=2)
             player = gs.player
@@ -489,9 +493,16 @@ class DivineForgeTests(unittest.TestCase):
             self.assertFalse(ok)
             self.assertEqual(player.gold, gold_before)
 
-            # 持有图纸与足够精粹后可以打造本职业神品武器
+            # 仅有图纸与精粹但缺少地区材料时也不能锻造
             player.inventory.append(create_item_instance('blueprint_divine_weapon'))
             player.inventory.append(create_item_instance('forge_essence', quantity=need_essence))
+            ok, msg = can_craft(recipe, player, 8)
+            self.assertFalse(ok)
+            self.assertIn('缺少材料', msg)
+
+            # 补齐地区材料后可以打造本职业毕业神装武器
+            for mat_id, qty in region_mats.items():
+                player.inventory.append(create_item_instance(mat_id, quantity=qty))
             ok, msg = can_craft(recipe, player, 8)
             self.assertTrue(ok, msg)
             cost = get_scaled_cost(recipe, 8)
@@ -500,44 +511,42 @@ class DivineForgeTests(unittest.TestCase):
             self.assertEqual(player.gold, gold_before - cost)
             self.assertEqual(count_item_in_inventory(player, 'blueprint_divine_weapon'), 0)
             self.assertEqual(count_item_in_inventory(player, 'forge_essence'), 0)
+            for mat_id in region_mats:
+                self.assertEqual(count_item_in_inventory(player, mat_id), 0, mat_id)
             divine_items = [it for it in player.inventory
                             if it.get('type') == 'equipment' and it.get('rarity') == 'divine']
             self.assertEqual(len(divine_items), 1, cls)
             weapon = divine_items[0]
-            allowed_subtypes = [s for s, _ in DIVINE_WEAPON_SUBTYPE_WEIGHTS.get(
-                cls, [(CLASS_EQUIPMENT_CONFIG[cls]['weapon']['subtype'], 1)])]
-            actual_subtype = 'tome' if weapon.get('is_tome') else weapon['weapon_subtype']
-            self.assertIn(actual_subtype, allowed_subtypes, (cls, weapon.get('name')))
+            # 毕业神装：职业专属命名 + 职业套装归属 + 仅本职业可穿戴
+            self.assertEqual(weapon.get('set_id'), f'divine_{cls}')
+            self.assertEqual(weapon.get('required_class'), cls)
+            self.assertEqual(weapon['name'], CLASS_DIVINE_SETS[cls]['pieces']['weapon'][0])
             self.assertEqual(weapon['slot'], 'weapon')
             self.assertTrue(is_weapon_usable_by_class(weapon, cls))
             self.assertGreater(weapon['stats'].get('attack', 0), 100)
             self.assertTrue(weapon.get('element_dmg'))
-            # 法典附带全部5种元素，其余神品武器附带3种元素
-            self.assertEqual(len(weapon['element_dmg']), 5 if weapon.get('is_tome') else 3)
+            # 毕业神装武器附带3种元素伤害
+            self.assertEqual(len(weapon['element_dmg']), 3)
             self.assertIn('神品', weapon['description'])
             self.assertGreaterEqual(len(weapon.get('affixes', [])), 1)
             self.assertTrue(os.path.exists(os.path.join(self.ITEM_DIR, weapon['icon'])),
                             weapon['icon'])
 
-    def test_caster_divine_weapon_staff_and_focus_rates(self):
-        # 死灵法师/牧师/法师使用神品图纸时，法杖与法器(法典/元素法杖)合计概率显著上调
+    def test_class_divine_weapon_is_class_locked(self):
+        # 每个职业的毕业神装武器固定为本职业专属武器, 且其他职业无法穿戴
         random.seed(20261219)
-        for cls in ('necromancer', 'priest', 'mage'):
-            counts = {}
-            for _ in range(200):
+        for cls in CLASS_DIVINE_SETS:
+            expected_subtype = CLASS_DIVINE_SETS[cls]['weapon_subtype']
+            for _ in range(10):
                 weapon = generate_divine_weapon(cls, 5)
                 self.assertEqual(weapon['rarity'], 'divine')
+                self.assertEqual(weapon['set_id'], f'divine_{cls}')
+                self.assertEqual(weapon['required_class'], cls)
+                self.assertEqual(weapon.get('weapon_subtype'), expected_subtype)
                 self.assertTrue(is_weapon_usable_by_class(weapon, cls), cls)
-                key = 'tome' if weapon.get('is_tome') else weapon.get('weapon_subtype')
-                counts[key] = counts.get(key, 0) + 1
-            caster = counts.get('staff', 0) + counts.get('elemental_staff', 0) + counts.get('tome', 0)
-            self.assertGreater(caster / 200, 0.55, (cls, counts))
-            if cls == 'mage':
-                self.assertGreater(counts.get('tome', 0), 0)
-                self.assertGreater(counts.get('elemental_staff', 0), 0)
-            else:
-                self.assertLess(counts.get('dagger' if cls == 'necromancer' else 'mace', 0) / 200, 0.5,
-                                (cls, counts))
+                for other in CLASSES:
+                    if other != cls:
+                        self.assertFalse(is_weapon_usable_by_class(weapon, other), (cls, other))
 
     def test_boss_drops_essence_material(self):
         essence = ITEMS['boss_essence']
@@ -673,10 +682,15 @@ class DivineForgeTests(unittest.TestCase):
             self.assertIn('缺少材料', msg)
 
             seen_slots = set()
+            region_mats = {m: q for m, q in recipe['materials'].items()
+                           if m not in ('blueprint_divine_weapon', 'forge_essence')}
+            self.assertGreaterEqual(len(region_mats), 3, rid)
             for _ in range(30):
                 player.gold = 5000
                 player.inventory.append(create_item_instance('blueprint_divine_weapon'))
                 player.inventory.append(create_item_instance('forge_essence', quantity=need_essence))
+                for mat_id, qty in region_mats.items():
+                    player.inventory.append(create_item_instance(mat_id, quantity=qty))
                 gold_before = player.gold
                 expected_cost = get_scaled_cost(recipe, 8, player)
                 ok, msg, _ = execute_craft(recipe, player, gs)
@@ -684,9 +698,13 @@ class DivineForgeTests(unittest.TestCase):
                 self.assertEqual(player.gold, gold_before - expected_cost)
                 self.assertEqual(count_item_in_inventory(player, 'blueprint_divine_weapon'), 0)
                 self.assertEqual(count_item_in_inventory(player, 'forge_essence'), 0)
+                for mat_id in region_mats:
+                    self.assertEqual(count_item_in_inventory(player, mat_id), 0, mat_id)
                 item = player.inventory[-1]
                 self.assertEqual(item['rarity'], 'divine')
                 self.assertIn(item['slot'], expected_slots)
+                self.assertEqual(item.get('set_id'), 'divine_warrior')
+                self.assertEqual(item.get('required_class'), 'warrior')
                 seen_slots.add(item['slot'])
                 self.assertIn('神品', item['description'])
                 self.assertTrue(item.get('element_dmg'))
@@ -697,6 +715,36 @@ class DivineForgeTests(unittest.TestCase):
                 ok2, msg2 = equip_item(player, item)
                 self.assertTrue(ok2, msg2)
             self.assertEqual(seen_slots, set(expected_slots), rid)
+
+    def test_class_divine_full_set_bonus_and_no_random_drop(self):
+        # 每个职业7件毕业神装穿齐后激活4档套装加成, 且该套装不参与随机掉落/商店分配
+        from set_effects import get_active_set_bonuses, sets_for_slot
+        from items import CLASS_DIVINE_SLOTS, generate_class_divine_equipment
+        for cls in CLASS_DIVINE_SETS:
+            self.assertIsNone(generate_class_divine_equipment('unknown_class', slot='weapon'))
+            player = Player('毕业测试', cls)
+            names = set()
+            for slot in CLASS_DIVINE_SLOTS:
+                item = generate_class_divine_equipment(cls, slot=slot, floor=10)
+                self.assertIsNotNone(item, (cls, slot))
+                self.assertEqual(item['set_id'], f'divine_{cls}')
+                self.assertEqual(item['required_class'], cls)
+                self.assertEqual(item['slot'], slot)
+                names.add(item['name'])
+                ok, msg = equip_item(player, item)
+                self.assertTrue(ok, msg)
+            # 7 件件名互不重复
+            self.assertEqual(len(names), 7, cls)
+            active = get_active_set_bonuses(player)
+            self.assertIn(f'divine_{cls}', active)
+            info = active[f'divine_{cls}']
+            self.assertEqual(info['count'], 7)
+            self.assertEqual(sorted(info['bonuses'].keys()), [2, 4, 6, 7])
+            # 套装加成实际生效到玩家属性(攻击力/生命上限提升)
+            self.assertGreater(player.attack, 0)
+            for slot in ('weapon', 'armor', 'helmet', 'legs', 'boots', 'ring', 'necklace'):
+                for sid in sets_for_slot(slot):
+                    self.assertFalse(sid.startswith('divine_'), (slot, sid))
 
     def test_generate_divine_armor_and_accessory_explicit_slots(self):
         for slot in ('armor', 'helmet', 'legs', 'boots'):

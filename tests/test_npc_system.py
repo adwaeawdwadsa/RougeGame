@@ -97,7 +97,10 @@ class NpcDialogueFlowTests(unittest.TestCase):
                 self.assertEqual(gs.npc_dialogue_stage, stage)
                 renderer.render(gs, 0.016, 60)
                 actions = [b['action'] for b in renderer.buttons]
-                self.assertIn('close_npc_dialogue', actions, stage)
+                if stage == 'divination':
+                    self.assertIn('npc_back_greeting', actions, stage)
+                else:
+                    self.assertIn('close_npc_dialogue', actions, stage)
                 for btn in renderer.buttons:
                     rect = btn['rect']
                     self.assertGreaterEqual(rect.left, 0, f'{stage}:{btn["action"]}')

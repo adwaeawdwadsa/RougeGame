@@ -604,27 +604,8 @@ class UIRenderer(BattleUIMixin, MenuUIMixin, InventoryUIMixin, ProgressUIMixin, 
                 sub = small.render(toast['subtitle'], True, COLORS['LIGHT_GRAY'])
                 _blit_alpha(sub, text_x, y + 4 + title_text.get_height() + 2)
 
-    def draw_close_button(self, action, label="关闭 [ESC]", font_key='SMALL'):
-        """右下角统一关闭按钮: 尺寸随字体缩放, 避免文字溢出或压住底部提示行。"""
-        scale = get_ui_scale()
-        font = get_font(font_key)
-        text_surf = font.render(label, True, (255, 150, 150))
-        btn_w = max(int(100 * scale), text_surf.get_width() + int(24 * scale))
-        btn_h = max(int(32 * scale), text_surf.get_height() + int(10 * scale))
-        margin_x = int(20 * scale)
-        margin_bottom = int(12 * scale)
-        btn_x = self.width - btn_w - margin_x
-        btn_y = self.height - btn_h - margin_bottom
-        rect = pygame.Rect(btn_x, btn_y, btn_w, btn_h)
-        from . import theme
-        theme.draw_button(self.screen, rect, label, font, variant='destructive',
-                          hover=rect.collidepoint(pygame.mouse.get_pos()),
-                          radius_px=theme.RADIUS_MD)
-        self.buttons.append({'action': action, 'rect': rect})
-        return rect
-
     def get_footer_top(self, font_key='SMALL'):
-        """底部提示行/关闭按钮区域的上边界 y, 供全屏界面预留底部空间。"""
+        """底部提示行区域的上边界 y, 供全屏界面预留底部空间。"""
         scale = get_ui_scale()
         font = get_font(font_key)
         btn_h = max(int(32 * scale), font.get_height() + int(10 * scale))
@@ -649,21 +630,16 @@ class UIRenderer(BattleUIMixin, MenuUIMixin, InventoryUIMixin, ProgressUIMixin, 
         self.screen.blit(image, dest)
         return dest
 
-    def draw_footer_hint(self, text, color=None, font_key='SMALL', reserve_right=True):
-        """底部居中提示行, 与右下角关闭按钮同一基线区域; 自动避让/缩放/截断避免重叠。"""
+    def draw_footer_hint(self, text, color=None, font_key='SMALL'):
+        """底部居中提示行; 自动缩放/截断避免超出屏幕。"""
         scale = get_ui_scale()
         font = get_font(font_key)
         if color is None:
             from . import theme
             color = theme.MUTED_FG
         side_margin = int(20 * scale)
-        close_w = 0
-        gap = 0
-        if reserve_right:
-            close_w = max(int(100 * scale), font.size("关闭 [ESC]")[0] + int(24 * scale))
-            gap = int(10 * scale)
         safe_left = side_margin
-        safe_right = self.width - side_margin - close_w - gap
+        safe_right = self.width - side_margin
         max_w = max(int(60 * scale), safe_right - safe_left)
         surf = font.render(text, True, color)
         if surf.get_width() > max_w:

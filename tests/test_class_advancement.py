@@ -28,7 +28,10 @@ class ClassAdvancementDataTests(unittest.TestCase):
             self.assertEqual(req.get('floor'), CLASS_ADVANCEMENT_MIN_FLOOR, key)
             self.assertTrue(info.get('stat_bonus'), key)
             self.assertTrue(info.get('passive_bonus'), key)
+            self.assertTrue(info.get('growth_bonus'), key)
             self.assertTrue(info.get('reward'), key)
+            self.assertGreaterEqual(info['reward'].get('skill_points', 0), 3, key)
+            self.assertGreaterEqual(info['reward'].get('talent_points', 0), 2, key)
         self.assertEqual(len(names), len(CLASSES), '高阶职业名称不应重复')
 
 
@@ -97,6 +100,49 @@ class ClassAdvancementLogicTests(unittest.TestCase):
         self.assertIn('已经', msg2)
         self.assertEqual(player.attack, before['attack'] + info['stat_bonus']['attack'])
 
+    def test_advance_unlocks_skill_cap_and_level_growth(self):
+        gs = make_game(0)
+        player = gs.player
+        player.level = CLASS_ADVANCEMENT_MIN_LEVEL
+        gs.dungeon_floor = CLASS_ADVANCEMENT_MIN_FLOOR
+        self.assertEqual(player.get_skill_max_level(), 5)
+        player.skill_levels[0] = 5
+        player.skill_points = 1
+        ok, msg = player.upgrade_skill(0)
+        self.assertFalse(ok)
+        self.assertIn('满级', msg)
+
+        ok, msg = player.advance_class(gs)
+        self.assertTrue(ok, msg)
+        self.assertIn('技能上限', msg)
+        self.assertEqual(player.get_skill_max_level(), 7)
+
+        # 进阶后升级额外获得成长加成
+        info = ADVANCED_CLASSES['warrior']
+        growth = info['growth_bonus']
+        before = {'max_hp': player.max_hp, 'max_mp': player.max_mp,
+                  'attack': player.attack, 'defense': player.defense, 'speed': player.speed}
+        player.exp = player.exp_to_next
+        player.level_up()
+        self.assertGreaterEqual(player.max_hp - before['max_hp'], growth['max_hp'] + 18)
+        self.assertGreaterEqual(player.max_mp - before['max_mp'], growth['max_mp'] + 6)
+        self.assertGreaterEqual(player.attack - before['attack'], growth['attack'] + 3)
+        self.assertGreaterEqual(player.defense - before['defense'], growth['defense'] + 2)
+        self.assertGreaterEqual(player.speed - before['speed'], growth['speed'] + 1)
+        self.assertEqual(player.hp, player.max_hp)
+        self.assertEqual(player.mp, player.max_mp)
+
+        # 技能可突破 5 级上限至 7 级
+        player.skill_points = 5
+        self.assertTrue(player.upgrade_skill(0)[0])
+        self.assertEqual(player.skill_levels[0], 6)
+        self.assertTrue(player.upgrade_skill(0)[0])
+        self.assertEqual(player.skill_levels[0], 7)
+        ok, msg = player.upgrade_skill(0)
+        self.assertFalse(ok)
+        self.assertIn('满级', msg)
+        self.assertGreater(player.get_skill_multiplier(0), 2.10)
+
     def test_class_advance_dispatch_requires_confirm_and_renders(self):
         screen = ensure_screen((800, 600))
         renderer = UIRenderer(screen)
@@ -108,7 +154,7 @@ class ClassAdvancementLogicTests(unittest.TestCase):
         renderer.render(gs, 0.016, 60)
         actions = [b['action'] for b in renderer.buttons]
         self.assertIn('class_advance_confirm', actions)
-        self.assertIn('close_class_advance', actions)
+        self.assertNotIn('close_class_advance', actions)
         for btn in renderer.buttons:
             rect = btn['rect']
             self.assertGreaterEqual(rect.left, 0, btn['action'])
@@ -140,7 +186,7 @@ class ClassAdvancementLogicTests(unittest.TestCase):
         renderer.render(gs, 0.016, 60)
         actions = [b['action'] for b in renderer.buttons]
         self.assertNotIn('class_advance_confirm', actions)
-        self.assertIn('close_class_advance', actions)
+        self.assertNotIn('close_class_advance', actions)
         for btn in renderer.buttons:
             rect = btn['rect']
             self.assertGreaterEqual(rect.left, 0, btn['action'])

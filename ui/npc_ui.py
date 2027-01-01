@@ -314,7 +314,6 @@ class NpcUIMixin:
                                           body_bottom, notice, notice_color, scale)
 
         self.draw_footer_hint("[鼠标] 选择对话选项  [ESC] 返回村庄")
-        self.draw_close_button('close_npc_dialogue')
 
     def _draw_npc_bottom_choices(self, choices, font, left_x, right_x, bottom_y,
                                  notice, notice_color, scale):

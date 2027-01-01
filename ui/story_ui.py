@@ -53,8 +53,7 @@ class StoryUIMixin:
         theme.draw_button(self.screen, btn_rect, "继续", med_font, variant='default', hover=hover,
                           accent=theme.PURPLE, radius_px=theme.RADIUS_MD)
         self.buttons.append({'action': 'story_continue', 'rect': btn_rect})
-        self.draw_footer_hint("[点击/Enter] 继续")
-        self.draw_close_button('story_continue')
+        self.draw_footer_hint("[点击/Enter] 继续  [ESC] 关闭")
 
     def draw_ending_gallery_screen(self, game_state):
         from story import ENDING_GALLERY, ENDING_ORDER, load_unlocked_endings, check_true_ending_conditions
@@ -128,4 +127,3 @@ class StoryUIMixin:
                             self.screen.blit(tiny_font.render(line, True, (200, 160, 160)), (rect.x + pad, y))
                             y += tiny_font.get_height() + int(2 * scale)
         self.draw_footer_hint("[ESC] 返回村庄")
-        self.draw_close_button('close_ending_gallery')

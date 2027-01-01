@@ -2,7 +2,7 @@
 ; Compile with Inno Setup 6
 
 #define MyAppName "肉鸽RPG"
-#define MyAppVersion "1.9.0"
+#define MyAppVersion "1.10.0"
 #define MyAppPublisher "RoguelikeStudio"
 #define MyAppExeName "肉鸽RPG.exe"
 

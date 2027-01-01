@@ -491,7 +491,7 @@ class Character:
 
 
 # 技能升级曲线(非线性,每级收益递增)
-SKILL_LEVEL_MULT = {1: 1.00, 2: 1.20, 3: 1.45, 4: 1.75, 5: 2.10}
+SKILL_LEVEL_MULT = {1: 1.00, 2: 1.20, 3: 1.45, 4: 1.75, 5: 2.10, 6: 2.50, 7: 2.95}
 
 # 治疗/护盾技能除固定值外按最大生命比例成长, 避免高层数值失效
 HEAL_MAX_HP_PCT = 0.08
@@ -562,6 +562,7 @@ class Player(Character):
         self.element_resist = {'fire': 0, 'ice': 0, 'lightning': 0, 'poison': 0, 'shadow': 0}
         # 地区声望与地区首领击败记录(随存档保存)
         self.region_reputation = {}
+        self.region_rep_total = {}
         self.region_boss_defeated = {}
         # 局内遗物/深渊契约(仅当前这一局生效, 随存档保存, 新开局清空)
         self.relics = []
@@ -759,6 +760,7 @@ class Player(Character):
             reward_parts.append(f"技能点 +{sp}")
         if tp > 0:
             reward_parts.append(f"天赋点 +{tp}")
+        reward_parts.append(f"技能上限提升至 {self.get_skill_max_level()} 级")
         reward_text = f"，获得 {'、'.join(reward_parts)}" if reward_parts else ""
         return True, f"职业进阶成功：{status['base_name']} → {status['advanced_name']}{reward_text}"
 
@@ -810,9 +812,32 @@ class Player(Character):
             self.pending_skill_unlock_messages = []
         return msgs
 
+    def get_skill_max_level(self):
+        """技能等级上限：基础职业 5 级，职业进阶后提升至 7 级。"""
+        from data.classes import BASE_SKILL_LEVEL_CAP, ADVANCED_SKILL_LEVEL_CAP
+        if getattr(self, 'class_advanced', False):
+            return ADVANCED_SKILL_LEVEL_CAP
+        return BASE_SKILL_LEVEL_CAP
+
+    def _apply_advanced_growth(self):
+        """职业进阶后的每级成长加成（在升级时生效）。"""
+        info = self.get_class_advancement_info()
+        if not info:
+            return
+        growth = info.get('growth_bonus') or {}
+        if not growth:
+            return
+        from items import _apply_flat_stat
+        for stat_name, value in growth.items():
+            _apply_flat_stat(self, stat_name, int(value or 0))
+
     def level_up(self):
         """升级并检查是否有新技能解锁"""
         super().level_up()
+        if getattr(self, 'class_advanced', False):
+            self._apply_advanced_growth()
+            self.hp = self.max_hp
+            self.mp = self.max_mp
         self.unlock_skills_for_level(notify=True)
         return True
 
@@ -825,7 +850,9 @@ class Player(Character):
             return False, f"{self.skills[skill_index]['name']}尚未解锁（需要等级 {required}）"
         if self.skill_points <= 0:
             return False, "没有可用技能点"
-        if self.skill_levels[skill_index] >= 5:
+        if self.skill_levels[skill_index] >= self.get_skill_max_level():
+            if not getattr(self, 'class_advanced', False):
+                return False, "技能已满级（职业进阶后可继续突破）"
             return False, "技能已满级"
         self.skill_levels[skill_index] += 1
         self.skill_points -= 1
@@ -1083,6 +1110,8 @@ class Player(Character):
         total += getattr(self, f'_blessing_{stat_name}', 0) or 0
         # 合并村庄服务增益（炼金涂油/药剂、酒馆佣兵/情报）临时加成
         total += getattr(self, f'_service_{stat_name}', 0) or 0
+        # 合并地区赐福永久加成(刷地区提升声望与征服首领获得)
+        total += getattr(self, f'_region_{stat_name}', 0) or 0
         return total
 
     def get_talent_rate(self, stat_name, default=0.0):

@@ -709,6 +709,7 @@ class BattleUIMixin:
         type_color = self.SKILL_TYPE_COLORS.get(skill_type, COLORS['FLOOR_GRAY'])
         type_name = self.SKILL_TYPE_NAMES.get(skill_type, skill_type)
         skill_lvl = player.skill_levels[idx] if hasattr(player, 'skill_levels') else 1
+        max_lvl = player.get_skill_max_level() if hasattr(player, 'get_skill_max_level') else 5
         unlocked = player.is_skill_unlocked(idx) if hasattr(player, 'is_skill_unlocked') else True
         unlock_level = player.get_skill_unlock_level(idx) if hasattr(player, 'get_skill_unlock_level') else 1
 
@@ -750,7 +751,7 @@ class BattleUIMixin:
 
         lvl_x = type_bg_rect.right + 12
         if unlocked:
-            lvl_text = small_font.render(f"Lv.{skill_lvl}/5", True, COLORS['GOLD'] if skill_lvl < 5 else COLORS['ERROR_RED'])
+            lvl_text = small_font.render(f"Lv.{skill_lvl}/{max_lvl}", True, COLORS['GOLD'] if skill_lvl < max_lvl else COLORS['ERROR_RED'])
             lvl_rect = lvl_text.get_rect(midleft=(lvl_x, type_bg_rect.centery))
             self.screen.blit(lvl_text, lvl_rect)
 
@@ -759,7 +760,7 @@ class BattleUIMixin:
             bar_height = max(6, int(8 * scale))
             bar_y = type_bg_rect.centery - bar_height // 2
             pygame.draw.rect(self.screen, COLORS['DARK_GRAY'], (bar_x, bar_y, bar_width, bar_height))
-            fill_w = int(bar_width * skill_lvl / 5)
+            fill_w = int(bar_width * skill_lvl / max(1, max_lvl))
             pygame.draw.rect(self.screen, COLORS['GOLD'], (bar_x, bar_y, fill_w, bar_height))
 
             cost = player.get_skill_cost(idx) if hasattr(player, 'get_skill_cost') else skill.get('cost', 0)
@@ -823,7 +824,7 @@ class BattleUIMixin:
             info_y += line_h
 
         # 下级预览(有技能点且未满级时显示主效果行对比)
-        if unlocked and hasattr(player, 'skill_points') and player.skill_points > 0 and skill_lvl < 5:
+        if unlocked and hasattr(player, 'skill_points') and player.skill_points > 0 and skill_lvl < max_lvl:
             nxt_lines = player.get_skill_description(idx, level_override=skill_lvl + 1)
             has_flavor = bool(skill.get('desc'))
             cur_main = desc_lines[1] if has_flavor and len(desc_lines) > 1 else (desc_lines[0] if desc_lines else '')
@@ -1216,6 +1217,7 @@ class BattleUIMixin:
                 on_cd = cd_rem > 0
                 can_use = mp_ok and unlocked and not on_cd
                 skill_lvl = game_state.player.skill_levels[idx] if hasattr(game_state.player, 'skill_levels') else 1
+                max_lvl = game_state.player.get_skill_max_level() if hasattr(game_state.player, 'get_skill_max_level') else 5
                 selected = (idx == selected_idx)
 
                 skill_rect = pygame.Rect(x, y, card_w, card_h)
@@ -1299,7 +1301,7 @@ class BattleUIMixin:
                     star_text = f"冷却中 {cd_rem}"
                     star_color = (255, 140, 70)
                 else:
-                    star_text = "★" * skill_lvl + "☆" * (5 - skill_lvl)
+                    star_text = "★" * skill_lvl + "☆" * max(0, max_lvl - skill_lvl)
                     star_color = (COLORS['GOLD'] if skill_lvl > 1 else COLORS['DARK_GRAY']) if can_use else COLORS['DARK_GRAY']
                 star_surf = small_font.render(star_text, True, star_color)
                 self.screen.blit(star_surf, (x + card_w - star_surf.get_width() - int(8 * scale), line2_y))

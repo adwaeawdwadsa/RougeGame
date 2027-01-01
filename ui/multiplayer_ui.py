@@ -157,14 +157,12 @@ class MultiplayerUIMixin:
         btn_y = panel.bottom - int(panel.height * 0.145)
         btn_h = int(self.height * 0.064)
         btn_gap = int(8 * scale)
-        btn_w = (int(panel.width * 0.82) - 2 * btn_gap) // 3
-        btn_x0 = panel.centerx - (3 * btn_w + 2 * btn_gap) // 2
+        btn_w = (int(panel.width * 0.82) - btn_gap) // 2
+        btn_x0 = panel.centerx - (2 * btn_w + btn_gap) // 2
         self._mp_button(pygame.Rect(btn_x0, btn_y, btn_w, btn_h),
                         "连接房间", 'mp_connect', selected=True, variant='default')
         self._mp_button(pygame.Rect(btn_x0 + btn_w + btn_gap, btn_y, btn_w, btn_h),
                         "保存服务器", 'mp_save_server', variant='secondary')
-        self._mp_button(pygame.Rect(btn_x0 + 2 * (btn_w + btn_gap), btn_y, btn_w, btn_h),
-                        "返回", 'mp_back', variant='outline')
 
         self._mp_notice(game_state, btn_y - int(self.height * 0.05))
         self._mp_hint("[Tab] 切换输入框   [Enter] 连接   [F5] 保存服务器   [ESC] 返回")

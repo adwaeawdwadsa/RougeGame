@@ -136,7 +136,7 @@ class GameUIMixin:
                 arrow2 = med_font.render("▶", True, theme.GOLD)
                 self.screen.blit(arrow2, (x + card_w + int(8 * scale), card_y + card_h // 2 - arrow2.get_height() // 2))
 
-        self.draw_footer_hint("[←→] 选择  [Enter/鼠标] 确认", theme.MUTED_FG, reserve_right=False)
+        self.draw_footer_hint("[←→] 选择  [Enter/鼠标] 确认", theme.MUTED_FG)
 
     def draw_random_event(self, game_state):
         """绘制随机事件界面"""
@@ -378,7 +378,6 @@ class GameUIMixin:
         })
 
         self.draw_footer_hint("[↑↓] 选择槽位  [Enter] 确认  [ESC] 关闭", theme.MUTED_FG)
-        self.draw_close_button('close_save_slot' if is_save else 'close_load_slot')
 
     def _draw_mp_save_load_screen(self, game_state, save_manager, title_font, med_font, small_font, scale):
         """联机独立存档/读档界面：仅使用联机槽位，与单机存档隔离。"""
@@ -493,4 +492,3 @@ class GameUIMixin:
         footer = ("[↑↓] 选择槽位  [Enter] 读取  [ESC] 返回大厅" if in_lobby
                   else "[↑↓] 选择槽位  [Enter] 确认  [ESC] 关闭")
         self.draw_footer_hint(footer, theme.MUTED_FG)
-        self.draw_close_button('close_save_slot' if is_save else 'close_load_slot')

@@ -503,14 +503,14 @@ class RelicIconAndOverviewTests(unittest.TestCase):
         actions = [b['action'] for b in renderer.buttons]
         self.assertIn('open_relic_overview', actions)
         self.assertIn('toggle_status_detail', actions)
-        self.assertIn('close_player_status', actions)
+        self.assertNotIn('close_player_status', actions)
 
         dispatch_action('open_relic_overview', gs, renderer, screen)
         self.assertTrue(gs.relic_overview_open)
         renderer.render(gs, 0.016, 60)
         actions = [b['action'] for b in renderer.buttons]
         self.assertNotIn('open_relic_overview', actions)
-        self.assertIn('close_relic_overview', actions)
+        self.assertNotIn('close_relic_overview', actions)
 
         dispatch_action('close_relic_overview', gs, renderer, screen)
         self.assertFalse(gs.relic_overview_open)
@@ -533,7 +533,7 @@ class RelicIconAndOverviewTests(unittest.TestCase):
             gs.relic_overview_open = True
             renderer.render(gs, 0.016, 60)
             actions = [b['action'] for b in renderer.buttons]
-            self.assertIn('close_relic_overview', actions)
+            self.assertNotIn('close_relic_overview', actions)
             self.assertNotIn('close_player_status', actions)
             self.assertNotIn('toggle_status_detail', actions)
             self.assertNotIn('open_relic_overview', actions)
@@ -553,7 +553,7 @@ class RelicIconAndOverviewTests(unittest.TestCase):
         gs.relic_overview_open = True
         renderer.render(gs, 0.016, 60)
         actions = [b['action'] for b in renderer.buttons]
-        self.assertEqual(actions, ['close_relic_overview'])
+        self.assertEqual(actions, [])
 
 
 if __name__ == '__main__':

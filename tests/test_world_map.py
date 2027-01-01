@@ -56,6 +56,45 @@ class WorldMapTests(unittest.TestCase):
         gs.dungeon_floor = 25
         self.assertIn('crypt', get_available_regions(gs))
 
+    def test_expanded_map_has_nine_regions_and_renders_three_rows(self):
+        from world_map import REGION_ORDER, TRAVEL_REGION_ORDER, TRUE_ENDING_REGION_IDS
+        self.assertEqual(len(REGION_ORDER), 9)
+        self.assertEqual(REGION_ORDER[0], 'main')
+        self.assertEqual(TRAVEL_REGION_ORDER, REGION_ORDER[1:])
+        # 真结局仍只要求核心五地区首领
+        self.assertEqual(TRUE_ENDING_REGION_IDS, ['forest', 'volcano', 'tundra', 'highland', 'crypt'])
+        for rid, unlock in (('desert', 30), ('ocean', 35), ('sky', 40)):
+            self.assertEqual(REGIONS[rid]['unlock_floor'], unlock)
+
+        screen = ensure_screen((1024, 572))
+        renderer = UIRenderer(screen)
+        gs = make_game()
+        gs.state = 'game'
+        gs.dungeon_floor = 40
+        gs.map_unlocked = True
+        gs.active_menu = 'world_map'
+        renderer.render(gs, 0.016, 60)
+        actions = [b['action'] for b in renderer.buttons]
+        # 当前位于主塔, 主塔卡片不可点击, 其余 8 个地区均可前往
+        self.assertNotIn('map_travel_main', actions)
+        for rid in REGION_ORDER[1:]:
+            self.assertIn(f'map_travel_{rid}', actions)
+        # 3 行卡片不得压到底部提示区
+        footer_top = renderer.get_footer_top()
+        note_h = int(572 * 0.035)
+        for b in renderer.buttons:
+            if b['action'].startswith('map_travel_'):
+                self.assertLessEqual(b['rect'].bottom, footer_top - note_h)
+
+        # 未达解锁层时新地区不可前往
+        gs.dungeon_floor = 25
+        renderer.render(gs, 0.016, 60)
+        actions = [b['action'] for b in renderer.buttons]
+        self.assertIn('map_travel_crypt', actions)
+        self.assertNotIn('map_travel_desert', actions)
+        self.assertNotIn('map_travel_ocean', actions)
+        self.assertNotIn('map_travel_sky', actions)
+
     def test_map_unlock_announcement(self):
         gs = make_game()
         gs.dungeon_floor = 15
@@ -210,7 +249,7 @@ class WorldMapTests(unittest.TestCase):
         self.assertIn('map_travel_volcano', actions)
         self.assertIn('map_travel_tundra', actions)
         self.assertNotIn('map_travel_highland', actions)
-        self.assertIn('close_map', actions)
+        self.assertNotIn('close_map', actions)
 
         # 前往幽暗森林
         self.assertTrue(dispatch_action('map_travel_forest', gs, renderer, screen, None))
@@ -229,6 +268,71 @@ class WorldMapTests(unittest.TestCase):
         self.assertTrue(dispatch_action('explore_map', gs, renderer, screen, None))
         self.assertTrue(dispatch_action('close_map', gs, renderer, screen, None))
         self.assertIsNone(gs.active_menu)
+
+
+class RegionBlessingTests(unittest.TestCase):
+    """地区赐福：刷地区直接提升战力的永久加成。"""
+
+    def test_blessing_level_by_lifetime_rep_and_conquest(self):
+        from world_map import (REGION_BLESSING_MAX_LEVEL, add_region_reputation,
+                               get_region_blessing_level)
+        gs = make_game()
+        p = gs.player
+        self.assertEqual(get_region_blessing_level(p, 'volcano'), 0)
+        for rep, expected in ((19, 0), (20, 1), (50, 2), (100, 3), (200, 4)):
+            p.region_reputation['volcano'] = 0
+            p.region_rep_total['volcano'] = 0
+            add_region_reputation(p, 'volcano', rep)
+            self.assertEqual(get_region_blessing_level(p, 'volcano'), expected, rep)
+        # 兑换消耗声望不影响累计声望与赐福层数
+        add_region_reputation(p, 'volcano', -150)
+        self.assertEqual(get_region_blessing_level(p, 'volcano'), 4)
+        # 首次击败地区首领额外 +1 层, 上限 5 层
+        p.region_boss_defeated['volcano'] = 1
+        self.assertEqual(get_region_blessing_level(p, 'volcano'), REGION_BLESSING_MAX_LEVEL)
+        p.region_boss_defeated['volcano'] = 3
+        self.assertEqual(get_region_blessing_level(p, 'volcano'), REGION_BLESSING_MAX_LEVEL)
+
+    def test_blessing_grants_combat_stats_and_is_idempotent(self):
+        from world_map import (add_region_reputation, apply_region_blessings,
+                               get_region_blessing_bonus, get_total_region_blessings)
+        gs = make_game()
+        p = gs.player
+        self.assertEqual(p.get_talent_stat('crit_damage'), 0)
+        add_region_reputation(p, 'volcano', 25)  # 1 层: 暴击伤害+6%, 元素伤害+1%
+        self.assertEqual(get_region_blessing_bonus(p, 'volcano'),
+                         {'crit_damage': 6, 'elem_damage_mult': 1})
+        self.assertEqual(p.get_talent_stat('crit_damage'), 6)
+        self.assertEqual(p.get_talent_stat('elem_damage_mult'), 1)
+        apply_region_blessings(p)
+        apply_region_blessings(p)
+        self.assertEqual(p.get_talent_stat('crit_damage'), 6)
+        add_region_reputation(p, 'forest', 50)  # 2 层: 生命回复+4%, 吸血+2%
+        totals = get_total_region_blessings(p)
+        self.assertEqual(totals.get('crit_damage'), 6)
+        self.assertEqual(totals.get('hp_regen_pct'), 4)
+        self.assertEqual(p.get_talent_stat('lifesteal'), 2)
+
+    def test_blessing_saved_and_restored(self):
+        from save_manager import deserialize_player, serialize_player
+        from world_map import (add_region_reputation, apply_region_blessings,
+                               get_region_blessing_level)
+        gs = make_game()
+        p = gs.player
+        add_region_reputation(p, 'volcano', 120)
+        p.region_boss_defeated['volcano'] = 1
+        apply_region_blessings(p)
+        ok, loaded = deserialize_player(serialize_player(p))
+        self.assertTrue(ok)
+        self.assertEqual(loaded.region_rep_total.get('volcano'), 120)
+        self.assertEqual(get_region_blessing_level(loaded, 'volcano'), 4)
+        self.assertEqual(loaded.get_talent_stat('crit_damage'), 24)
+        # 旧存档没有累计声望字段: 用当前声望兜底
+        ok, legacy = deserialize_player({'region_reputation': {'forest': 60}})
+        self.assertTrue(ok)
+        self.assertEqual(legacy.region_rep_total.get('forest'), 60)
+        self.assertEqual(get_region_blessing_level(legacy, 'forest'), 2)
+        self.assertEqual(legacy.get_talent_stat('hp_regen_pct'), 4)
 
 
 if __name__ == '__main__':

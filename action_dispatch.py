@@ -1463,7 +1463,14 @@ def _h_npc_goto_crafting(game_state, ui, screen, sound):
 def _h_story_continue(game_state, ui, screen, sound):
     if game_state.active_menu != 'story':
         return False
-    _cmd(game_state, 'story_continue')
+    try:
+        _cmd(game_state, 'story_continue')
+    except Exception:
+        pass
+    # 联机客机: 剧情弹窗属于本地界面, 权威端不会替本地关闭;
+    # 若命令执行后弹窗仍在(客机/网络异常/权威端拒绝), 兜底在本地关闭, 避免卡死在剧情界面
+    if getattr(game_state, 'active_menu', None) == 'story':
+        game_state.finish_story()
     return True
 
 
@@ -2987,9 +2994,6 @@ def update_hover_selection(game_state, ui, mouse_pos):
                 break
             elif button['action'] == 'settings_reset' and button['rect'].collidepoint(mouse_pos):
                 game_state.settings_selection = len(SETTINGS_ITEMS) + 1
-                break
-            elif button['action'] == 'settings_back' and button['rect'].collidepoint(mouse_pos):
-                game_state.settings_selection = len(SETTINGS_ITEMS) + 2
                 break
 
 

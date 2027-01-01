@@ -680,6 +680,7 @@ def _player_to_dict(p):
         'rune_presets': _presets_to_list(getattr(p, 'rune_presets', None)),
         'loadout_presets': _presets_to_list(getattr(p, 'loadout_presets', None)),
         'region_reputation': {str(k): int(v) for k, v in (getattr(p, 'region_reputation', {}) or {}).items()},
+        'region_rep_total': {str(k): int(v) for k, v in (getattr(p, 'region_rep_total', {}) or {}).items()},
         'region_boss_defeated': {str(k): int(v) for k, v in (getattr(p, 'region_boss_defeated', {}) or {}).items()},
         'relics': list(getattr(p, 'relics', []) or []),
     }
@@ -799,12 +800,27 @@ def _player_from_dict(d):
             p.region_reputation[str(k)] = max(0, int(v))
         except (TypeError, ValueError):
             pass
+    p.region_rep_total = {}
+    for k, v in (d.get('region_rep_total', {}) or {}).items():
+        try:
+            p.region_rep_total[str(k)] = max(0, int(v))
+        except (TypeError, ValueError):
+            pass
+    # 旧存档无累计声望记录: 用当前声望兜底, 保证累计声望不小于当前余额
+    for k, v in p.region_reputation.items():
+        if p.region_rep_total.get(k, 0) < v:
+            p.region_rep_total[k] = v
     p.region_boss_defeated = {}
     for k, v in (d.get('region_boss_defeated', {}) or {}).items():
         try:
             p.region_boss_defeated[str(k)] = max(0, int(v))
         except (TypeError, ValueError):
             pass
+    try:
+        from world_map import apply_region_blessings
+        apply_region_blessings(p)
+    except Exception:
+        pass
     try:
         from relics import RELICS, MAX_RELICS
         loaded_relics = []

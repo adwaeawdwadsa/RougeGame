@@ -121,8 +121,8 @@ def get_region_boss_status(game_state):
     player = getattr(game_state, 'player', None)
     defeated = getattr(player, 'region_boss_defeated', None) or {}
     try:
-        from world_map import REGIONS
-        region_ids = [rid for rid in REGIONS.keys() if rid != 'main']
+        from world_map import TRUE_ENDING_REGION_IDS
+        region_ids = list(TRUE_ENDING_REGION_IDS)
     except Exception:
         region_ids = ['forest', 'volcano', 'tundra', 'highland', 'crypt']
     missing = [rid for rid in region_ids if not int(defeated.get(rid, 0) or 0)]

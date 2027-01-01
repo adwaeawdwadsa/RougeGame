@@ -98,7 +98,7 @@ class SavedServerTests(unittest.TestCase):
                 self.assertLessEqual(rect.right, size[0], (size, rect))
                 self.assertLessEqual(rect.bottom, size[1], (size, rect))
             self.assertFalse(actions['mp_save_server'].colliderect(actions['mp_connect']), size)
-            self.assertFalse(actions['mp_save_server'].colliderect(actions['mp_back']), size)
+            self.assertNotIn('mp_back', actions, size)
 
             gs.state = 'multiplayer_menu'
             renderer.render(gs, 0.016, 60)

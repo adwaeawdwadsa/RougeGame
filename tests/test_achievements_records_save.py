@@ -217,7 +217,7 @@ class AchievementRewardTests(unittest.TestCase):
         gs.active_menu = 'achievement'
         renderer.render(gs, 0.016, 60)
         actions = [b['action'] for b in renderer.buttons]
-        self.assertIn('close_achievement', actions)
+        self.assertNotIn('close_achievement', actions)
         self.assertTrue(any(a.startswith('ach_card_') for a in actions))
         _assert_rects_in_screen(self, renderer.buttons, 800, 600)
 

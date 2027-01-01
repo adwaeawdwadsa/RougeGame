@@ -121,6 +121,10 @@ def resolve_bgm_scene(game_state):
         region_id = str(getattr(game_state, 'current_region', 'main') or 'main')
     if region_id in ('forest', 'volcano', 'tundra', 'highland', 'crypt'):
         return region_id
+    # 新增地区复用气质相近的现有配乐场景
+    alias = {'desert': 'volcano', 'ocean': 'tundra', 'sky': 'highland'}.get(region_id)
+    if alias:
+        return alias
     return 'tower'
 
 

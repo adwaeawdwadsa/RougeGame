@@ -1430,8 +1430,18 @@ class GameState:
         return False
 
     def finish_story(self):
-        """关闭当前剧情章节并记录已观看。"""
+        """关闭当前剧情章节并记录已观看。
+
+        联机权威端(专用服/房主)不会打开剧情界面, 只持有待触发的 pending_story_id;
+        此时同样按待触发章节记录已观看并清空 pending, 避免快照反复把剧情推回客户端。
+        """
         chapter = getattr(self, 'story_chapter', None)
+        if not chapter and getattr(self, 'pending_story_id', None):
+            try:
+                from story import get_chapter
+                chapter = get_chapter(self.pending_story_id)
+            except Exception:
+                chapter = None
         if chapter:
             cid = chapter.get('id')
             seen = getattr(self, 'story_seen', None)
@@ -1440,10 +1450,17 @@ class GameState:
                 self.story_seen = seen
             if cid and cid not in seen:
                 seen.append(cid)
-            self.add_log(f"【剧情】{chapter.get('title', '')}", (210, 190, 255))
+            if cid and getattr(self, 'pending_story_id', None) == cid:
+                self.pending_story_id = None
+        # 先清理界面状态, 再写日志: 即使日志环节异常也不会把弹窗卡住
         self.story_chapter = None
         if self.active_menu == 'story':
             self.active_menu = None
+        if chapter:
+            try:
+                self.add_log(f"【剧情】{chapter.get('title', '')}", (210, 190, 255))
+            except Exception:
+                pass
 
     def _enter_new_floor(self):
         """进入新楼层流程入口: 先排队主线剧情, 混沌模式先触发一次本层随机事件, 关闭结果后再继续"""
@@ -1688,11 +1705,20 @@ class GameState:
     def _grant_region_kill_rewards(self, region_id, region, recipients, is_elite=False):
         """地区普通/精英击杀：增加地区声望，概率掉落地区材料。"""
         try:
-            from world_map import ensure_region_progress, add_region_reputation
+            from world_map import (ensure_region_progress, add_region_reputation,
+                                   get_region_blessing_level, get_region_blessing_bonus,
+                                   format_region_blessing_bonus)
             rep_gain = 5 if is_elite else 2
             for member in recipients:
                 ensure_region_progress(member)
+                before_level = get_region_blessing_level(member, region_id)
                 add_region_reputation(member, region_id, rep_gain)
+                after_level = get_region_blessing_level(member, region_id)
+                if after_level > before_level:
+                    bonus = get_region_blessing_bonus(member, region_id)
+                    self.add_log(
+                        f"✦ 【{region.get('name', '地区')}】地区赐福提升至 Lv.{after_level}："
+                        f"{format_region_blessing_bonus(bonus)}（永久增强战力）", (255, 215, 100))
             material_id = region.get('material_id')
             if material_id:
                 chance = 0.75 if is_elite else 0.35
@@ -1709,17 +1735,30 @@ class GameState:
     def _grant_region_boss_rewards(self, region_id, region, recipients):
         """地区首领专属奖励：地区套装装备、主题符文、地区材料与声望。"""
         try:
-            from world_map import ensure_region_progress, add_region_reputation
+            from world_map import (ensure_region_progress, add_region_reputation,
+                                   apply_region_blessings, get_region_blessing_level,
+                                   get_region_blessing_bonus, format_region_blessing_bonus)
             from items import generate_region_equipment, create_item_instance, item_text_label
             from runes import create_rune_instance, get_rune_display_name, merge_duplicate_runes
             self.region_boss_pending = False
+            first_conquest = []
             for member in recipients:
                 ensure_region_progress(member)
-                member.region_boss_defeated[region_id] = int(
-                    member.region_boss_defeated.get(region_id, 0) or 0) + 1
+                prev_defeated = int(member.region_boss_defeated.get(region_id, 0) or 0)
+                member.region_boss_defeated[region_id] = prev_defeated + 1
                 add_region_reputation(member, region_id, 20)
+                if prev_defeated == 0:
+                    first_conquest.append(member)
             rname = region.get('name', '地区')
             self.add_log(f"★ 击败地区首领！{rname}声望 +20", (255, 215, 100))
+            # 首次征服该地区: 地区赐福额外 +1 层(永久增强战力)
+            for member in first_conquest:
+                apply_region_blessings(member)
+                level = get_region_blessing_level(member, region_id)
+                bonus = get_region_blessing_bonus(member, region_id)
+                self.add_log(
+                    f"★ 首次征服【{rname}】！地区赐福提升至 Lv.{level}："
+                    f"{format_region_blessing_bonus(bonus)}（永久增强战力）", (255, 215, 100))
             # 每名队员获得一件地区专属史诗套装部件
             for member in recipients:
                 eq = generate_region_equipment(

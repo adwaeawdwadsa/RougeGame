@@ -1008,8 +1008,9 @@ def _make_region_events(region_id):
 
 
 def _build_region_events():
+    from world_map import TRAVEL_REGION_ORDER
     result = {}
-    for rid in ('forest', 'volcano', 'tundra', 'highland', 'crypt'):
+    for rid in TRAVEL_REGION_ORDER:
         result[rid] = _make_region_events(rid)
     return result
 

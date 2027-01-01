@@ -3343,7 +3343,7 @@ NEW_ITEM_TEMPLATES = [
         'id': 'forest_spore', 'name': '幽林毒囊', 'type': 'material',
         'category': 'material', 'rarity': 'rare', 'base_price': 60,
         'buy_price': 60, 'sell_price': 15,
-        'icon': 'itembig_1012300421.png', 'effect': {},
+        'icon': 'gem_cluster_green.png', 'effect': {},
         'description': '幽暗森林中采集的剧毒囊，可在幽暗森林声望兑换中使用。',
     },
     {
@@ -3364,7 +3364,7 @@ NEW_ITEM_TEMPLATES = [
         'id': 'highland_shard', 'name': '雷鸣碎晶', 'type': 'material',
         'category': 'material', 'rarity': 'rare', 'base_price': 60,
         'buy_price': 60, 'sell_price': 15,
-        'icon': 'itembig_1012300042.png', 'effect': {},
+        'icon': 'gem_shard_gold.png', 'effect': {},
         'description': '雷鸣高地雷击后留下的碎晶，可在雷鸣高地声望兑换中使用。',
     },
     {
@@ -3373,6 +3373,27 @@ NEW_ITEM_TEMPLATES = [
         'buy_price': 60, 'sell_price': 15,
         'icon': 'itembig_1012300501.png', 'effect': {},
         'description': '暗影墓园中飘散的暗影尘埃，可在暗影墓园声望兑换中使用。',
+    },
+    {
+        'id': 'desert_sunorb', 'name': '王陵日珠', 'type': 'material',
+        'category': 'material', 'rarity': 'rare', 'base_price': 80,
+        'buy_price': 80, 'sell_price': 20,
+        'icon': 'gem_octa_gold.png', 'effect': {},
+        'description': '炙沙王陵中凝聚日光的宝珠，可在炙沙王陵声望兑换中使用。',
+    },
+    {
+        'id': 'ocean_pearl', 'name': '深海灵珠', 'type': 'material',
+        'category': 'material', 'rarity': 'rare', 'base_price': 80,
+        'buy_price': 80, 'sell_price': 20,
+        'icon': 'gem_diamond_blue.png', 'effect': {},
+        'description': '沉没深海中孕育的灵珠，可在沉没深海声望兑换中使用。',
+    },
+    {
+        'id': 'sky_crystal', 'name': '苍穹雷晶', 'type': 'material',
+        'category': 'material', 'rarity': 'rare', 'base_price': 80,
+        'buy_price': 80, 'sell_price': 20,
+        'icon': 'gem_spire_gold.png', 'effect': {},
+        'description': '苍穹天阙雷云中凝结的晶石，可在苍穹天阙声望兑换中使用。',
     },
     # ===== 新下载装备素材（equip_*.png，每个图标对应一件独特装备） =====
     # --- 武器 ---
@@ -4059,8 +4080,201 @@ def _pick_divine_weapon_subtype(class_key):
     return weapon_cfg.get('subtype', 'sword')
 
 
-def generate_divine_weapon(class_key, floor=1):
-    """使用神品锻造图纸打造一件本职业可用的红色神品武器。"""
+# ===== 各职业毕业神装（神品套装，仅通过神品锻造获得）=====
+# 每职业 7 件：weapon/armor/helmet/legs/boots/ring/necklace。
+# 件名职业专属，属性按神品基础值(150)倍率计算：扁平属性(攻/防/速/生命/魔力)为倍率，
+# 其余百分比/特殊属性为直接数值；套装归属 divine_<class>，不参与随机掉落与商店。
+CLASS_DIVINE_SETS = {
+    'warrior': {
+        'name': '铁血战神',
+        'weapon_subtype': 'sword',
+        'pieces': {
+            'weapon': ('战神·不灭巨刃', {'attack': 1.45, 'defense': 0.40, 'max_hp': 2.2}),
+            'armor': ('战神·龙鳞重铠', {'defense': 1.30, 'max_hp': 4.0, 'attack': 0.30}),
+            'helmet': ('战神·铁血头盔', {'defense': 0.90, 'max_hp': 2.6, 'attack': 0.25}),
+            'legs': ('战神·不屈护腿', {'defense': 1.05, 'max_hp': 3.0, 'attack': 0.25}),
+            'boots': ('战神·踏阵战靴', {'defense': 0.65, 'max_hp': 2.0, 'speed': 0.35}),
+            'ring': ('战神·战魂之戒', {'attack': 0.95, 'max_hp': 1.6, 'crit_rate': 5}),
+            'necklace': ('战神·荣耀吊坠', {'attack': 0.75, 'max_hp': 2.8, 'dmg_reduction': 6}),
+        },
+    },
+    'mage': {
+        'name': '星界奥法',
+        'weapon_subtype': 'staff',
+        'pieces': {
+            'weapon': ('奥法·星界法杖', {'attack': 0.95, 'max_mp': 3.4, 'defense': 0.25}),
+            'armor': ('奥法·星纱法袍', {'defense': 0.85, 'max_hp': 2.4, 'max_mp': 2.2}),
+            'helmet': ('奥法·星辉头冠', {'defense': 0.60, 'max_mp': 1.8, 'max_hp': 1.6}),
+            'legs': ('奥法·星纹护腿', {'defense': 0.70, 'max_mp': 1.8, 'max_hp': 1.8}),
+            'boots': ('奥法·星步长靴', {'defense': 0.45, 'max_mp': 1.2, 'speed': 0.25}),
+            'ring': ('奥法·星核之戒', {'attack': 0.85, 'max_mp': 1.6, 'crit_rate': 4}),
+            'necklace': ('奥法·星界吊坠', {'attack': 0.65, 'max_mp': 2.2, 'cooldown_reduction': 6}),
+        },
+    },
+    'archer': {
+        'name': '苍穹猎手',
+        'weapon_subtype': 'bow',
+        'pieces': {
+            'weapon': ('猎手·苍穹长弓', {'attack': 1.35, 'speed': 0.45, 'crit_rate': 4}),
+            'armor': ('猎手·风羽轻甲', {'defense': 0.95, 'max_hp': 2.6, 'speed': 0.20}),
+            'helmet': ('猎手·鹰目头饰', {'defense': 0.65, 'max_hp': 1.8, 'crit_rate': 3}),
+            'legs': ('猎手·追风护腿', {'defense': 0.75, 'max_hp': 2.0, 'speed': 0.20}),
+            'boots': ('猎手·逐风战靴', {'defense': 0.50, 'max_hp': 1.6, 'speed': 0.35}),
+            'ring': ('猎手·猎杀之戒', {'attack': 0.90, 'crit_rate': 6, 'crit_damage': 12}),
+            'necklace': ('猎手·鹰眼吊坠', {'attack': 0.70, 'speed': 0.30, 'crit_damage': 15}),
+        },
+    },
+    'priest': {
+        'name': '圣辉天使',
+        'weapon_subtype': 'mace',
+        'pieces': {
+            'weapon': ('圣辉·天使权杖', {'attack': 1.0, 'max_mp': 3.2, 'defense': 0.25}),
+            'armor': ('圣辉·天使圣袍', {'defense': 0.95, 'max_hp': 3.0, 'max_mp': 1.6}),
+            'helmet': ('圣辉·圣洁头冠', {'defense': 0.65, 'max_hp': 2.0, 'max_mp': 1.4}),
+            'legs': ('圣辉·圣纹护腿', {'defense': 0.80, 'max_hp': 2.2, 'max_mp': 1.4}),
+            'boots': ('圣辉·圣行战靴', {'defense': 0.50, 'max_hp': 1.6, 'max_mp': 1.0, 'speed': 0.20}),
+            'ring': ('圣辉·祈祷之戒', {'attack': 0.80, 'max_mp': 1.4, 'hp_regen': 15}),
+            'necklace': ('圣辉·庇佑吊坠', {'attack': 0.65, 'max_hp': 2.4, 'dmg_reduction': 5}),
+        },
+    },
+    'necromancer': {
+        'name': '冥河死君',
+        'weapon_subtype': 'dagger',
+        'pieces': {
+            'weapon': ('死君·冥河之刃', {'attack': 1.25, 'max_mp': 2.2, 'lifesteal': 4}),
+            'armor': ('死君·冥息法袍', {'defense': 0.85, 'max_hp': 2.4, 'max_mp': 2.0}),
+            'helmet': ('死君·冥骨兜帽', {'defense': 0.60, 'max_mp': 1.6, 'max_hp': 1.6}),
+            'legs': ('死君·冥纹护腿', {'defense': 0.70, 'max_hp': 1.8, 'max_mp': 1.6}),
+            'boots': ('死君·冥行战靴', {'defense': 0.45, 'max_mp': 1.2, 'speed': 0.20}),
+            'ring': ('死君·亡魂之戒', {'attack': 0.85, 'max_mp': 1.4, 'crit_damage': 15}),
+            'necklace': ('死君·冥河吊坠', {'attack': 0.65, 'max_hp': 2.2, 'lifesteal': 4}),
+        },
+    },
+    'assassin': {
+        'name': '影舞夜枭',
+        'weapon_subtype': 'dagger',
+        'pieces': {
+            'weapon': ('夜枭·影舞双刃', {'attack': 1.40, 'speed': 0.50, 'crit_rate': 5}),
+            'armor': ('夜枭·夜行皮甲', {'defense': 0.85, 'max_hp': 2.2, 'dodge_rate': 4}),
+            'helmet': ('夜枭·夜枭面罩', {'defense': 0.60, 'max_hp': 1.6, 'crit_rate': 3}),
+            'legs': ('夜枭·影步护腿', {'defense': 0.70, 'max_hp': 1.8, 'speed': 0.20}),
+            'boots': ('夜枭·无声战靴', {'defense': 0.45, 'max_hp': 1.4, 'speed': 0.40, 'dodge_rate': 3}),
+            'ring': ('夜枭·暗杀之戒', {'attack': 0.90, 'crit_rate': 6, 'crit_damage': 12}),
+            'necklace': ('夜枭·影舞吊坠', {'attack': 0.70, 'speed': 0.30, 'armor_pierce': 8}),
+        },
+    },
+}
+CLASS_DIVINE_SLOTS = ('weapon', 'armor', 'helmet', 'legs', 'boots', 'ring', 'necklace')
+_DIVINE_FLAT_STATS = ('attack', 'defense', 'speed', 'max_hp', 'max_mp')
+_DIVINE_SLOT_KIND_NAMES = {
+    'weapon': '武器', 'armor': '护甲', 'helmet': '头盔', 'legs': '护腿',
+    'boots': '战靴', 'ring': '戒指', 'necklace': '项链',
+}
+
+
+def get_class_divine_set_id(class_key):
+    """返回职业毕业神装套装 id; 非配置职业返回 None。"""
+    return f'divine_{class_key}' if class_key in CLASS_DIVINE_SETS else None
+
+
+def _pick_class_divine_slot(class_key, slots, player=None):
+    """在给定槽位集合内选择部件: 优先补齐玩家尚未拥有的本职业神装部件。"""
+    owned = set()
+    if player is not None:
+        sid = get_class_divine_set_id(class_key)
+        pools = list(getattr(player, 'inventory', None) or [])
+        equipped = getattr(player, 'equipped_items', None) or {}
+        pools.extend(v for v in equipped.values() if v)
+        for it in pools:
+            if isinstance(it, dict) and it.get('set_id') == sid and it.get('slot') in slots:
+                owned.add(it.get('slot'))
+    missing = [s for s in slots if s not in owned]
+    return random.choice(missing) if missing else random.choice(list(slots))
+
+
+def generate_class_divine_equipment(class_key, slot=None, floor=1, player=None):
+    """生成指定职业的毕业神装部件（神品品质 + 职业专属套装）。
+
+    slot 为 None 时随机选择；防具/饰品大类优先补齐玩家尚未拥有的部件。
+    非配置职业返回 None。
+    """
+    conf = CLASS_DIVINE_SETS.get(class_key)
+    if not conf:
+        return None
+    pieces = conf['pieces']
+    if slot is None:
+        slot = random.choice(CLASS_DIVINE_SLOTS)
+    if slot not in pieces:
+        return None
+    piece_name, weights = pieces[slot]
+    floor = max(1, int(floor or 1))
+    scale = 1.0 + min(floor, 30) * 0.02  # 每层 +2%，最高 +60%
+    base = 150 * 1.3
+    stats = {}
+    for stat, weight in weights.items():
+        if stat in _DIVINE_FLAT_STATS:
+            stats[stat] = max(1, int(base * weight * scale))
+        else:
+            stats[stat] = weight
+    item_id = f"divine_{class_key}_{slot}_{floor}_{random.randint(1000, 9999)}"
+    if slot == 'weapon':
+        subtype = conf.get('weapon_subtype', 'sword')
+        icon_file = FIXED_EQUIPMENT_ICONS['weapon'].get(subtype, FIXED_EQUIPMENT_ICONS['weapon']['sword'])
+        item = {
+            'id': item_id, 'name': piece_name, 'type': 'equipment', 'category': 'weapon',
+            'rarity': 'divine', 'slot': 'weapon', 'stats': stats,
+            'icon': icon_file, 'icon_type': 'image',
+            'weapon_subtype': subtype,
+            'weapon_subtype_name': _SUBTYPE_NAME_MAP.get(subtype, '武器'),
+        }
+    elif slot in ('armor', 'helmet', 'legs', 'boots'):
+        icon_file = FIXED_EQUIPMENT_ICONS['slot'].get(slot, FIXED_EQUIPMENT_ICONS['slot']['armor'])
+        item = {
+            'id': item_id, 'name': piece_name, 'type': 'equipment', 'category': slot,
+            'rarity': 'divine', 'slot': slot, 'stats': stats,
+            'icon': icon_file, 'icon_type': 'image',
+        }
+    else:  # ring / necklace
+        icon_file = FIXED_EQUIPMENT_ICONS['slot'].get(slot, FIXED_EQUIPMENT_ICONS['slot']['ring'])
+        item = {
+            'id': item_id, 'name': piece_name, 'type': 'equipment', 'category': slot,
+            'rarity': 'divine', 'slot': slot, 'stats': stats,
+            'icon': icon_file, 'icon_type': 'image',
+            'accessory_subtype': slot,
+            'accessory_subtype_name': {'ring': '戒指', 'necklace': '项链'}.get(slot, '饰品'),
+        }
+    # 元素伤害: 固定3种, 职业偏好元素必含且数值更高
+    preferred = CLASS_ELEMENT_PREFERENCE.get(class_key)
+    elems = list(_ELEMENT_NAMES_MAP.keys())
+    others = [e for e in elems if e != preferred]
+    if preferred in elems:
+        chosen = [preferred] + random.sample(others, 2)
+    else:
+        chosen = random.sample(elems, 3)
+    elem_dmg = {}
+    for et in chosen:
+        mult = 0.55 if et == preferred else random.uniform(0.30, 0.45)
+        elem_dmg[et] = max(3, int(base * mult * scale))
+    item['element_dmg'] = elem_dmg
+    item['element_desc'] = "、".join(
+        f"{_ELEMENT_NAMES_MAP.get(k, k)}+{v}" for k, v in elem_dmg.items())
+    from data.classes import CLASSES
+    class_name = CLASSES.get(class_key, {}).get('name', class_key)
+    item['required_class'] = class_key
+    item['set_id'] = get_class_divine_set_id(class_key)
+    kind_name = _DIVINE_SLOT_KIND_NAMES.get(slot, '部件')
+    item['description'] = (
+        f"【神品·{class_name}毕业神装】{conf.get('name', '')}套装的{kind_name}，"
+        f"仅可以神品锻造图纸与各地区材料打造。 附带{item['element_desc']}元素伤害。")
+    _apply_buy_sell_price(item, int(2600 * scale))
+    return item
+
+
+def generate_divine_weapon(class_key, floor=1, player=None):
+    """使用神品锻造图纸打造本职业毕业神装武器（神品品质，未知职业回退通用神品武器）。"""
+    class_item = generate_class_divine_equipment(class_key, slot='weapon', floor=floor, player=player)
+    if class_item is not None:
+        return instantiate_item_dict(class_item, preferred_element=CLASS_ELEMENT_PREFERENCE.get(class_key))
     subtype = _pick_divine_weapon_subtype(class_key)
     item_id = f"divine_{class_key or 'unknown'}_{floor}_{random.randint(1000, 9999)}"
     if subtype == 'tome':
@@ -4133,8 +4347,17 @@ def _add_divine_armor_elements(item, class_key=None):
     }
 
 
-def generate_divine_armor(floor=1, slot=None, class_key=None):
-    """使用神品锻造图纸打造一件红色神品防具（护甲/头盔/护腿/靴子随机）。"""
+def generate_divine_armor(floor=1, slot=None, class_key=None, player=None):
+    """使用神品锻造图纸打造一件本职业毕业神装防具（护甲/头盔/护腿/靴子）。
+
+    未指定 slot 时优先补齐玩家尚未拥有的部件；非配置职业回退通用神品防具。
+    """
+    if class_key in CLASS_DIVINE_SETS:
+        if slot not in DIVINE_ARMOR_SLOTS:
+            slot = _pick_class_divine_slot(class_key, DIVINE_ARMOR_SLOTS, player)
+        class_item = generate_class_divine_equipment(class_key, slot=slot, floor=floor, player=player)
+        if class_item is not None:
+            return instantiate_item_dict(class_item, preferred_element=CLASS_ELEMENT_PREFERENCE.get(class_key))
     if slot not in DIVINE_ARMOR_SLOTS:
         slot = random.choice(DIVINE_ARMOR_SLOTS)
     icon_file = FIXED_EQUIPMENT_ICONS['slot'].get(slot, FIXED_EQUIPMENT_ICONS['slot']['armor'])
@@ -4145,8 +4368,17 @@ def generate_divine_armor(floor=1, slot=None, class_key=None):
     return instantiate_item_dict(item, preferred_element=CLASS_ELEMENT_PREFERENCE.get(class_key))
 
 
-def generate_divine_accessory(floor=1, slot=None, class_key=None):
-    """使用神品锻造图纸打造一件红色神品饰品（戒指/项链随机）。"""
+def generate_divine_accessory(floor=1, slot=None, class_key=None, player=None):
+    """使用神品锻造图纸打造一件本职业毕业神装饰品（戒指/项链）。
+
+    未指定 slot 时优先补齐玩家尚未拥有的部件；非配置职业回退通用神品饰品。
+    """
+    if class_key in CLASS_DIVINE_SETS:
+        if slot not in DIVINE_ACCESSORY_SLOTS:
+            slot = _pick_class_divine_slot(class_key, DIVINE_ACCESSORY_SLOTS, player)
+        class_item = generate_class_divine_equipment(class_key, slot=slot, floor=floor, player=player)
+        if class_item is not None:
+            return instantiate_item_dict(class_item, preferred_element=CLASS_ELEMENT_PREFERENCE.get(class_key))
     if slot not in DIVINE_ACCESSORY_SLOTS:
         slot = random.choice(DIVINE_ACCESSORY_SLOTS)
     icon_file = FIXED_EQUIPMENT_ICONS['slot'].get(slot, FIXED_EQUIPMENT_ICONS['slot']['ring'])

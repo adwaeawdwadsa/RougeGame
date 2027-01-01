@@ -211,7 +211,7 @@ class MultiplayerSaveTests(unittest.TestCase):
             renderer.render(gs, 0.016, 60)
             actions = {b['action']: b['rect'] for b in renderer.buttons}
             self.assertIn('slot_load_0', actions, size)
-            self.assertIn('close_load_slot', actions, size)
+            self.assertNotIn('close_load_slot', actions, size)
             for rect in actions.values():
                 self.assertGreaterEqual(rect.left, 0, (size, rect))
                 self.assertGreaterEqual(rect.top, 0, (size, rect))

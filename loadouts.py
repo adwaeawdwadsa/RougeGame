@@ -85,7 +85,8 @@ def _apply_skills_and_talents(player, preset):
     if skill_levels:
         fixed_levels = [1] * skill_count
         for i in range(min(skill_count, len(skill_levels))):
-            fixed_levels[i] = max(1, min(5, int(skill_levels[i] or 1)))
+            max_lvl = player.get_skill_max_level() if hasattr(player, 'get_skill_max_level') else 5
+            fixed_levels[i] = max(1, min(max_lvl, int(skill_levels[i] or 1)))
         player.skill_levels = fixed_levels
     if skill_awakenings:
         fixed_awakenings = [None] * skill_count

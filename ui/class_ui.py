@@ -11,7 +11,8 @@ from . import theme
 class ClassUIMixin:
     def draw_class_advance_screen(self, game_state):
         """绘制职业进阶界面（等级 + 楼层双条件，达成后可确认进阶）。"""
-        from data.classes import (ADVANCED_PCT_STATS, ADVANCED_STAT_LABELS)
+        from data.classes import (ADVANCED_PCT_STATS, ADVANCED_STAT_LABELS,
+                                  BASE_SKILL_LEVEL_CAP, ADVANCED_SKILL_LEVEL_CAP)
 
         theme.draw_page_backdrop(self.screen, self.overlay, self.width, self.height,
                                  tint=(24, 18, 13), alpha=212, glow=theme.PURPLE, glow_alpha=34)
@@ -110,6 +111,15 @@ class ClassUIMixin:
             if status.get('available'):
                 if status.get('advanced'):
                     rows.append((f"当前职业：{advanced_name}", theme.GOLD, 'text'))
+                    growth_bonus = info.get('growth_bonus') or {}
+                    if growth_bonus:
+                        parts = []
+                        for key, val in growth_bonus.items():
+                            label = ADVANCED_STAT_LABELS.get(key, key)
+                            parts.append(f"{label}+{int(val)}")
+                        for w in wrap_text("成长加成（每级）：" + "  ".join(parts), font, content_w):
+                            rows.append((w, theme.SUCCESS, 'text'))
+                    rows.append((f"技能等级上限：{ADVANCED_SKILL_LEVEL_CAP} 级（已生效）", theme.GOLD, 'text'))
                 else:
                     rows.append(("进阶条件", theme.GOLD, 'section'))
                     level_color = theme.SUCCESS if status.get('level_ok') else theme.DESTRUCTIVE
@@ -137,6 +147,14 @@ class ClassUIMixin:
                         parts.append(f"{label}+{int(val)}{suffix}")
                     for w in wrap_text("被动强化：" + "  ".join(parts), font, content_w):
                         rows.append((w, theme.WARNING, 'text'))
+                growth_bonus = info.get('growth_bonus') or {}
+                if growth_bonus:
+                    parts = []
+                    for key, val in growth_bonus.items():
+                        label = ADVANCED_STAT_LABELS.get(key, key)
+                        parts.append(f"{label}+{int(val)}")
+                    for w in wrap_text("成长加成（进阶后每级）：" + "  ".join(parts), font, content_w):
+                        rows.append((w, theme.SUCCESS, 'text'))
                 reward = info.get('reward') or {}
                 reward_parts = []
                 if reward.get('skill_points'):
@@ -145,6 +163,8 @@ class ClassUIMixin:
                     reward_parts.append(f"天赋点+{int(reward['talent_points'])}")
                 if reward_parts:
                     rows.append(("额外奖励：" + "  ".join(reward_parts), theme.SUCCESS, 'text'))
+                rows.append((f"进阶特权：技能等级上限 {BASE_SKILL_LEVEL_CAP} → {ADVANCED_SKILL_LEVEL_CAP} 级",
+                             theme.GOLD, 'text'))
                 desc = info.get('description', '')
                 if desc:
                     for w in wrap_text(desc, font, content_w):
@@ -212,4 +232,3 @@ class ClassUIMixin:
             self.buttons.append({'action': 'class_advance_confirm', 'rect': btn_rect})
 
         self.draw_footer_hint("[Enter] 确认进阶  [ESC] 返回")
-        self.draw_close_button('close_class_advance')

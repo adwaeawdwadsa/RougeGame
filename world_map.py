@@ -20,6 +20,21 @@ REGION_REP_RANKS = (
     (0, '陌生'), (20, '友善'), (50, '尊敬'), (100, '崇敬'), (200, '传奇'),
 )
 
+# 地区赐福：刷地区可直接提升战力(本局永久生效)
+# 累计声望每达到一档 +1 层(友善/尊敬/崇敬/传奇共4层)，首次击败地区首领额外 +1 层(征服)，上限 5 层。
+# 每层提供该地区主题的属性加成，汇总写入 player._region_<stat> 并参与战斗结算。
+REGION_BLESSINGS = {
+    'forest':  {'name': '幽林生机', 'stats': {'hp_regen_pct': 2, 'lifesteal': 1}},
+    'volcano': {'name': '熔火之心', 'stats': {'crit_damage': 6, 'elem_damage_mult': 1}},
+    'tundra':  {'name': '霜甲护佑', 'stats': {'dmg_reduction': 1, 'guard_bonus': 2}},
+    'highland': {'name': '雷霆掌控', 'stats': {'skill_power_mult': 2, 'cooldown_reduction': 1}},
+    'crypt':   {'name': '亡者低语', 'stats': {'elem_penetration': 2, 'boss_damage': 3}},
+    'desert':  {'name': '烈日余晖', 'stats': {'crit_rate': 1, 'crit_damage': 4}},
+    'ocean':   {'name': '潮汐庇护', 'stats': {'dmg_reduction': 1, 'mp_regen_pct': 3}},
+    'sky':     {'name': '星穹加护', 'stats': {'elem_damage_mult': 2, 'skill_power_mult': 2}},
+}
+REGION_BLESSING_MAX_LEVEL = len(REGION_REP_RANKS) - 1 + 1  # 4 层声望 + 1 层征服 = 5 层
+
 # 地区定义：main 为主塔推进线，其余为可前往的刷怪地区
 REGIONS = {
     'main': {
@@ -139,10 +154,72 @@ REGIONS = {
         'flavor': {'place': '幽暗墓园', 'item': '暗尘', 'shrine': '亡魂祭坛',
                    'enemy': '亡者群', 'npc': '守墓人', 'relic': '古老棺椁'},
     },
+    'desert': {
+        'id': 'desert', 'name': '炙沙王陵', 'icon': '陵', 'color': (255, 190, 90),
+        'desc': '黄沙掩埋的古王陵寝，敌人攻势凶猛，金币与稀有掉落丰厚。',
+        'unlock_floor': 30, 'farming': True,
+        'effects': ['敌人攻击 +25%', '金币获取 +50%', '稀有掉落提升', '火系装备掉率提升'],
+        'enemy_stat': 1.20, 'enemy_attack': 1.25, 'enemy_speed': 1.05,
+        'exp_mult': 1.15, 'gold_mult': 1.50,
+        'drop_mult': 1.30, 'rune_drop_bonus': 0.08,
+        'elite_chance': 0.12, 'rarity_bonus': 0.05,
+        'element_bias': 'fire', 'enemy_resist': {'fire': 25},
+        'rune_exp_per_kill': 3,
+        'background': 'region_desert.png',
+        'elements': ['fire'], 'elite_elements': ['fire', 'shadow'],
+        'enemy_pool': ['sandbear', 'sandcrawler', 'sphinx2[1]', 'serpentina', 'redskull[1]'],
+        'mini_boss': {'name': '无面法老', 'image': 'sphinx-faceless[1]',
+                      'desc': '沉睡于王陵深处的无面法老，以烈焰守护陪葬的黄金。'},
+        'material_id': 'desert_sunorb', 'set_id': 'solar', 'rune_type': 'flame',
+        'flavor': {'place': '黄沙王陵', 'item': '日珠', 'shrine': '太阳祭坛',
+                   'enemy': '王陵守卫', 'npc': '盗墓向导', 'relic': '法老金棺'},
+    },
+    'ocean': {
+        'id': 'ocean', 'name': '沉没深海', 'icon': '海', 'color': (90, 180, 255),
+        'desc': '沉入海底的远古遗迹，敌人防御厚重，但符文与材料掉落丰厚。',
+        'unlock_floor': 35, 'farming': True,
+        'effects': ['敌人防御 +20%', '敌人速度 -10%', '符文掉率 +20%', '冰系装备掉率提升'],
+        'enemy_stat': 1.25, 'enemy_defense': 1.20, 'enemy_speed': 0.90,
+        'exp_mult': 1.25, 'gold_mult': 1.15,
+        'drop_mult': 1.20, 'rune_drop_bonus': 0.20,
+        'elite_chance': 0.10, 'rarity_bonus': 0.05,
+        'element_bias': 'ice', 'enemy_resist': {'ice': 25},
+        'rune_exp_per_kill': 4,
+        'background': 'region_ocean.png',
+        'elements': ['ice'], 'elite_elements': ['ice', 'lightning'],
+        'enemy_pool': ['seadevil', 'shark01[1]', 'deep-one-re03[1]', 'waterscorp', 'nessi2[1]'],
+        'mini_boss': {'name': '深渊巨妖', 'image': 'cthluh-squid[1]',
+                      'desc': '盘踞海底遗迹的深渊巨妖，触须缠绕着沉船的残骸。'},
+        'material_id': 'ocean_pearl', 'set_id': 'tide', 'rune_type': 'spirit',
+        'flavor': {'place': '海底遗迹', 'item': '灵珠', 'shrine': '海神祭坛',
+                   'enemy': '深海兽群', 'npc': '采珠人', 'relic': '沉船遗宝'},
+    },
+    'sky': {
+        'id': 'sky', 'name': '苍穹天阙', 'icon': '穹', 'color': (200, 170, 255),
+        'desc': '悬浮云海之上的天阙遗迹，精英辈出，但经验与稀有掉落极高。',
+        'unlock_floor': 40, 'farming': True,
+        'effects': ['敌人全属性 +25%', '精英出现率 +25%', '经验获取 +50%', '稀有掉落大幅提升'],
+        'enemy_stat': 1.30, 'enemy_speed': 1.10,
+        'exp_mult': 1.50, 'gold_mult': 1.30,
+        'drop_mult': 1.35, 'rune_drop_bonus': 0.15,
+        'elite_chance': 0.25, 'rarity_bonus': 0.10,
+        'element_bias': 'lightning', 'enemy_resist': {'lightning': 25},
+        'rune_exp_per_kill': 6,
+        'background': 'region_sky.png',
+        'elements': ['lightning'], 'elite_elements': ['lightning', 'fire'],
+        'enemy_pool': ['avisdragon', 'bluedragon', 'mothman[1]', 'star-vampre[1]', 'reflectknight'],
+        'mini_boss': {'name': '苍穹圣兽', 'image': 'auspices',
+                      'desc': '镇守天阙的圣兽，周身环绕不灭的星雷。'},
+        'material_id': 'sky_crystal', 'set_id': 'celestial', 'rune_type': 'storm',
+        'flavor': {'place': '云海天阙', 'item': '雷晶', 'shrine': '星辉祭坛',
+                   'enemy': '天阙守卫', 'npc': '观星者', 'relic': '星穹遗物'},
+    },
 }
 
-REGION_ORDER = ['main', 'forest', 'volcano', 'tundra', 'highland', 'crypt']
-TRAVEL_REGION_ORDER = ['forest', 'volcano', 'tundra', 'highland', 'crypt']
+REGION_ORDER = ['main', 'forest', 'volcano', 'tundra', 'highland', 'crypt', 'desert', 'ocean', 'sky']
+TRAVEL_REGION_ORDER = ['forest', 'volcano', 'tundra', 'highland', 'crypt', 'desert', 'ocean', 'sky']
+# 真结局条件只要求击败核心五地区首领, 新增的高层地区为可选终局内容
+TRUE_ENDING_REGION_IDS = ['forest', 'volcano', 'tundra', 'highland', 'crypt']
 VILLAGE_BACKGROUND = 'region_village.png'
 DEFAULT_BACKGROUND = 'region_main.png'
 
@@ -426,13 +503,16 @@ def create_region_boss_enemy(region_id, floor=15, difficulty='normal', player=No
 # ========== 地区声望 / 兑换 / 收集 ==========
 
 def ensure_region_progress(player):
-    """确保玩家身上存在地区声望与地区首领记录(兼容旧存档)。"""
+    """确保玩家身上存在地区声望、累计声望与地区首领记录(兼容旧存档)。"""
     if player is None:
         return None
     if not isinstance(getattr(player, 'region_reputation', None), dict):
         player.region_reputation = {}
     if not isinstance(getattr(player, 'region_boss_defeated', None), dict):
         player.region_boss_defeated = {}
+    if not isinstance(getattr(player, 'region_rep_total', None), dict):
+        # 旧存档没有累计声望记录时用当前声望兜底
+        player.region_rep_total = dict(player.region_reputation)
     return player
 
 
@@ -450,7 +530,105 @@ def add_region_reputation(player, region_id, amount):
     ensure_region_progress(player)
     new_val = max(0, int(player.region_reputation.get(region_id, 0) or 0) + int(amount))
     player.region_reputation[region_id] = new_val
+    if amount > 0:
+        total = max(0, int(player.region_rep_total.get(region_id, 0) or 0) + int(amount))
+        player.region_rep_total[region_id] = max(total, new_val)
+        # 累计声望可能提升赐福层数, 立即刷新玩家身上的赐福加成
+        apply_region_blessings(player)
     return new_val
+
+
+# ========== 地区赐福（刷地区直接提升战力） ==========
+
+def get_region_rep_total(player, region_id):
+    """返回玩家在该地区的累计声望(只增不减, 兑换消耗不影响)。"""
+    if player is None or not region_id:
+        return 0
+    total = (getattr(player, 'region_rep_total', None) or {}).get(region_id, 0)
+    try:
+        total = max(0, int(total or 0))
+    except (TypeError, ValueError):
+        total = 0
+    return max(total, get_region_reputation(player, region_id))
+
+
+def get_region_blessing_level(player, region_id):
+    """地区赐福层数 = 累计声望达到的档位数 + 首次征服地区首领(+1)。"""
+    if player is None or region_id not in REGION_BLESSINGS:
+        return 0
+    total = get_region_rep_total(player, region_id)
+    level = sum(1 for threshold, _name in REGION_REP_RANKS if threshold > 0 and total >= threshold)
+    defeated = int((getattr(player, 'region_boss_defeated', None) or {}).get(region_id, 0) or 0)
+    if defeated > 0:
+        level += 1
+    return min(REGION_BLESSING_MAX_LEVEL, level)
+
+
+def get_region_blessing_bonus(player, region_id):
+    """返回该地区当前赐福提供的属性加成 {stat: value}。"""
+    level = get_region_blessing_level(player, region_id)
+    if level <= 0:
+        return {}
+    stats = (REGION_BLESSINGS.get(region_id) or {}).get('stats') or {}
+    return {stat: val * level for stat, val in stats.items()}
+
+
+def get_total_region_blessings(player):
+    """汇总所有地区赐福的属性加成 {stat: value}。"""
+    totals = {}
+    for rid in REGION_BLESSINGS:
+        for stat, val in get_region_blessing_bonus(player, rid).items():
+            totals[stat] = totals.get(stat, 0) + val
+    return totals
+
+
+def format_region_blessing_bonus(bonus):
+    """把赐福加成字典格式化为文本, 如 '暴击率+2%，暴击伤害+12%'。"""
+    try:
+        from talents import TALENT_PCT_STATS, TALENT_STAT_LABELS
+    except Exception:
+        TALENT_PCT_STATS, TALENT_STAT_LABELS = set(), {}
+    parts = []
+    for stat, val in (bonus or {}).items():
+        if isinstance(val, float) and val.is_integer():
+            val = int(val)
+        unit = '%' if stat in TALENT_PCT_STATS else ''
+        parts.append(f"{TALENT_STAT_LABELS.get(stat, stat)}+{val}{unit}")
+    return '，'.join(parts)
+
+
+def get_region_blessing_progress_text(player, region_id):
+    """返回地区赐福的进度说明文本(供地图/兑换界面展示)。"""
+    if region_id not in REGION_BLESSINGS:
+        return ''
+    total = get_region_rep_total(player, region_id)
+    next_threshold = None
+    for threshold, _name in REGION_REP_RANKS:
+        if threshold > total:
+            next_threshold = threshold
+            break
+    defeated = int((getattr(player, 'region_boss_defeated', None) or {}).get(region_id, 0) or 0)
+    parts = []
+    if next_threshold is not None:
+        parts.append(f"累计声望 {total}，距下一层还需 {next_threshold - total}")
+    else:
+        parts.append(f"累计声望 {total}（声望已满层）")
+    if defeated <= 0:
+        parts.append("首次击败地区首领可再 +1 层")
+    return ' · '.join(parts)
+
+
+def apply_region_blessings(player):
+    """把所有地区赐福汇总写入 player._region_<stat>（幂等，可重复调用）。"""
+    if player is None:
+        return {}
+    all_stats = set()
+    for conf in REGION_BLESSINGS.values():
+        all_stats.update((conf.get('stats') or {}).keys())
+    totals = get_total_region_blessings(player)
+    for stat in all_stats:
+        setattr(player, f'_region_{stat}', totals.get(stat, 0))
+    return totals
 
 
 def get_region_rank(rep):

@@ -43,7 +43,7 @@ class PausePlayerListTests(unittest.TestCase):
         self.assertEqual(gs.previous_state, 'pause_menu')
 
         renderer.render(gs, 0.016, 60)
-        self.assertIn('close_player_list', self._actions(renderer))
+        self.assertNotIn('close_player_list', self._actions(renderer))
         self.assertTrue(dispatch_action('close_player_list', gs, renderer, screen, None))
         self.assertIsNone(gs.active_menu)
         self.assertEqual(gs.state, 'pause_menu')
@@ -57,9 +57,7 @@ class PausePlayerListTests(unittest.TestCase):
             gs.state = 'game'
             gs.active_menu = 'player_list'
             renderer.render(gs, 0.016, 60)
-            self.assertIn('close_player_list', self._actions(renderer))
-            close_btn = next(b for b in renderer.buttons if b['action'] == 'close_player_list')
-            self.assertTrue(screen.get_rect().contains(close_btn['rect']))
+            self.assertNotIn('close_player_list', self._actions(renderer))
 
     def test_player_list_render_multiplayer(self):
         for size in ((800, 600), (1024, 600), (1280, 720)):
@@ -78,9 +76,9 @@ class PausePlayerListTests(unittest.TestCase):
             gs.state = 'game'
             gs.active_menu = 'player_list'
             renderer.render(gs, 0.016, 60)
-            self.assertIn('close_player_list', self._actions(renderer))
-            close_btn = next(b for b in renderer.buttons if b['action'] == 'close_player_list')
-            self.assertTrue(screen.get_rect().contains(close_btn['rect']))
+            self.assertNotIn('close_player_list', self._actions(renderer))
+            for btn in renderer.buttons:
+                self.assertTrue(screen.get_rect().contains(btn['rect']))
 
 
 if __name__ == '__main__':

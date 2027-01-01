@@ -87,10 +87,12 @@ class RedesignedScreensTests(unittest.TestCase):
             gs = make_game(0)
             gs.state = 'game'
             gs.active_menu = 'skill_manage'
+            gs.player.skill_points = 5
             renderer, _ = self._render(gs, size)
             actions = [b['action'] for b in renderer.buttons]
             self.assertTrue(any(a.startswith('skill_manage_upgrade_') or a == 'skill_reset'
-                                for a in actions) or actions, size)
+                                for a in actions), size)
+            self.assertNotIn('close_skill_manage', actions, size)
             # 村庄
             gs = make_game(0)
             gs.state = 'game'
@@ -126,7 +128,7 @@ class RedesignedScreensTests(unittest.TestCase):
             renderer, _ = self._render(gs, size)
             actions = [b['action'] for b in renderer.buttons]
             self.assertIn('region_exchange_offer_0', actions)
-            self.assertIn('close_region_exchange', actions)
+            self.assertNotIn('close_region_exchange', actions)
 
 
 if __name__ == '__main__':

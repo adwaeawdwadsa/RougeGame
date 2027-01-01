@@ -204,7 +204,7 @@ class RoomEffectTests(unittest.TestCase):
         renderer.render(gs, 0.016, 60)
         actions = [b['action'] for b in renderer.buttons]
         self.assertIn('craft_execute', actions)
-        self.assertIn('close_crafting', actions)
+        self.assertNotIn('close_crafting', actions)
         self.assertIn('craft_cat_all', actions)
 
     def test_rest_room_returns_to_exploration(self):

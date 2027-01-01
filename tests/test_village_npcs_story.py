@@ -192,6 +192,37 @@ class StoryAndEndingTests(unittest.TestCase):
         self.assertEqual(get_chapter_for_floor(5)['id'], 'ch5')
         self.assertIsNone(get_chapter_for_floor(4))
 
+    def test_story_continue_closes_locally_when_command_rejected(self):
+        """联机客机/权威端拒绝命令时, 点击继续仍需在本地关闭剧情弹窗。"""
+        from game_commands import CommandResult
+        gs = make_game(0)
+        gs.state = 'game'
+        gs.active_menu = 'story'
+        gs.story_seen = []
+        gs.story_chapter = {'id': 'ch3', 'title': '第三章 · 钢铁与誓言', 'lines': ['剧情']}
+        with mock.patch('action_dispatch._cmd',
+                        return_value=CommandResult(False, 'invalid_state', '当前不在剧情界面')):
+            self.assertTrue(dispatch_action('story_continue', gs, None, None, None))
+        self.assertIsNone(gs.active_menu)
+        self.assertIsNone(gs.story_chapter)
+        self.assertIn('ch3', gs.story_seen)
+
+    def test_story_continue_on_authority_consumes_pending_story(self):
+        """权威端(专用服/房主)没有打开剧情弹窗, 收到继续命令也要记录已观看并清空待触发剧情。"""
+        from game_commands import apply_command
+        gs = make_game(0)
+        gs.state = 'game'
+        gs.active_menu = None
+        gs.story_chapter = None
+        gs.story_seen = ['prologue']
+        gs.pending_story_id = 'ch3'
+        result = apply_command(gs, {'type': 'story_continue'})
+        self.assertTrue(result.ok, result.message)
+        self.assertIsNone(gs.pending_story_id)
+        self.assertIn('ch3', gs.story_seen)
+        # 弹窗关闭后本地也不会因残留 pending 再次弹出
+        self.assertFalse(gs.check_pending_story())
+
     def test_boss_dialogue_and_world_change(self):
         gs = make_game(0)
         gs.dungeon_floor = 15
@@ -302,7 +333,7 @@ class VillageStoryUITests(unittest.TestCase):
                 gs.active_menu = 'ending_gallery'
                 gs.in_village = True
                 self.renderer.render(gs, 0.016, 60)
-                self.assertIn('close_ending_gallery', self.actions())
+                self.assertNotIn('close_ending_gallery', self.actions())
 
 
 if __name__ == '__main__':

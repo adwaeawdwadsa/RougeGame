@@ -321,7 +321,7 @@ class MultiplayerMenuUITests(unittest.TestCase):
             renderer.render(gs, 0.016, 60)
             actions = {b['action'] for b in renderer.buttons}
             self.assertTrue({'mp_field_0', 'mp_field_1', 'mp_field_2', 'mp_field_3',
-                             'mp_field_4', 'mp_connect', 'mp_back', 'mp_cycle_class'} <= actions)
+                             'mp_field_4', 'mp_connect', 'mp_cycle_class'} <= actions)
 
             gs.state = 'multiplayer_lobby'
             gs.multiplayer_role = 'host'

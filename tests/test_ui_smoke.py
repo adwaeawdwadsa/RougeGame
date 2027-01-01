@@ -80,12 +80,12 @@ class UISmokeTests(unittest.TestCase):
         gs.status_detail_view = False
         self.renderer.render(gs, 0.016, 60)
         self.assertIn('toggle_status_detail', self.actions())
-        self.assertIn('close_player_status', self.actions())
+        self.assertNotIn('close_player_status', self.actions())
         dispatch_action('toggle_status_detail', gs, self.renderer, self.screen, None)
         self.assertTrue(gs.status_detail_view)
         self.renderer.render(gs, 0.016, 60)
         self.assertIn('toggle_status_detail', self.actions())
-        self.assertIn('close_player_status', self.actions())
+        self.assertNotIn('close_player_status', self.actions())
 
     def test_talent_ultimate_card_render_and_click(self):
         from action_dispatch import dispatch_action
@@ -150,7 +150,7 @@ class UISmokeTests(unittest.TestCase):
         self.renderer.render(gs, 0.016, 60)
         actions = {b['action']: b['rect'] for b in self.renderer.buttons}
         self.assertIn('skill_manage_upgrade_1', actions)
-        self.assertIn('close_skill_manage', actions)
+        self.assertNotIn('close_skill_manage', actions)
         dispatch_action('skill_manage_upgrade_1', gs, self.renderer, self.screen, None)
         self.assertEqual(gs.player.skill_levels[1], 2)
         for _ in range(3):
@@ -187,15 +187,15 @@ class UISmokeTests(unittest.TestCase):
         self.renderer.render(gs, 0.016, 60)
         actions = set(self.actions())
         for expected in ('village_rest', 'village_claim_quest', 'village_open_storage',
-                         'village_goto_shop', 'village_goto_crafting', 'village_goto_runes',
-                         'close_village'):
+                         'village_goto_shop', 'village_goto_crafting', 'village_goto_runes'):
             self.assertIn(expected, actions)
+        self.assertNotIn('close_village', actions)
         dispatch_action('village_open_storage', gs, self.renderer, self.screen, None)
         self.renderer.render(gs, 0.016, 60)
         actions = set(self.actions())
         self.assertIn('village_store_0', actions)
         self.assertIn('village_take_0', actions)
-        self.assertIn('close_village_storage', actions)
+        self.assertNotIn('close_village_storage', actions)
         dispatch_action('village_store_0', gs, self.renderer, self.screen, None)
         self.assertEqual(gs.player.inventory, [])
         self.assertEqual(len(gs.player.storage), 2)
@@ -479,22 +479,24 @@ class UILayoutRegressionTests(unittest.TestCase):
         renderer.render(gs, 0.016, 60)
         rects = self._assert_buttons_valid(renderer, 800, 600)
         for action in ('rune_preset_save_0', 'rune_preset_load_0',
-                       'rune_preset_save_1', 'rune_preset_load_1', 'close_runes'):
+                       'rune_preset_save_1', 'rune_preset_load_1'):
             self.assertIn(action, rects)
+        self.assertNotIn('close_runes', rects)
         hint = renderer.footer_hint_rect
         self.assertIsNotNone(hint)
         self.assertGreaterEqual(hint.left, 0)
         self.assertLessEqual(hint.right, 800)
-        self.assertFalse(hint.colliderect(rects['close_runes']))
 
     def test_runes_screen_1024_footer_hint_clear_of_close_button(self):
         gs = self._make_runes_game()
         screen, renderer = self._renderer_for((1024, 600))
         renderer.render(gs, 0.016, 60)
         rects = self._assert_buttons_valid(renderer, 1024, 600)
+        self.assertNotIn('close_runes', rects)
         hint = renderer.footer_hint_rect
         self.assertIsNotNone(hint)
-        self.assertFalse(hint.colliderect(rects['close_runes']))
+        self.assertGreaterEqual(hint.left, 0)
+        self.assertLessEqual(hint.right, 1024)
 
     def test_battle_action_rects_no_overlap_at_800(self):
         from character import Enemy

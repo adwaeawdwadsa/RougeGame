@@ -84,6 +84,106 @@ EQUIPMENT_SETS = {
             4: {'max_mp': 80, 'exp_bonus': 30, 'gold_bonus': 20, 'attack': 8},
         },
     },
+    'solar': {
+        'name': '烈阳',
+        'color': (255, 170, 60),
+        'slots': ['weapon', 'armor', 'helmet', 'boots', 'legs', 'ring', 'necklace'],
+        'bonuses': {
+            2: {'attack': 10, 'element_dmg': {'fire': 12}, 'crit_rate': 4},
+            4: {'attack': 20, 'element_dmg': {'fire': 28}, 'crit_damage': 30, 'max_hp': 50},
+        },
+    },
+    'tide': {
+        'name': '潮汐',
+        'color': (90, 200, 230),
+        'slots': ['weapon', 'armor', 'helmet', 'boots', 'legs', 'ring', 'necklace'],
+        'bonuses': {
+            2: {'defense': 10, 'element_dmg': {'ice': 12}, 'max_mp': 30},
+            4: {'defense': 20, 'element_dmg': {'ice': 28}, 'dmg_reduction': 8, 'max_hp': 80},
+        },
+    },
+    'celestial': {
+        'name': '天穹',
+        'color': (200, 160, 255),
+        'slots': ['weapon', 'armor', 'helmet', 'boots', 'legs', 'ring', 'necklace'],
+        'bonuses': {
+            2: {'speed': 6, 'element_dmg': {'lightning': 12}, 'dodge_rate': 4},
+            4: {'speed': 12, 'element_dmg': {'lightning': 28}, 'crit_damage': 30, 'crit_rate': 6},
+        },
+    },
+    # ===== 各职业毕业神装（仅可通过神品锻造获得, 不参与随机掉落/商店）=====
+    'divine_warrior': {
+        'name': '铁血战神',
+        'color': (255, 96, 72),
+        'forge_only': True,
+        'slots': ['weapon', 'armor', 'helmet', 'legs', 'boots', 'ring', 'necklace'],
+        'bonuses': {
+            2: {'attack': 30, 'max_hp': 180, 'dmg_reduction': 5},
+            4: {'attack': 55, 'crit_damage': 35, 'lifesteal': 6, 'thorns': 20},
+            6: {'attack': 90, 'max_hp': 380, 'skill_power_mult': 18, 'dmg_reduction': 8},
+            7: {'attack': 130, 'crit_rate': 12, 'crit_damage': 55, 'max_hp': 500},
+        },
+    },
+    'divine_mage': {
+        'name': '星界奥法',
+        'color': (120, 150, 255),
+        'forge_only': True,
+        'slots': ['weapon', 'armor', 'helmet', 'legs', 'boots', 'ring', 'necklace'],
+        'bonuses': {
+            2: {'attack': 24, 'max_mp': 80, 'elem_damage_mult': 8},
+            4: {'attack': 45, 'skill_power_mult': 16, 'cooldown_reduction': 8, 'elem_damage_mult': 10},
+            6: {'attack': 75, 'max_mp': 150, 'skill_power_mult': 22, 'elem_damage_mult': 15},
+            7: {'attack': 110, 'crit_rate': 12, 'crit_damage': 50, 'elem_damage_mult': 25},
+        },
+    },
+    'divine_archer': {
+        'name': '苍穹猎手',
+        'color': (120, 220, 140),
+        'forge_only': True,
+        'slots': ['weapon', 'armor', 'helmet', 'legs', 'boots', 'ring', 'necklace'],
+        'bonuses': {
+            2: {'attack': 28, 'speed': 4, 'crit_rate': 5},
+            4: {'attack': 50, 'crit_damage': 40, 'double_strike_chance': 10, 'armor_pierce': 10},
+            6: {'attack': 85, 'crit_rate': 10, 'crit_damage': 45, 'skill_power_mult': 15},
+            7: {'attack': 120, 'crit_rate': 15, 'crit_damage': 60, 'double_strike_chance': 15},
+        },
+    },
+    'divine_priest': {
+        'name': '圣辉天使',
+        'color': (255, 235, 160),
+        'forge_only': True,
+        'slots': ['weapon', 'armor', 'helmet', 'legs', 'boots', 'ring', 'necklace'],
+        'bonuses': {
+            2: {'attack': 22, 'max_hp': 160, 'max_mp': 90},
+            4: {'attack': 42, 'skill_power_mult': 15, 'hp_regen': 30, 'cooldown_reduction': 8},
+            6: {'attack': 70, 'max_hp': 350, 'dmg_reduction': 8, 'hp_regen': 50},
+            7: {'attack': 105, 'skill_power_mult': 22, 'crit_rate': 10, 'max_mp': 180},
+        },
+    },
+    'divine_necromancer': {
+        'name': '冥河死君',
+        'color': (170, 120, 230),
+        'forge_only': True,
+        'slots': ['weapon', 'armor', 'helmet', 'legs', 'boots', 'ring', 'necklace'],
+        'bonuses': {
+            2: {'attack': 24, 'max_mp': 70, 'lifesteal': 5},
+            4: {'attack': 46, 'skill_power_mult': 16, 'crit_damage': 35, 'cooldown_reduction': 8},
+            6: {'attack': 76, 'elem_damage_mult': 14, 'lifesteal': 10, 'max_hp': 260},
+            7: {'attack': 112, 'skill_power_mult': 22, 'crit_rate': 10, 'crit_damage': 55},
+        },
+    },
+    'divine_assassin': {
+        'name': '影舞夜枭',
+        'color': (150, 150, 200),
+        'forge_only': True,
+        'slots': ['weapon', 'armor', 'helmet', 'legs', 'boots', 'ring', 'necklace'],
+        'bonuses': {
+            2: {'attack': 28, 'speed': 5, 'dodge_rate': 5},
+            4: {'attack': 52, 'crit_rate': 8, 'crit_damage': 42, 'armor_pierce': 10},
+            6: {'attack': 86, 'dodge_rate': 8, 'double_strike_chance': 12, 'skill_power_mult': 15},
+            7: {'attack': 124, 'crit_rate': 14, 'crit_damage': 62, 'armor_pierce': 18},
+        },
+    },
 }
 
 # 走玩家实体的扁平属性(其余键一律视为百分比修饰符)
@@ -134,7 +234,9 @@ def assign_set_to_item(item_dict, set_id=None):
 def sets_for_slot(raw_slot):
     """返回某装备槽(原始slot)可以归属的全部套装id,供掉落/商店随机分配使用"""
     mapped = _mapped_slot(raw_slot)
-    return [sid for sid, sd in EQUIPMENT_SETS.items() if mapped in sd['slots']]
+    # 职业毕业神装仅可通过神品锻造获得, 不参与随机分配
+    return [sid for sid, sd in EQUIPMENT_SETS.items()
+            if mapped in sd['slots'] and not sd.get('forge_only')]
 
 
 def get_set_piece_counts(player):

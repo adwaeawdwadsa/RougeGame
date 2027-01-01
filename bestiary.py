@@ -96,7 +96,8 @@ def _get_asset_display_name_map():
 
 # ===== 地区筛选 / 掉落来源 =====
 
-BESTIARY_REGION_ORDER = ('all', 'main', 'forest', 'volcano', 'tundra', 'highland', 'crypt')
+BESTIARY_REGION_ORDER = ('all', 'main', 'forest', 'volcano', 'tundra', 'highland', 'crypt',
+                         'desert', 'ocean', 'sky')
 BESTIARY_REGION_NAMES = {
     'all': '全部地区',
     'main': '试炼主塔',
@@ -105,6 +106,9 @@ BESTIARY_REGION_NAMES = {
     'tundra': '霜寂雪原',
     'highland': '雷鸣高地',
     'crypt': '暗影墓园',
+    'desert': '炙沙王陵',
+    'ocean': '沉没深海',
+    'sky': '苍穹天阙',
 }
 
 

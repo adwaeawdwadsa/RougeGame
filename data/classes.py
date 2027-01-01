@@ -143,71 +143,87 @@ INITIAL_UNLOCKED_SKILL_COUNT = 4
 SKILL_UNLOCK_LEVELS = [1, 1, 1, 1, 2, 4, 6, 8, 10, 12]
 
 # 技能图标映射: 职业 -> 按技能顺序对应 assets/images/ui/skills/{id}.png
+# h6_* 为《英雄无敌6》技能图标素材(已按技能题材逐一匹配)
 SKILL_ICON_IDS = {
-    'warrior':     [28, 41, 62, 2, 19, 18, 83, 52, 43, 46],
-    'mage':        [92, 12, 11, 2, 45, 5, 4, 51, 63, 19],
-    'archer':      [10, 96, 9, 3, 97, 70, 91, 95, 6, 57],
-    'priest':      [94, 2, 93, 57, 19, 7, 54, 35, 11, 43],
-    'necromancer': [20, 85, 64, 13, 100, 19, 40, 5, 72, 1],
-    'assassin':    [34, 38, 49, 23, 30, 75, 77, 82, 86, 90],
+    'warrior':     ['h6_A26', 'h6_C137', 'h6_B108', 'h6_B122', 'h6_A56',
+                    'h6_C51', 'h6_A22', 'h6_C125', 'h6_B177', 'h6_B109'],
+    'mage':        ['h6_A84', 'h6_C1', 'h6_A25', 'h6_A34', 'h6_A87',
+                    'h6_B163', 'h6_C5', 'h6_A46', 'h6_B80', 'h6_A69'],
+    'archer':      ['h6_C138', 'h6_A49', 'h6_A50', 'h6_B79', 'h6_C74',
+                    'h6_B126', 'h6_C107', 'h6_C159', 'h6_C13', 'h6_A38'],
+    'priest':      ['h6_B77', 'h6_A12', 'h6_B137', 'h6_C8', 'h6_A57',
+                    'h6_B208', 'h6_A93', 'h6_B149', 'h6_B20', 'h6_B40'],
+    'necromancer': ['h6_B70', 'h6_B154', 'h6_A44', 'h6_B142', 'h6_B117',
+                    'h6_A58', 'h6_B161', 'h6_B192', 'h6_A54', 'h6_B200'],
+    'assassin':    ['h6_C156', 'h6_B160', 'h6_B23', 'h6_C126', 'h6_B207',
+                    'h6_C72', 'h6_C157', 'h6_C109', 'h6_C160', 'h6_C83'],
 }
 
 # =========================================================
 # 职业进阶系统
 # =========================================================
 # 玩家达到等级与楼层条件后，可将基础职业进阶为专属高阶职业，
-# 获得一次性的五维属性加成、强化职业被动以及技能点/天赋点奖励。
+# 获得一次性的五维属性加成、强化职业被动、技能点/天赋点奖励，
+# 进阶后每次升级额外获得成长加成，且技能等级上限由 5 级提升至 7 级。
 CLASS_ADVANCEMENT_MIN_LEVEL = 10
 CLASS_ADVANCEMENT_MIN_FLOOR = 10
+BASE_SKILL_LEVEL_CAP = 5
+ADVANCED_SKILL_LEVEL_CAP = 7
 
 ADVANCED_CLASSES = {
     'warrior': {
         'name': '剑圣',
         'description': '将守御与斩击磨炼至极致的剑道宗师，攻防一体、越战越勇。',
         'requirements': {'level': CLASS_ADVANCEMENT_MIN_LEVEL, 'floor': CLASS_ADVANCEMENT_MIN_FLOOR},
-        'stat_bonus': {'max_hp': 50, 'max_mp': 10, 'attack': 6, 'defense': 5, 'speed': 1},
-        'passive_bonus': {'dmg_reduction': 6, 'guard_bonus': 15, 'skill_power_mult': 10},
-        'reward': {'skill_points': 2, 'talent_points': 1},
+        'stat_bonus': {'max_hp': 150, 'max_mp': 30, 'attack': 18, 'defense': 15, 'speed': 3},
+        'passive_bonus': {'dmg_reduction': 12, 'guard_bonus': 25, 'skill_power_mult': 18},
+        'growth_bonus': {'max_hp': 8, 'max_mp': 3, 'attack': 2, 'defense': 2, 'speed': 1},
+        'reward': {'skill_points': 3, 'talent_points': 2},
     },
     'mage': {
         'name': '大魔导师',
         'description': '通晓多系元素的施法者，法术威力、穿透与冷却全面升华。',
         'requirements': {'level': CLASS_ADVANCEMENT_MIN_LEVEL, 'floor': CLASS_ADVANCEMENT_MIN_FLOOR},
-        'stat_bonus': {'max_hp': 15, 'max_mp': 30, 'attack': 8, 'defense': 2, 'speed': 2},
-        'passive_bonus': {'elem_damage_mult': 15, 'elem_penetration': 8, 'cooldown_reduction': 10},
-        'reward': {'skill_points': 2, 'talent_points': 1},
+        'stat_bonus': {'max_hp': 50, 'max_mp': 80, 'attack': 24, 'defense': 8, 'speed': 5},
+        'passive_bonus': {'elem_damage_mult': 25, 'elem_penetration': 15, 'cooldown_reduction': 15},
+        'growth_bonus': {'max_hp': 5, 'max_mp': 8, 'attack': 3, 'defense': 1, 'speed': 1},
+        'reward': {'skill_points': 3, 'talent_points': 2},
     },
     'archer': {
         'name': '神射手',
         'description': '箭无虚发的狩猎大师，拥有更致命的暴击与更密集的连射。',
         'requirements': {'level': CLASS_ADVANCEMENT_MIN_LEVEL, 'floor': CLASS_ADVANCEMENT_MIN_FLOOR},
-        'stat_bonus': {'max_hp': 20, 'max_mp': 15, 'attack': 7, 'defense': 2, 'speed': 5},
-        'passive_bonus': {'crit_rate': 10, 'crit_damage': 20, 'double_strike_chance': 10},
-        'reward': {'skill_points': 2, 'talent_points': 1},
+        'stat_bonus': {'max_hp': 60, 'max_mp': 40, 'attack': 21, 'defense': 7, 'speed': 12},
+        'passive_bonus': {'crit_rate': 15, 'crit_damage': 35, 'double_strike_chance': 15},
+        'growth_bonus': {'max_hp': 6, 'max_mp': 4, 'attack': 2, 'defense': 1, 'speed': 2},
+        'reward': {'skill_points': 3, 'talent_points': 2},
     },
     'priest': {
         'name': '圣光主教',
         'description': '被圣光完全接纳的牧者，治疗、护盾与元素圣术都得到强化。',
         'requirements': {'level': CLASS_ADVANCEMENT_MIN_LEVEL, 'floor': CLASS_ADVANCEMENT_MIN_FLOOR},
-        'stat_bonus': {'max_hp': 25, 'max_mp': 35, 'attack': 5, 'defense': 3, 'speed': 1},
-        'passive_bonus': {'skill_power_mult': 15, 'hp_regen_pct': 1, 'elem_damage_mult': 10},
-        'reward': {'skill_points': 2, 'talent_points': 1},
+        'stat_bonus': {'max_hp': 70, 'max_mp': 90, 'attack': 15, 'defense': 9, 'speed': 3},
+        'passive_bonus': {'skill_power_mult': 25, 'hp_regen_pct': 2, 'elem_damage_mult': 18},
+        'growth_bonus': {'max_hp': 8, 'max_mp': 8, 'attack': 2, 'defense': 1, 'speed': 1},
+        'reward': {'skill_points': 3, 'talent_points': 2},
     },
     'necromancer': {
         'name': '亡灵君主',
         'description': '执掌暗影与死亡的君主，汲取生命与暗影侵蚀能力大幅增强。',
         'requirements': {'level': CLASS_ADVANCEMENT_MIN_LEVEL, 'floor': CLASS_ADVANCEMENT_MIN_FLOOR},
-        'stat_bonus': {'max_hp': 20, 'max_mp': 25, 'attack': 7, 'defense': 2, 'speed': 2},
-        'passive_bonus': {'lifesteal': 7, 'elem_damage_mult': 15, 'cooldown_reduction': 10},
-        'reward': {'skill_points': 2, 'talent_points': 1},
+        'stat_bonus': {'max_hp': 60, 'max_mp': 70, 'attack': 21, 'defense': 7, 'speed': 5},
+        'passive_bonus': {'lifesteal': 12, 'elem_damage_mult': 25, 'cooldown_reduction': 15},
+        'growth_bonus': {'max_hp': 6, 'max_mp': 6, 'attack': 3, 'defense': 1, 'speed': 1},
+        'reward': {'skill_points': 3, 'talent_points': 2},
     },
     'assassin': {
         'name': '影之君王',
         'description': '潜行于暗影中的刺客之王，暴击、暴伤与闪避达到巅峰。',
         'requirements': {'level': CLASS_ADVANCEMENT_MIN_LEVEL, 'floor': CLASS_ADVANCEMENT_MIN_FLOOR},
-        'stat_bonus': {'max_hp': 15, 'max_mp': 15, 'attack': 7, 'defense': 1, 'speed': 6},
-        'passive_bonus': {'crit_rate': 10, 'crit_damage': 25, 'dodge_rate': 7},
-        'reward': {'skill_points': 2, 'talent_points': 1},
+        'stat_bonus': {'max_hp': 45, 'max_mp': 40, 'attack': 21, 'defense': 5, 'speed': 14},
+        'passive_bonus': {'crit_rate': 15, 'crit_damage': 40, 'dodge_rate': 10},
+        'growth_bonus': {'max_hp': 5, 'max_mp': 4, 'attack': 3, 'defense': 1, 'speed': 2},
+        'reward': {'skill_points': 3, 'talent_points': 2},
     },
 }
 

@@ -549,7 +549,7 @@ class RuneSystemTests(unittest.TestCase):
         self.assertIn('rune_equip_0', actions)
         self.assertIn('rune_equip_1', actions)
         self.assertIn('rune_merge_all', actions)
-        self.assertIn('close_runes', actions)
+        self.assertNotIn('close_runes', actions)
 
         # 强化/分解按钮存在且可触发
         self.assertIn('rune_upgrade_bag_0', actions)

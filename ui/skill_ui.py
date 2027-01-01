@@ -22,7 +22,7 @@ class SkillUIMixin:
 
     def draw_skill_manage_screen(self, game_state):
         """绘制技能管理界面：10 个技能卡片(2列x5行)、升级/觉醒/洗点。"""
-        from data.classes import ELEMENT_CONFIG
+        from data.classes import ELEMENT_CONFIG, ADVANCED_SKILL_LEVEL_CAP
 
         scale = get_ui_scale()
         theme.draw_page_backdrop(self.screen, self.overlay, self.width, self.height,
@@ -121,13 +121,14 @@ class SkillUIMixin:
             rect = pygame.Rect(start_x + col * (col_w + gap_x), top_y + row * (row_h + gap_y),
                                col_w, row_h - 2)
             lvl = player.skill_levels[idx] if idx < len(player.skill_levels) else 1
+            max_lvl = player.get_skill_max_level() if hasattr(player, 'get_skill_max_level') else 5
             unlocked = player.is_skill_unlocked(idx)
             awakening = player.get_skill_awakening(idx)
             unlocked_at = player.get_skill_unlock_level(idx)
             hover = rect.collidepoint(mouse_pos)
             accent = None
             if unlocked:
-                if lvl >= 5:
+                if lvl >= max_lvl:
                     accent = theme.GOLD if awakening is None else theme.SUCCESS
                 else:
                     accent = theme.PRIMARY
@@ -156,7 +157,7 @@ class SkillUIMixin:
 
             # 标题行
             title_color = theme.FOREGROUND if unlocked else (132, 132, 148)
-            title = f"{idx + 1}. {skill.get('name', '技能')}  Lv.{lvl}/5"
+            title = f"{idx + 1}. {skill.get('name', '技能')}  Lv.{lvl}/{max_lvl}"
             title_surf = small_font.render(theme.truncate_text(title, small_font, content_w - int(78 * scale)),
                                            True, title_color)
             self.screen.blit(title_surf, (content_x, rect.y + int(5 * scale)))
@@ -165,8 +166,10 @@ class SkillUIMixin:
                 status_text, status_variant = f"Lv.{unlocked_at} 解锁", 'secondary'
             elif awakening:
                 status_text, status_variant = f"已觉醒·{awakening_names.get(awakening, awakening)}", 'success'
-            elif lvl >= 5:
+            elif lvl >= 5 and awakening is None:
                 status_text, status_variant = "可觉醒", 'warning'
+            elif lvl >= max_lvl:
+                status_text, status_variant = "已满级", 'gold'
             else:
                 status_text, status_variant = "已解锁", 'info'
             theme.draw_badge(self.screen, (rect.right - int(8 * scale), rect.y + int(6 * scale)),
@@ -188,7 +191,7 @@ class SkillUIMixin:
             bar_rect = pygame.Rect(rect.right - int(10 * scale) - bar_w,
                                    info_y_pos + tiny_font.get_height() // 2 + int(1 * scale),
                                    bar_w, max(4, int(5 * scale)))
-            theme.draw_progress(self.screen, bar_rect, lvl / 5.0,
+            theme.draw_progress(self.screen, bar_rect, lvl / float(max_lvl),
                                 color=elem_colors.get(skill_type, theme.PRIMARY), scale=scale)
 
             # 底部按钮区(先算按钮位置, 描述行数按按钮上方剩余高度收缩, 避免压住按钮)
@@ -199,8 +202,10 @@ class SkillUIMixin:
             desc_y = info_y_pos + max(small_font.get_height(), tiny_font.get_height()) + int(2 * scale)
             desc_line_h = tiny_font.get_height() - 1
             desc_avail = btn_y - int(2 * scale) - desc_y
-            max_desc_lines = max(1, min(2, desc_avail // max(1, desc_line_h)))
-            if unlocked and lvl >= 5 and awakening is None:
+            max_desc_lines = max(0, min(2, desc_avail // max(1, desc_line_h)))
+            if unlocked and lvl >= 5 and awakening is None and max_desc_lines > 1:
+                max_desc_lines = 1
+            elif unlocked and lvl >= max_lvl and max_desc_lines > 1:
                 max_desc_lines = 1
             all_desc = wrap_text(summary, tiny_font, content_w)
             wrapped = all_desc[:max_desc_lines]
@@ -209,7 +214,7 @@ class SkillUIMixin:
                 wrapped[-1] = theme.truncate_text(wrapped[-1] + '…', tiny_font, content_w)
             for li, line in enumerate(wrapped):
                 ly = desc_y + li * desc_line_h
-                if ly + tiny_font.get_height() > btn_y + int(2 * scale):
+                if ly + tiny_font.get_height() > btn_y:
                     break
                 self.screen.blit(tiny_font.render(line, True, (168, 170, 192)), (content_x, ly))
             if unlocked:
@@ -219,6 +224,10 @@ class SkillUIMixin:
                     self._draw_skill_button(btn_rect, "升级 (1点)", f'skill_manage_upgrade_{idx}',
                                             tiny_font, enabled=can_up, color=theme.SUCCESS,
                                             variant='secondary')
+                elif lvl >= max_lvl and awakening is not None:
+                    max_text = "已觉醒 · 技能满级"
+                    max_surf = tiny_font.render(max_text, True, theme.GOLD)
+                    self.screen.blit(max_surf, (content_x, btn_y + max(0, (btn_h - max_surf.get_height()) // 2)))
                 elif awakening is None:
                     half_w = (content_w - int(6 * scale)) // 2
                     r1 = pygame.Rect(content_x, btn_y, half_w, btn_h)
@@ -228,10 +237,12 @@ class SkillUIMixin:
                     self._draw_skill_button(r2, "迅捷觉醒", f'skill_awaken_{idx}_swift',
                                             tiny_font, enabled=True, color=theme.INFO, variant='secondary')
                 else:
-                    aw_text = f"觉醒效果: {'技能倍率 +25%' if awakening == 'power' else '冷却-1, MP-20%'}"
-                    aw_surf = tiny_font.render(theme.truncate_text(aw_text, tiny_font, content_w),
-                                               True, theme.SUCCESS)
-                    self.screen.blit(aw_surf, (content_x, btn_y + max(0, (btn_h - aw_surf.get_height()) // 2)))
+                    # 已觉醒且未满上限（进阶后 6~7 级）：继续升级
+                    can_up = skill_points > 0
+                    btn_rect = pygame.Rect(content_x, btn_y, min(int(150 * scale), content_w), btn_h)
+                    self._draw_skill_button(btn_rect, "突破升级 (1点)", f'skill_manage_upgrade_{idx}',
+                                            tiny_font, enabled=can_up, color=theme.GOLD,
+                                            variant='secondary')
             else:
                 lock_surf = tiny_font.render(f"角色达到 {unlocked_at} 级后解锁", True, (148, 136, 112))
                 self.screen.blit(lock_surf, (content_x, btn_y + max(0, (btn_h - lock_surf.get_height()) // 2)))
@@ -242,20 +253,31 @@ class SkillUIMixin:
         # 悬停完整详情弹窗
         if hovered and getattr(game_state, 'settings', {}).get('show_tips', True):
             rect, idx, skill, lvl, unlocked, awakening, unlocked_at = hovered
+            max_lvl = player.get_skill_max_level() if hasattr(player, 'get_skill_max_level') else 5
             tip_lines = []
-            tip_lines.append((f"{skill.get('name', '技能')}  Lv.{lvl}/5", theme.GOLD))
+            tip_lines.append((f"{skill.get('name', '技能')}  Lv.{lvl}/{max_lvl}", theme.GOLD))
             if not unlocked:
                 tip_lines.append((f"未解锁：角色达到 Lv.{unlocked_at} 解锁", theme.DESTRUCTIVE))
+            elif lvl >= max_lvl:
+                if awakening:
+                    tip_lines.append((f"已觉醒：{awakening_names.get(awakening, awakening)}（技能已满级）", theme.SUCCESS))
+                else:
+                    tip_lines.append(("已满级：可在卡片下方选择觉醒分支", theme.WARNING))
+            elif lvl >= 5 and awakening is None:
+                tip_lines.append(("可在卡片下方选择觉醒分支", theme.WARNING))
+                tip_lines.append((f"升级：消耗 1 技能点（当前可用 {skill_points} 点）", theme.MUTED_FG))
             elif awakening:
                 tip_lines.append((f"已觉醒：{awakening_names.get(awakening, awakening)}", theme.SUCCESS))
-            elif lvl >= 5:
-                tip_lines.append(("已满级：可在卡片下方选择觉醒分支", theme.WARNING))
+                tip_lines.append((f"突破升级：消耗 1 技能点（当前可用 {skill_points} 点）", theme.MUTED_FG))
             else:
                 tip_lines.append((f"升级：消耗 1 技能点（当前可用 {skill_points} 点）", theme.MUTED_FG))
             for line in player.get_skill_description(idx):
                 tip_lines.append((line, theme.MUTED_FG))
             if unlocked and lvl < 5:
-                tip_lines.append(("满级后可选择：威力觉醒(+25%倍率) 或 迅捷觉醒(冷却-1/MP-20%)",
+                tip_lines.append(("5级后可选择：威力觉醒(+25%倍率) 或 迅捷觉醒(冷却-1/MP-20%)",
+                                  theme.INFO))
+            if unlocked and lvl >= 5 and max_lvl < ADVANCED_SKILL_LEVEL_CAP:
+                tip_lines.append((f"职业进阶后技能上限由 5 级提升至 {ADVANCED_SKILL_LEVEL_CAP} 级",
                                   theme.INFO))
             game_state.skill_tooltip_lines = [line for line, _ in tip_lines]
             tip_w = max(int(self.width * 0.26), min(int(self.width * 0.40), int(380 * scale)))
@@ -282,4 +304,3 @@ class SkillUIMixin:
                 dy += line_h
 
         self.draw_footer_hint("[鼠标] 升级技能/选择觉醒  [重置技能] 返还技能点  [K/ESC] 关闭", COLORS['WHITE'])
-        self.draw_close_button('close_skill_manage')

@@ -576,7 +576,6 @@ class RuneUIMixin:
                 if coop else
                 "[鼠标] 装备/卸下/悬停查看加成  [强化/重铸/分解] 符文操作  [预设] 保存/切换配装  [R/ESC] 关闭")
         self.draw_footer_hint(hint, theme.MUTED_FG)
-        self.draw_close_button('close_runes')
         self._draw_rune_tooltip(hover_cards, game_state, small_font)
 
         # ===== 联机赠送符文: 选择目标队友(模态) =====

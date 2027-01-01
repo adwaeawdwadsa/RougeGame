@@ -169,28 +169,31 @@ CRAFTING_RECIPES = [
     {
         'id': 'forge_divine_weapon',
         'name': '打造神品武器',
-        'desc': '消耗神品锻造图纸、30神铸精粹与金币，打造一件本职业可用的红色神品武器',
+        'desc': '消耗神品锻造图纸、30神铸精粹与3种地区材料，打造本职业毕业神装武器',
         'category': 'forge',
-        'cost_gold': 1200,
-        'materials': {'blueprint_divine_weapon': 1, 'forge_essence': 30},
+        'cost_gold': 2000,
+        'materials': {'blueprint_divine_weapon': 1, 'forge_essence': 30,
+                      'forest_spore': 2, 'highland_shard': 2, 'sky_crystal': 1},
         'result_type': 'forge_divine_weapon',
     },
     {
         'id': 'forge_divine_armor',
         'name': '打造神品护甲',
-        'desc': '消耗神品锻造图纸、30神铸精粹与金币，打造一件红色神品防具（护甲/头盔/护腿/靴子）',
+        'desc': '消耗神品锻造图纸、30神铸精粹与3种地区材料，打造本职业毕业神装防具（优先补齐未拥有部件）',
         'category': 'forge',
-        'cost_gold': 1200,
-        'materials': {'blueprint_divine_weapon': 1, 'forge_essence': 30},
+        'cost_gold': 2000,
+        'materials': {'blueprint_divine_weapon': 1, 'forge_essence': 30,
+                      'volcano_core': 2, 'crypt_dust': 2, 'ocean_pearl': 1},
         'result_type': 'forge_divine_armor',
     },
     {
         'id': 'forge_divine_accessory',
         'name': '打造神品饰品',
-        'desc': '消耗神品锻造图纸、20神铸精粹与金币，打造一件红色神品饰品（戒指/项链）',
+        'desc': '消耗神品锻造图纸、20神铸精粹与3种地区材料，打造本职业毕业神装饰品（优先补齐未拥有部件）',
         'category': 'forge',
-        'cost_gold': 1000,
-        'materials': {'blueprint_divine_weapon': 1, 'forge_essence': 20},
+        'cost_gold': 1600,
+        'materials': {'blueprint_divine_weapon': 1, 'forge_essence': 20,
+                      'tundra_crystal': 2, 'desert_sunorb': 2, 'sky_crystal': 1},
         'result_type': 'forge_divine_accessory',
     },
     # === 材料合成（分解装备获得的精粹可合成神品锻造图纸）===
@@ -457,7 +460,7 @@ def execute_craft(recipe, player, game_state):
         # 使用神品锻造图纸打造本职业神品武器
         from items import generate_divine_weapon, item_text_label
         class_key = getattr(player, 'char_class', None)
-        divine_item = generate_divine_weapon(class_key, floor)
+        divine_item = generate_divine_weapon(class_key, floor, player=player)
         if divine_item:
             _after_craft_success(recipe, player, game_state, divine_item)
             player.inventory.append(divine_item)
@@ -470,7 +473,7 @@ def execute_craft(recipe, player, game_state):
         # 使用神品锻造图纸打造神品防具
         from items import generate_divine_armor, item_text_label
         class_key = getattr(player, 'char_class', None)
-        divine_item = generate_divine_armor(floor, class_key=class_key)
+        divine_item = generate_divine_armor(floor, class_key=class_key, player=player)
         if divine_item:
             _after_craft_success(recipe, player, game_state, divine_item)
             player.inventory.append(divine_item)
@@ -483,7 +486,7 @@ def execute_craft(recipe, player, game_state):
         # 使用神品锻造图纸打造神品饰品
         from items import generate_divine_accessory, item_text_label
         class_key = getattr(player, 'char_class', None)
-        divine_item = generate_divine_accessory(floor, class_key=class_key)
+        divine_item = generate_divine_accessory(floor, class_key=class_key, player=player)
         if divine_item:
             _after_craft_success(recipe, player, game_state, divine_item)
             player.inventory.append(divine_item)

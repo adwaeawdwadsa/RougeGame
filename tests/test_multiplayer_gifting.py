@@ -259,14 +259,9 @@ class MultiplayerGiftingTests(unittest.TestCase):
             self.assertIn('gift_gold_dec', actions, size)
             self.assertIn('gift_gold_inc', actions, size)
             self.assertIn('player_list_select_player_2', actions, size)
-            self.assertIn('close_player_list', actions, size)
+            self.assertNotIn('close_player_list', actions, size)
             for btn in renderer.buttons:
                 self.assertTrue(screen_rect.contains(btn['rect']), (size, btn))
-            # 关闭按钮与赠送栏按钮不重叠
-            close_btn = next(b for b in renderer.buttons if b['action'] == 'close_player_list')
-            for b in renderer.buttons:
-                if b['action'].startswith('gift_gold_'):
-                    self.assertFalse(close_btn['rect'].colliderect(b['rect']), (size, b))
 
 
 if __name__ == '__main__':

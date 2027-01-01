@@ -237,7 +237,6 @@ class VillageUIMixin:
                                       variant='default' if fac['enabled'] and idx in (0, 1) else 'secondary')
 
         self.draw_footer_hint("[鼠标] 选择设施  [N/ESC] 返回探索", COLORS['WHITE'])
-        self.draw_close_button('close_village')
 
     def _draw_storage_panel(self, game_state, title, entries, page, page_attr,
                             button_text, action_prefix, font, small_font, rect, accent):
@@ -348,4 +347,3 @@ class VillageUIMixin:
             right_rect, (255, 200, 120))
 
         self.draw_footer_hint("[鼠标] 存入/取出物品  [ESC] 返回村庄", theme.MUTED_FG)
-        self.draw_close_button('close_village_storage')

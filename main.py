@@ -678,7 +678,7 @@ def main():
                         continue
                     
                     settings_items = SETTINGS_ITEMS
-                    total_items = len(settings_items) + 3  # +3 for save, reset, and back buttons
+                    total_items = len(settings_items) + 2  # +2 for save and reset buttons
                     
                     if event.key in (pygame.K_DOWN, pygame.K_UP):
                         if event.key == pygame.K_DOWN:
@@ -802,14 +802,6 @@ def main():
                         elif game_state.settings_selection == len(settings_items) + 1:
                             # 重置按钮 - 显示确认对话框
                             game_state.reset_confirm = True
-                        elif game_state.settings_selection == len(settings_items) + 2:
-                            # 返回按钮
-                            if hasattr(game_state, 'original_settings') and game_state.settings != game_state.original_settings:
-                                game_state.unsaved_changes_confirm = True
-                            elif hasattr(game_state, 'previous_state') and game_state.previous_state == 'pause_menu':
-                                game_state.state = 'pause_menu'
-                            else:
-                                game_state.state = 'main_menu'
                     elif event.key == pygame.K_ESCAPE:
                         if hasattr(game_state, 'original_settings') and game_state.settings != game_state.original_settings:
                             game_state.unsaved_changes_confirm = True
@@ -1265,28 +1257,65 @@ def main():
                     if combat_loop.handle_event(event):
                         continue
 
-                # 游戏中按ESC打开暂停菜单（但不在room_select/random_event/crafting/bestiary等弹层时）
+                # 游戏中按ESC: 优先关闭当前弹层/返回上一层, 无弹层时打开暂停菜单
                 if game_state.state == 'game' and event.key == pygame.K_ESCAPE:
-                    if game_state.active_menu in ('crafting', 'bestiary'):
-                        game_state.active_menu = None
+                    if game_state.active_menu == 'story':
+                        # 剧情弹窗: ESC/右键关闭剧情(与点击继续一致), 不再弹出暂停菜单
+                        dispatch_action('story_continue', game_state, ui, screen, button_click_sound)
                     elif game_state.active_menu in ('room_select', 'random_event'):
                         pass  # 不允许ESC跳过房间选择和随机事件
                     elif game_state.active_menu == 'random_event_result':
                         game_state.close_event_result()
+                    elif (game_state.active_menu == 'runes'
+                          and getattr(game_state, 'rune_gift_pending_index', -1) >= 0):
+                        # 符文赠送选目标时, ESC 先取消赠送
+                        dispatch_action('rune_gift_cancel', game_state, ui, screen, button_click_sound)
                     elif game_state.active_menu == 'player_list':
                         game_state.active_menu = None
                         if getattr(game_state, 'previous_state', None) == 'pause_menu':
                             game_state.state = 'pause_menu'
                             game_state.previous_state = None
-                    elif game_state.active_menu in ('player_status', 'equipment', 'talent', 'save_slot', 'load_slot', 'achievement', 'runes', 'world_map'):
-                        if game_state.active_menu == 'player_status' and getattr(game_state, 'relic_overview_open', False):
-                            game_state.relic_overview_open = False
-                        elif game_state.equip_confirm_dialog:
-                            game_state.equip_confirm_dialog = None
-                        else:
-                            game_state.active_menu = None
-                            game_state.relic_overview_open = False
+                    elif game_state.active_menu == 'ending_gallery':
+                        # 结局图鉴: 返回村庄
+                        game_state.active_menu = 'village'
+                        game_state.in_village = True
+                    elif game_state.active_menu == 'region_exchange':
+                        # 地区兑换: 返回世界地图
+                        game_state.active_menu = 'world_map'
+                    elif game_state.active_menu == 'npc_dialogue':
+                        # NPC对话: 返回村庄
+                        game_state.active_menu = 'village'
+                        game_state.in_village = True
+                        game_state.npc_dialogue_stage = 'greeting'
+                        game_state.npc_notice_text = ''
+                        game_state.npc_pending_blessing = None
+                        game_state.npc_divination_cards = []
+                    elif game_state.active_menu == 'village_storage':
+                        # 村庄仓库: 返回村庄
+                        game_state.active_menu = 'village'
+                        game_state.in_village = True
+                        game_state.village_notice_text = ''
+                    elif game_state.active_menu == 'player_status' and getattr(game_state, 'relic_overview_open', False):
+                        game_state.relic_overview_open = False
+                    elif game_state.active_menu and game_state.equip_confirm_dialog:
+                        game_state.equip_confirm_dialog = None
+                    elif game_state.active_menu in ('player_status', 'equipment', 'talent', 'skill_manage',
+                                                    'class_advance', 'village', 'save_slot', 'load_slot',
+                                                    'achievement', 'rebirth', 'bestiary', 'crafting',
+                                                    'runes', 'world_map'):
+                        game_state.active_menu = None
+                        game_state.relic_overview_open = False
+                        game_state.skill_reset_confirm = False
+                        game_state.class_advance_confirm = False
+                        game_state.in_village = False
+                        if getattr(game_state, 'previous_state', None) == 'pause_menu':
+                            game_state.state = 'pause_menu'
+                            game_state.previous_state = None
+                    elif game_state.active_menu:
+                        # 其余弹层: 直接关闭
+                        game_state.active_menu = None
                     else:
+                        # 无弹层: 打开暂停菜单
                         game_state.state = 'pause_menu'
                         game_state.pause_menu_selection = 0
                     continue
@@ -1313,6 +1342,11 @@ def main():
                     continue
                 
                 if not game_state.battle_active and game_state.state == 'game':
+                    if game_state.active_menu == 'story':
+                        # 剧情弹窗为模态: 只响应继续按键, 避免空格触发探索或其他快捷键把弹窗顶掉
+                        if event.key in (pygame.K_RETURN, pygame.K_KP_ENTER, pygame.K_SPACE):
+                            dispatch_action('story_continue', game_state, ui, screen, button_click_sound)
+                        continue
                     if event.key == pygame.K_SPACE:
                         # 联机时探索指令交由权威主机统一掷骰并广播, 避免各端各自刷出不同怪物
                         dispatch_action('explore_step', game_state, ui, screen, button_click_sound)
@@ -1420,45 +1454,6 @@ def main():
                         else:
                             dispatch_action(f'gift_target_pick_{event.key - pygame.K_1}',
                                             game_state, ui, screen, button_click_sound)
-                    elif (game_state.active_menu == 'runes'
-                          and getattr(game_state, 'rune_gift_pending_index', -1) >= 0
-                          and event.key == pygame.K_ESCAPE):
-                        dispatch_action('rune_gift_cancel', game_state, ui, screen, button_click_sound)
-                    elif game_state.active_menu == 'story' and event.key in (pygame.K_RETURN, pygame.K_KP_ENTER, pygame.K_SPACE):
-                        dispatch_action('story_continue', game_state, ui, screen, button_click_sound)
-                    elif event.key == pygame.K_ESCAPE and game_state.active_menu in ['player_status', 'player_list', 'equipment', 'talent', 'skill_manage', 'class_advance', 'village', 'village_storage', 'npc_dialogue', 'story', 'ending_gallery', 'save_slot', 'load_slot', 'achievement', 'rebirth', 'bestiary', 'crafting', 'runes', 'world_map', 'region_exchange', 'room_select', 'random_event']:
-                        if game_state.active_menu == 'story':
-                            game_state.finish_story()
-                        elif game_state.active_menu == 'ending_gallery':
-                            game_state.active_menu = 'village'
-                            game_state.in_village = True
-                        elif game_state.active_menu == 'player_status' and getattr(game_state, 'relic_overview_open', False):
-                            game_state.relic_overview_open = False
-                        elif game_state.equip_confirm_dialog:
-                            game_state.equip_confirm_dialog = None
-                        elif game_state.active_menu == 'region_exchange':
-                            game_state.active_menu = 'world_map'
-                        elif game_state.active_menu == 'npc_dialogue':
-                            game_state.active_menu = 'village'
-                            game_state.in_village = True
-                            game_state.npc_dialogue_stage = 'greeting'
-                            game_state.npc_notice_text = ''
-                            game_state.npc_pending_blessing = None
-                            game_state.npc_divination_cards = []
-                        elif game_state.active_menu == 'village_storage':
-                            game_state.active_menu = 'village'
-                            game_state.in_village = True
-                            game_state.village_notice_text = ''
-                        else:
-                            game_state.active_menu = None
-                            game_state.relic_overview_open = False
-                            game_state.skill_reset_confirm = False
-                            game_state.class_advance_confirm = False
-                            game_state.in_village = False
-                            if getattr(game_state, 'previous_state', None) == 'pause_menu':
-                                game_state.state = 'pause_menu'
-                                game_state.previous_state = None
-
                     # 天赋界面按键处理
                     if game_state.active_menu == 'talent':
                         from talents import TALENT_TREES

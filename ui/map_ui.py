@@ -12,7 +12,9 @@ class MapUIMixin:
         from world_map import (REGION_ORDER, MAP_UNLOCK_FLOOR, get_region,
                                get_active_region_id, is_map_unlocked,
                                get_region_milestone_info, get_region_boss_progress,
-                               get_region_reputation, get_region_rank)
+                               get_region_reputation, get_region_rank,
+                               REGION_BLESSINGS, REGION_BLESSING_MAX_LEVEL,
+                               get_region_blessing_level)
         from items import ELEMENT_DISPLAY_NAMES
 
         scale = get_ui_scale()
@@ -42,7 +44,8 @@ class MapUIMixin:
             rep = get_region_reputation(game_state.player, active_id)
             rank_name, _, _ = get_region_rank(rep)
             boss_txt = "首领已现身" if boss_remain <= 0 else f"距首领还需 {boss_remain}"
-            info_text += f"    本地区击杀：{kills}（{boss_txt}）    声望：{rep}({rank_name})"
+            bless_lv = get_region_blessing_level(game_state.player, active_id)
+            info_text += f"    本地区击杀：{kills}（{boss_txt}）    声望：{rep}({rank_name})    赐福 Lv.{bless_lv}"
         theme.draw_badge(self.screen, (self.width // 2, int(self.height * 0.125)), info_text,
                          variant='secondary', font=small_font, anchor='center', padding=12)
 
@@ -54,7 +57,6 @@ class MapUIMixin:
                                    f"到达第 {MAP_UNLOCK_FLOOR} 层后自动解锁，可前往不同地区刷怪",
                                    med_font, small_font, glyph='锁', accent=theme.WARNING)
             self.draw_footer_hint("[ESC] 关闭", COLORS['WHITE'])
-            self.draw_close_button('close_map')
             return
 
         notice = getattr(game_state, 'map_notice_text', '')
@@ -64,17 +66,20 @@ class MapUIMixin:
             theme.draw_badge(self.screen, (self.width // 2, int(self.height * 0.163)), notice,
                              variant=variant, font=small_font, anchor='center', padding=12)
 
-        # 3 列 × 2 行地区卡片
-        cols, rows = 3, 2
+        # 3 列 × 动态行数地区卡片(主塔 + 8 个地区 = 3×3 九宫格)
+        cols = 3
+        rows = max(1, (len(REGION_ORDER) + cols - 1) // cols)
         margin_x = int(self.width * 0.06)
         gap_x = int(self.width * 0.02)
-        gap_y = int(self.height * 0.028)
+        gap_y = int(self.height * 0.02)
         top = int(self.height * 0.195)
         footer_top = self.get_footer_top()
         note_h = int(self.height * 0.035)
         card_w = (self.width - margin_x * 2 - gap_x * (cols - 1)) // cols
-        card_h = max(int(self.height * 0.26),
-                     (footer_top - note_h - int(self.height * 0.015) - top - gap_y * (rows - 1)) // rows)
+        avail_h = footer_top - note_h - int(self.height * 0.015) - top - gap_y * (rows - 1)
+        card_h = avail_h // rows
+        if rows <= 2:
+            card_h = max(int(self.height * 0.26), card_h)
         mouse_pos = pygame.mouse.get_pos()
 
         for idx, rid in enumerate(REGION_ORDER):
@@ -124,17 +129,20 @@ class MapUIMixin:
                 tag_text, tag_variant = "返回主塔", 'gold'
             else:
                 tag_text, tag_variant = "可前往", 'info'
-            theme.draw_badge(self.screen,
-                             (icon_rect.right + int(12 * scale),
-                              rect.y + int(14 * scale) + name_surf.get_height() + int(4 * scale)),
-                             tag_text, variant=tag_variant, font=tiny_font)
+            tag_rect = theme.draw_badge(self.screen,
+                                        (icon_rect.right + int(12 * scale),
+                                         rect.y + int(14 * scale) + name_surf.get_height() + int(4 * scale)),
+                                        tag_text, variant=tag_variant, font=tiny_font)
 
-            # 描述
+            # 描述(紧凑卡片下从头部下沿开始排, 避免与徽标重叠或溢出卡片)
             desc_color = theme.MUTED_FG if region_unlocked else (112, 114, 130)
-            ty = rect.y + int(card_h * 0.42)
+            header_bottom = max(icon_rect.bottom, tag_rect.bottom)
+            ty = max(rect.y + int(card_h * 0.42), header_bottom + int(4 * scale))
             desc_lines = wrap_text(region.get('desc', ''), small_font, card_w - int(32 * scale))
             for line in desc_lines[:2]:
                 line_surf = small_font.render(line, True, desc_color)
+                if ty + line_surf.get_height() > rect.bottom - int(6 * scale):
+                    break
                 self.screen.blit(line_surf, (rect.x + int(16 * scale), ty))
                 ty += line_surf.get_height() + 1
             ty += int(6 * scale)
@@ -143,13 +151,17 @@ class MapUIMixin:
                                  (rect.right - int(16 * scale), ty), 1)
                 ty += int(6 * scale)
 
-            # 地区主题元素
+            # 地区主题元素 + 地区赐福层数
             region_elems = region.get('elements') or []
             if region_unlocked and region_elems and ty + small_font.get_height() <= rect.bottom - 6:
                 elem_names = [ELEMENT_DISPLAY_NAMES.get(e, e) for e in region_elems]
+                elem_text = f"元素：{'/'.join(elem_names)}"
+                if rid in REGION_BLESSINGS:
+                    bless_lv = get_region_blessing_level(game_state.player, rid)
+                    elem_text += f"  ·  赐福 Lv.{bless_lv}/{REGION_BLESSING_MAX_LEVEL}"
                 elem_surf = small_font.render(
-                    theme.truncate_text(f"元素：{'/'.join(elem_names)}", small_font,
-                                        card_w - int(32 * scale)), True, (255, 180, 120))
+                    theme.truncate_text(elem_text, small_font, card_w - int(32 * scale)),
+                    True, (255, 180, 120))
                 self.screen.blit(elem_surf, (rect.x + int(16 * scale), ty))
                 ty += elem_surf.get_height() + 2
 
@@ -171,7 +183,7 @@ class MapUIMixin:
 
         # 里程碑说明（提示条）
         note_surf = small_font.render(
-            "地区累计击杀每 5 只触发里程碑奖励（金币+符文经验），每 10 只额外必得符文",
+            "地区击杀每 5 只触发里程碑；声望升档与首次击败地区首领提升地区赐福，永久增强战力",
             True, theme.WARNING)
         note_rect = note_surf.get_rect(center=(self.width // 2, footer_top - note_h // 2))
         pill = note_rect.inflate(int(24 * scale), int(8 * scale))
@@ -192,13 +204,15 @@ class MapUIMixin:
             self.buttons.append({'action': 'map_open_exchange', 'rect': ex_rect})
 
         self.draw_footer_hint("[鼠标] 选择地区前往  [R] 地区兑换  [G/ESC] 关闭", COLORS['WHITE'])
-        self.draw_close_button('close_map')
 
     def draw_region_exchange(self, game_state):
         """地区声望/材料兑换界面：地区套装装备、地区符文、补给。"""
         from world_map import (get_active_region_id, get_region, get_region_reputation,
                                get_region_rank, get_region_exchange_offers,
-                               get_region_material_count, get_region_boss_progress)
+                               get_region_material_count, get_region_boss_progress,
+                               REGION_BLESSINGS, REGION_BLESSING_MAX_LEVEL,
+                               get_region_blessing_level, get_region_blessing_bonus,
+                               format_region_blessing_bonus, get_region_blessing_progress_text)
         from items import ELEMENT_DISPLAY_NAMES
 
         scale = get_ui_scale()
@@ -238,17 +252,36 @@ class MapUIMixin:
         info_surf = tiny_font.render(
             theme.truncate_text(info_text, tiny_font, self.width - int(80 * scale)), True, theme.MUTED_FG)
         self.screen.blit(info_surf, info_surf.get_rect(
-            center=(self.width // 2, int(self.height * 0.135))))
+            center=(self.width // 2, int(self.height * 0.132))))
+
+        # 地区赐福：刷地区直接提升战力的永久加成
+        if rid in REGION_BLESSINGS:
+            bless_lv = get_region_blessing_level(player, rid)
+            bless_bonus = get_region_blessing_bonus(player, rid)
+            bless_conf = REGION_BLESSINGS[rid]
+            bless_text = f"地区赐福 Lv.{bless_lv}/{REGION_BLESSING_MAX_LEVEL}【{bless_conf.get('name', '赐福')}】"
+            if bless_bonus:
+                bless_text += f"：{format_region_blessing_bonus(bless_bonus)}"
+            else:
+                bless_text += "：尚未激活（累计声望升档或首次击败地区首领解锁）"
+            progress_txt = get_region_blessing_progress_text(player, rid)
+            if progress_txt:
+                bless_text += f"    {progress_txt}"
+            bless_surf = tiny_font.render(
+                theme.truncate_text(bless_text, tiny_font, self.width - int(80 * scale)),
+                True, theme.SUCCESS if bless_lv > 0 else theme.WARNING)
+            self.screen.blit(bless_surf, bless_surf.get_rect(
+                center=(self.width // 2, int(self.height * 0.156))))
 
         notice = getattr(game_state, 'map_notice_text', '')
         if notice:
             notice_color = getattr(game_state, 'map_notice_color', COLORS['WHITE'])
             variant = 'success' if notice_color[1] >= notice_color[0] else 'warning'
-            theme.draw_badge(self.screen, (self.width // 2, int(self.height * 0.185)), notice,
+            theme.draw_badge(self.screen, (self.width // 2, int(self.height * 0.205)), notice,
                              variant=variant, font=small_font, anchor='center', padding=12)
 
         margin_x = int(self.width * 0.10)
-        top = int(self.height * 0.235)
+        top = int(self.height * 0.248)
         footer_top = self.get_footer_top()
         gap = int(self.height * 0.025)
         card_h = max(int(self.height * 0.15),
@@ -286,4 +319,3 @@ class MapUIMixin:
             self.buttons.append({'action': f'region_exchange_offer_{idx}', 'rect': btn_rect})
 
         self.draw_footer_hint("[1-3] 兑换  [ESC] 返回世界地图", COLORS['WHITE'])
-        self.draw_close_button('close_region_exchange')

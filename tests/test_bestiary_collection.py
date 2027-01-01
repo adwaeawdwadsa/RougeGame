@@ -341,9 +341,9 @@ class BestiaryUITests(unittest.TestCase):
             renderer.render(gs, 0.016, 60)
             actions = [b['action'] for b in renderer.buttons]
             for action in ('bestiary_tab_enemy', 'bestiary_tab_boss',
-                           'bestiary_tab_item', 'bestiary_filter_cycle',
-                           'close_bestiary'):
+                           'bestiary_tab_item', 'bestiary_filter_cycle'):
                 self.assertIn(action, actions)
+            self.assertNotIn('close_bestiary', actions)
             self._assert_bounds(renderer.buttons, 800, 600)
 
             # 筛选循环: recorded -> all -> unrecorded -> recorded

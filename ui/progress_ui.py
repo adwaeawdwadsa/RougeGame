@@ -128,7 +128,6 @@ class ProgressUIMixin:
             self.screen.blit(cost_s, cost_s.get_rect(midleft=(int(self.width * 0.83), cy)))
 
         self.draw_footer_hint("[数字键] 购买增益  [R] 转生  [ESC/空格] 返回", theme.MUTED_FG)
-        self.draw_close_button('close_rebirth')
 
     def draw_bestiary_screen(self, game_state):
         """绘制图鉴界面"""
@@ -383,7 +382,6 @@ class ProgressUIMixin:
                 self.screen.blit(is_, (int(self.width * 0.5), iy + (item_h - is_.get_height()) // 2))
 
         self.draw_footer_hint("[Tab] 切换分类  [F] 切换筛选  [G] 切换地区  [↑↓] 滚动  [ESC] 关闭")
-        self.draw_close_button('close_bestiary')
 
     def draw_crafting_screen(self, game_state):
         """绘制锻造/合成界面"""
@@ -485,22 +483,22 @@ class ProgressUIMixin:
                     mname = (get_item(mid) or {}).get('name', mid)
                     mat_parts.append(f"{mname} {have}/{need}")
                 mat_color = (120, 220, 120) if all_mat_ok else (255, 100, 100)
-                mat_s = small_font.render("材料: " + "、".join(mat_parts), True, mat_color)
-                self.screen.blit(mat_s, (int(self.width * 0.82) - mat_s.get_width(), iy + int(6 * scale)))
+                mat_text = "材料: " + "、".join(mat_parts)
+                # 材料行右对齐, 不与左侧配方名重叠: 空间不足时截断显示
+                mat_right = int(self.width * 0.82)
+                mat_avail = max(int(60 * scale), mat_right - (int(self.width * 0.06) + ns.get_width()) - int(14 * scale))
+                if small_font.size(mat_text)[0] > mat_avail:
+                    mat_text = theme.truncate_text(mat_text, small_font, mat_avail)
+                mat_s = small_font.render(mat_text, True, mat_color)
+                self.screen.blit(mat_s, (mat_right - mat_s.get_width(), iy + int(6 * scale)))
 
         btn_w = int(self.width * 0.15)
         btn_h = int(self.height * 0.05)
-        btn_x = self.width // 2 - btn_w - 10
+        btn_x = self.width // 2 - btn_w // 2
         craft_rect = pygame.Rect(btn_x, btn_y, btn_w, btn_h)
         theme.draw_button(self.screen, craft_rect, "锻造！", med_font, variant='gold',
                           hover=craft_rect.collidepoint(mouse), radius_px=theme.RADIUS_MD, shadow=True)
         self.buttons.append({'action': 'craft_execute', 'rect': craft_rect})
-
-        close_btn_x = self.width // 2 + 10
-        close_rect = pygame.Rect(close_btn_x, btn_y, btn_w, btn_h)
-        theme.draw_button(self.screen, close_rect, "关闭", med_font, variant='destructive',
-                          hover=close_rect.collidepoint(mouse), radius_px=theme.RADIUS_MD)
-        self.buttons.append({'action': 'close_crafting', 'rect': close_rect})
 
         hidden_below = max(0, len(recipes) - (start_row + max_visible))
         scroll_hint = f"  ▼下方还有 {hidden_below} 项" if hidden_below > 0 else ""
@@ -508,7 +506,7 @@ class ProgressUIMixin:
             scroll_hint = f"  ▲上方 {start_row} 项" + scroll_hint
         self.draw_footer_hint(
             f"[↑↓/滚轮] 选择  [Enter/鼠标] 锻造  [Tab] 切换分类  [ESC] 关闭{scroll_hint}",
-            theme.MUTED_FG, reserve_right=False)
+            theme.MUTED_FG)
 
     def draw_talent_screen(self, game_state):
         """绘制天赋界面"""
@@ -1043,7 +1041,6 @@ class ProgressUIMixin:
         self.screen.set_clip(old_clip)
 
         self.draw_footer_hint("[Tab] 分类  [Q/W] 稀有度  [↑↓←→/鼠标] 选择  [ESC/A] 返回")
-        self.draw_close_button('close_achievement')
 
     def _draw_player_status_detail(self, game_state, panel_x, panel_y, panel_w, panel_h,
                                    med_font, small_font, tiny_font, scale):
@@ -1129,36 +1126,28 @@ class ProgressUIMixin:
         toggle_text = "基础属性 [Tab]" if show_detail else "详细属性 [Tab]"
         relic_text = "遗物总览 [R]"
         gap = int(12 * scale)
-        close_btn_w = max(int(120 * scale), med_font.size("关闭 [ESC]")[0] + int(24 * scale))
         toggle_w = max(int(140 * scale), med_font.size(toggle_text)[0] + int(24 * scale))
         relic_w = max(int(128 * scale), med_font.size(relic_text)[0] + int(24 * scale))
-        close_btn_h = max(int(35 * scale), med_font.get_height() + int(10 * scale))
+        btn_h = max(int(35 * scale), med_font.get_height() + int(10 * scale))
 
-        # 三枚按钮作为整体水平居中排列：遗物总览 / 属性切换 / 关闭
-        total_w = relic_w + gap + toggle_w + gap + close_btn_w
+        # 两枚按钮作为整体水平居中排列：遗物总览 / 属性切换
+        total_w = relic_w + gap + toggle_w
         start_x = max(int(8 * scale), (self.width - total_w) // 2)
         relic_x = start_x
         toggle_x = relic_x + relic_w + gap
-        close_btn_x = toggle_x + toggle_w + gap
-        close_btn_y = min(panel_y + panel_h + int(6 * scale), self.height - close_btn_h - int(6 * scale))
+        btn_y = min(panel_y + panel_h + int(6 * scale), self.height - btn_h - int(6 * scale))
 
-        relic_rect = pygame.Rect(relic_x, close_btn_y, relic_w, close_btn_h)
+        relic_rect = pygame.Rect(relic_x, btn_y, relic_w, btn_h)
         theme.draw_button(self.screen, relic_rect, relic_text, med_font, variant='secondary',
                           hover=relic_rect.collidepoint(pygame.mouse.get_pos()),
                           accent=theme.PURPLE, radius_px=theme.RADIUS_MD)
         self.buttons.append({'action': 'open_relic_overview', 'rect': relic_rect})
 
-        toggle_rect = pygame.Rect(toggle_x, close_btn_y, toggle_w, close_btn_h)
+        toggle_rect = pygame.Rect(toggle_x, btn_y, toggle_w, btn_h)
         theme.draw_button(self.screen, toggle_rect, toggle_text, med_font, variant='secondary',
                           hover=toggle_rect.collidepoint(pygame.mouse.get_pos()),
                           accent=theme.GOLD, radius_px=theme.RADIUS_MD)
         self.buttons.append({'action': 'toggle_status_detail', 'rect': toggle_rect})
-
-        close_btn_rect = pygame.Rect(close_btn_x, close_btn_y, close_btn_w, close_btn_h)
-        close_hover = close_btn_rect.collidepoint(pygame.mouse.get_pos())
-        theme.draw_button(self.screen, close_btn_rect, "关闭 [ESC]", med_font, variant='gold',
-                          hover=close_hover, radius_px=theme.RADIUS_MD, scale=scale)
-        self.buttons.append({'action': 'close_player_status', 'rect': close_btn_rect})
 
     def _get_relic_icon_surface(self, path):
         """加载并缓存遗物图标，加载失败返回 None 由界面回退为符号占位。"""
@@ -1313,7 +1302,6 @@ class ProgressUIMixin:
                                      (text_x, hint_y + li * line_h))
 
         self.draw_footer_hint("[R/ESC] 返回状态界面 · 遗物与深渊契约仅在本局生效", theme.MUTED_FG)
-        self.draw_close_button('close_relic_overview', label="返回 [ESC]")
 
     def draw_player_status_standalone(self, game_state):
         """独立绘制玩家状态界面（左侧头像 + 右侧属性 + 底部装备；Tab 可切换详细属性）"""

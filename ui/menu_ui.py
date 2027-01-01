@@ -885,41 +885,10 @@ class MenuUIMixin:
                 no_target_surf = small_font.render("没有可赠送的存活队友", True, COLORS['LIGHT_GRAY'])
                 self.screen.blit(no_target_surf, no_target_surf.get_rect(center=bar_rect.center))
 
-        # 底部关闭按钮 + 页脚提示（提示自动避让按钮）
-        close_btn_w = max(int(120 * scale), med_font.size("关闭 [ESC]")[0] + int(24 * scale))
-        close_btn_h = max(int(35 * scale), med_font.get_height() + int(10 * scale))
-        close_btn_x = self.width // 2 - close_btn_w // 2
-        close_btn_y = min(panel_y + panel_h + int(6 * scale), self.height - close_btn_h - int(6 * scale))
-        close_rect = pygame.Rect(close_btn_x, close_btn_y, close_btn_w, close_btn_h)
-        close_img = getattr(self, 'equip_close_btn', None)
-        close_hover = close_rect.collidepoint(pygame.mouse.get_pos())
-        if close_img:
-            close_img = pygame.transform.scale(close_img, (close_btn_w, close_btn_h))
-            self.screen.blit(close_img, (close_btn_x, close_btn_y))
-            if close_hover:
-                hl = pygame.Surface((close_btn_w, close_btn_h), pygame.SRCALPHA)
-                hl.fill((255, 236, 190, 36))
-                self.screen.blit(hl, (close_btn_x, close_btn_y))
-                pygame.draw.rect(self.screen, (255, 232, 170), close_rect, 2,
-                                 border_radius=theme.radius(theme.RADIUS_MD, scale))
-        else:
-            pygame.draw.rect(self.screen, (110, 84, 44) if close_hover else (80, 60, 30), close_rect)
-            pygame.draw.rect(self.screen, (255, 232, 170) if close_hover else COLORS['GOLD'], close_rect, 2)
-        self.buttons.append({'action': 'close_player_list', 'rect': close_rect})
-        close_s = med_font.render("关闭 [ESC]", True, COLORS['WHITE'])
-        self.screen.blit(close_s, close_s.get_rect(center=close_rect.center))
-
+        # 页脚提示（ESC 返回，不再放置关闭按钮）
         hint_text = ("[点击队友/1-4] 选目标 [←→] 调金币 [Enter] 赠送金币 [ESC] 返回"
                      if is_coop else "[ESC] 返回暂停菜单")
-        hint_x = int(self.width * 0.04)
-        hint_max_w = max(20, close_btn_x - hint_x - int(10 * scale))
-        hint_surf = small_font.render(hint_text, True, COLORS['LIGHT_GRAY'])
-        if hint_surf.get_width() > hint_max_w:
-            short = hint_text
-            while short and small_font.size(short + "…")[0] > hint_max_w:
-                short = short[:-1]
-            hint_surf = small_font.render((short + "…") if short else "…", True, COLORS['LIGHT_GRAY'])
-        self.screen.blit(hint_surf, hint_surf.get_rect(midleft=(hint_x, close_rect.centery)))
+        self.draw_footer_hint(hint_text, COLORS['LIGHT_GRAY'])
 
     def _draw_main_menu_records(self, game_state, font, small_font):
         """主菜单右侧: 展示无尽/混沌/每日挑战最佳与近期记录。"""
@@ -1568,7 +1537,9 @@ class MenuUIMixin:
 
         button_y = self.height - int(self.height * 0.16)
 
-        save_rect = pygame.Rect(self.width // 2 - int(self.width * 0.2), button_y, int(self.width * 0.1), int(self.height * 0.055))
+        btn_w = int(self.width * 0.1)
+        btn_gap = int(self.width * 0.05)
+        save_rect = pygame.Rect(self.width // 2 - btn_w - btn_gap // 2, button_y, btn_w, int(self.height * 0.055))
         self.buttons.append({
             'action': 'settings_save',
             'rect': save_rect,
@@ -1579,7 +1550,7 @@ class MenuUIMixin:
                           selected=save_selected, hover=save_rect.collidepoint(mouse),
                           radius_px=theme.RADIUS_MD, shadow=True)
 
-        reset_rect = pygame.Rect(self.width // 2 - int(self.width * 0.05), button_y, int(self.width * 0.1), int(self.height * 0.055))
+        reset_rect = pygame.Rect(self.width // 2 + btn_gap // 2, button_y, btn_w, int(self.height * 0.055))
         self.buttons.append({
             'action': 'settings_reset',
             'rect': reset_rect,
@@ -1587,16 +1558,6 @@ class MenuUIMixin:
         reset_selected = game_state.settings_selection == len(settings_items) + 1
         theme.draw_button(self.screen, reset_rect, "重置", font, variant='destructive',
                           selected=reset_selected, hover=reset_rect.collidepoint(mouse),
-                          radius_px=theme.RADIUS_MD)
-
-        back_rect = pygame.Rect(self.width // 2 + int(self.width * 0.1), button_y, int(self.width * 0.1), int(self.height * 0.055))
-        self.buttons.append({
-            'action': 'settings_back',
-            'rect': back_rect,
-        })
-        back_selected = game_state.settings_selection == len(settings_items) + 2
-        theme.draw_button(self.screen, back_rect, "返回", font, variant='secondary',
-                          selected=back_selected, hover=back_rect.collidepoint(mouse),
                           radius_px=theme.RADIUS_MD)
 
         hint_surf = small_font.render("[↑↓] 选择  [←→] 调整  [Enter] 确认  [ESC] 返回", True, theme.MUTED_FG)
