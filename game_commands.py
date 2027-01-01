@@ -1004,7 +1004,8 @@ def _cmd_village_take_item(game_state, cmd, actor_id):
     if not (0 <= idx < len(storage)):
         return CommandResult(False, 'invalid_index', '物品序号无效')
     item = storage.pop(idx)
-    player.inventory.append(item)
+    from items import add_item_instance_to_inventory
+    add_item_instance_to_inventory(player, item)
     msg = f"已取出物品：{item.get('name', '物品')}"
     return CommandResult(True, 'taken', msg, (255, 200, 120))
 

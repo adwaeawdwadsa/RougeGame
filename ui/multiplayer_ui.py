@@ -15,7 +15,7 @@ class MultiplayerUIMixin:
         else:
             self.draw_background(None)
         theme.draw_page_backdrop(self.screen, self.overlay, self.width, self.height,
-                                 tint=(8, 11, 22), alpha=178, glow=theme.PRIMARY, glow_alpha=42)
+                                 tint=(18, 13, 10), alpha=178, glow=theme.PRIMARY, glow_alpha=42)
         scale = get_ui_scale()
         panel_w = int(self.width * panel_w_ratio)
         panel_h = int(self.height * panel_h_ratio)
@@ -23,7 +23,7 @@ class MultiplayerUIMixin:
         panel_y = (self.height - panel_h) // 2
         panel_rect = pygame.Rect(panel_x, panel_y, panel_w, panel_h)
         theme.draw_card(self.screen, panel_rect, accent=theme.PRIMARY,
-                        radius_px=theme.RADIUS_XL, fill=(19, 23, 42), shadow=True, scale=scale)
+                        radius_px=theme.RADIUS_XL, fill=(37, 28, 22), shadow=True, scale=scale)
         return panel_rect
 
     def _mp_button(self, rect, text, action, selected=False, variant=None):
@@ -73,7 +73,7 @@ class MultiplayerUIMixin:
         surf = small_font.render(text, True, theme.MUTED_FG)
         rect = surf.get_rect(center=(self.width // 2, self.height - int(self.height * 0.055)))
         pill = rect.inflate(int(28 * scale), int(10 * scale))
-        pygame.draw.rect(self.screen, (16, 19, 34), pill, border_radius=pill.height // 2)
+        pygame.draw.rect(self.screen, (33, 25, 19), pill, border_radius=pill.height // 2)
         pygame.draw.rect(self.screen, theme.BORDER, pill, 1, border_radius=pill.height // 2)
         self.screen.blit(surf, rect)
 
@@ -115,7 +115,8 @@ class MultiplayerUIMixin:
         active = int(getattr(game_state, 'mp_join_field', 0) or 0)
         field_h = int(self.height * 0.060)
         gap = int(self.height * 0.012)
-        start_y = panel.y + int(panel.height * 0.20)
+        # 起始位置下移, 避免首个输入框(含聚焦光环)压住副标题
+        start_y = panel.y + int(panel.height * 0.235)
         field_x = panel.x + int(panel.width * 0.09)
         field_w = int(panel.width * 0.82)
         join_ime_text = str(getattr(game_state, 'mp_join_ime_text', '') or '')
@@ -301,7 +302,8 @@ class MultiplayerUIMixin:
         mouse = pygame.mouse.get_pos()
         room_code = getattr(game_state, 'mp_room_code', '') or '-'
         info_x = panel.x + int(panel.width * 0.085)
-        info_y = panel.y + int(panel.height * 0.20)
+        # 房间信息卡下移, 与副标题留出间距
+        info_y = panel.y + int(panel.height * 0.225)
         info_w = int(panel.width * 0.83)
 
         # 房间码 + 复制 + 密码 + 本地角色信息卡

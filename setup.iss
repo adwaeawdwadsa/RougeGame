@@ -2,7 +2,7 @@
 ; Compile with Inno Setup 6
 
 #define MyAppName "肉鸽RPG"
-#define MyAppVersion "1.8.0"
+#define MyAppVersion "1.9.0"
 #define MyAppPublisher "RoguelikeStudio"
 #define MyAppExeName "肉鸽RPG.exe"
 
@@ -22,7 +22,7 @@ DefaultGroupName={#MyAppName}
 AllowNoIcons=yes
 OutputDir=installer_output
 OutputBaseFilename=RoguelikeRPG_Setup
-SetupIconFile=assets\images\ui\icon.ico
+SetupIconFile=assets\images\ui\icons\icon.ico
 Compression=lzma2/ultra64
 SolidCompression=yes
 WizardStyle=modern

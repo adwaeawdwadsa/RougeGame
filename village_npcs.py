@@ -348,7 +348,7 @@ def use_alchemist_brew(game_state, player):
     cost = get_service_cost(player, 'alchemist_brew')
     if not _pay(player, cost):
         return False, f"金币不足，药水合成需要 {cost} 金币"
-    from items import add_item_to_inventory
+    from items import add_item_to_inventory, add_item_instance_to_inventory
     item = add_item_to_inventory(player, 'potion_blood', quantity=2)
     if item is None:
         item = {
@@ -357,7 +357,7 @@ def use_alchemist_brew(game_state, player):
             'description': '炼金师调制的治疗药水', 'effect': {'heal': 120},
             'buy_price': 60, 'sell_price': 20, 'quantity': 2,
         }
-        player.inventory.append(item)
+        add_item_instance_to_inventory(player, item)
         item_name = item['name']
     else:
         item_name = item.get('name', '生命灵药') if item else '生命灵药'

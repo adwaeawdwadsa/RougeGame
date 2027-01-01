@@ -26,7 +26,7 @@ class SkillUIMixin:
 
         scale = get_ui_scale()
         theme.draw_page_backdrop(self.screen, self.overlay, self.width, self.height,
-                                 tint=(13, 12, 26), alpha=210, glow=theme.PRIMARY, glow_alpha=34)
+                                 tint=(24, 18, 13), alpha=210, glow=theme.PRIMARY, glow_alpha=34)
 
         title_font = get_font('TITLE')
         med_font = get_font('MEDIUM')
@@ -84,8 +84,9 @@ class SkillUIMixin:
             reset_text = f"重置技能（花费 {reset_cost} 金币）"
         reset_font = small_font
         reset_surf = reset_font.render(reset_text, True, (255, 200, 190) if can_reset else theme.MUTED_FG)
-        reset_rect = reset_surf.get_rect(center=(self.width // 2, int(self.height * 0.182)))
-        reset_rect = reset_rect.inflate(int(26 * scale), int(12 * scale))
+        reset_rect = reset_surf.get_rect(center=(self.width // 2, int(self.height * 0.176)))
+        # 宽高留足九宫格按钮端帽空间, 避免文字超宽回退纯色样式
+        reset_rect = reset_rect.inflate(int(54 * scale), int(14 * scale))
         reset_hover = can_reset and reset_rect.collidepoint(mouse_pos)
         theme.draw_button(self.screen, reset_rect, reset_text, reset_font,
                           variant='destructive' if (confirm_reset and can_reset) else 'outline',
@@ -93,9 +94,9 @@ class SkillUIMixin:
         if can_reset:
             self.buttons.append({'action': 'skill_reset', 'rect': reset_rect})
 
-        # 卡片网格 2 列 x 5 行
-        top_y = int(self.height * 0.20)
-        bottom_y = int(self.height * 0.905)
+        # 卡片网格 2 列 x 5 行(顶部避开重置按钮, 底部多利用一些空间)
+        top_y = int(self.height * 0.202)
+        bottom_y = int(self.height * 0.925)
         grid_h = max(100, bottom_y - top_y)
         rows = max(1, (len(skills) + 1) // 2)
         gap_x = int(self.width * 0.015)
@@ -103,7 +104,7 @@ class SkillUIMixin:
         col_w = (int(self.width * 0.94) - gap_x) // 2
         row_h = max(42, (grid_h - gap_y * (rows - 1)) // rows)
         start_x = (self.width - (col_w * 2 + gap_x)) // 2
-        btn_h = max(int(small_font.get_height() * 1.15), int(20 * scale))
+        btn_h = max(int(small_font.get_height() * 1.5), int(28 * scale))
 
         elem_names = {'physical': '物理', 'fire': '火焰', 'ice': '冰霜', 'lightning': '雷电',
                       'poison': '毒素', 'shadow': '暗影'}
@@ -131,8 +132,8 @@ class SkillUIMixin:
                 else:
                     accent = theme.PRIMARY
             theme.draw_card(self.screen, rect, radius_px=theme.RADIUS_MD,
-                            fill=theme.CARD if unlocked else (19, 19, 30),
-                            hover=hover and unlocked, border=None if unlocked else (50, 52, 68),
+                            fill=theme.CARD if unlocked else (32, 24, 18),
+                            hover=hover and unlocked, border=None if unlocked else (71, 56, 43),
                             accent=accent if hover else None, shadow=False, scale=scale)
 
             # 左侧技能图标
@@ -146,7 +147,7 @@ class SkillUIMixin:
             else:
                 glyph = '锁' if not unlocked else str(idx + 1)
                 theme.draw_icon_badge(self.screen, icon_rect, glyph,
-                                      bg=theme.MUTED if unlocked else (22, 22, 32),
+                                      bg=theme.MUTED if unlocked else (36, 27, 21),
                                       fg=theme.PURPLE if unlocked else theme.MUTED_FG,
                                       font=small_font, radius_px=theme.RADIUS_SM)
 
@@ -158,7 +159,7 @@ class SkillUIMixin:
             title = f"{idx + 1}. {skill.get('name', '技能')}  Lv.{lvl}/5"
             title_surf = small_font.render(theme.truncate_text(title, small_font, content_w - int(78 * scale)),
                                            True, title_color)
-            self.screen.blit(title_surf, (content_x, rect.y + int(6 * scale)))
+            self.screen.blit(title_surf, (content_x, rect.y + int(5 * scale)))
 
             if not unlocked:
                 status_text, status_variant = f"Lv.{unlocked_at} 解锁", 'secondary'
@@ -168,7 +169,7 @@ class SkillUIMixin:
                 status_text, status_variant = "可觉醒", 'warning'
             else:
                 status_text, status_variant = "已解锁", 'info'
-            theme.draw_badge(self.screen, (rect.right - int(8 * scale), rect.y + int(7 * scale)),
+            theme.draw_badge(self.screen, (rect.right - int(8 * scale), rect.y + int(6 * scale)),
                              status_text, variant=status_variant, font=tiny_font, anchor='midright')
 
             # 信息行 + 等级进度条
@@ -179,10 +180,10 @@ class SkillUIMixin:
             info = f"类型:{type_label}  MP:{mp_cost}  冷却:{cd}回合"
             if skill.get('hits'):
                 info += f"  {skill['hits']}连击"
-            info_y_pos = rect.y + int(6 * scale) + small_font.get_height() + int(2 * scale)
+            info_y_pos = rect.y + int(5 * scale) + small_font.get_height() + int(1 * scale)
             info_surf = tiny_font.render(theme.truncate_text(info, tiny_font, content_w - int(70 * scale)),
                                          True, theme.MUTED_FG)
-            self.screen.blit(info_surf, (content_x, info_y_pos + int(2 * scale)))
+            self.screen.blit(info_surf, (content_x, info_y_pos + int(1 * scale)))
             bar_w = min(int(56 * scale), max(int(30 * scale), content_w // 4))
             bar_rect = pygame.Rect(rect.right - int(10 * scale) - bar_w,
                                    info_y_pos + tiny_font.get_height() // 2 + int(1 * scale),
@@ -190,20 +191,27 @@ class SkillUIMixin:
             theme.draw_progress(self.screen, bar_rect, lvl / 5.0,
                                 color=elem_colors.get(skill_type, theme.PRIMARY), scale=scale)
 
-            # 描述摘要（两行内）
+            # 底部按钮区(先算按钮位置, 描述行数按按钮上方剩余高度收缩, 避免压住按钮)
+            btn_y = rect.bottom - btn_h - int(4 * scale)
+            # 描述摘要(最多两行, 空间不足时自动收为一行, 完整说明见悬停弹窗)
             desc_lines = player.get_skill_description(idx)
             summary = '；'.join(desc_lines[:2]) if desc_lines else skill.get('desc', '')
-            desc_y = info_y_pos + max(small_font.get_height(), tiny_font.get_height()) + int(3 * scale)
-            max_desc_lines = 2
+            desc_y = info_y_pos + max(small_font.get_height(), tiny_font.get_height()) + int(2 * scale)
+            desc_line_h = tiny_font.get_height() - 1
+            desc_avail = btn_y - int(2 * scale) - desc_y
+            max_desc_lines = max(1, min(2, desc_avail // max(1, desc_line_h)))
             if unlocked and lvl >= 5 and awakening is None:
                 max_desc_lines = 1
-            wrapped = wrap_text(summary, tiny_font, content_w)[:max_desc_lines]
+            all_desc = wrap_text(summary, tiny_font, content_w)
+            wrapped = all_desc[:max_desc_lines]
+            if len(all_desc) > len(wrapped) and wrapped:
+                # 被截断时补省略号, 提示悬停可查看完整说明
+                wrapped[-1] = theme.truncate_text(wrapped[-1] + '…', tiny_font, content_w)
             for li, line in enumerate(wrapped):
-                self.screen.blit(tiny_font.render(line, True, (168, 170, 192)),
-                                 (content_x, desc_y + li * (tiny_font.get_height() - 1)))
-
-            # 底部按钮区
-            btn_y = rect.bottom - btn_h - int(5 * scale)
+                ly = desc_y + li * desc_line_h
+                if ly + tiny_font.get_height() > btn_y + int(2 * scale):
+                    break
+                self.screen.blit(tiny_font.render(line, True, (168, 170, 192)), (content_x, ly))
             if unlocked:
                 if lvl < 5:
                     can_up = skill_points > 0

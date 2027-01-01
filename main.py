@@ -119,6 +119,109 @@ def handle_text_editing_event(game_state, event):
     return False
 
 
+_CUSTOM_CURSOR = {'tried': False, 'cursor': None}
+CURSOR_ASSET_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                                 'assets', 'images', 'ui', 'cursors', '1_爱给网_aigei_com.tga')
+CURSOR_HOTSPOT = (7, 10)  # 指针尖端(素材左上角可见区域起点附近)
+
+
+def get_custom_cursor():
+    """加载窗口内鼠标指针素材(TGA), 用 pygame 原生彩色指针 API 创建; 失败返回 None。
+
+    注: 不再用 ctypes 直接调用 SDL2.dll 创建/设置指针, 该方式在部分环境下会造成
+    原生内存损坏, 表现为选择职业后进入游戏时随机闪退(访问冲突)。
+    """
+    if _CUSTOM_CURSOR['tried']:
+        return _CUSTOM_CURSOR['cursor']
+    _CUSTOM_CURSOR['tried'] = True
+    try:
+        surf = pygame.image.load(CURSOR_ASSET_PATH).convert_alpha()
+        width, height = surf.get_size()
+        hotspot = CURSOR_HOTSPOT
+        # Windows 彩色指针尺寸上限通常为 32x32, 素材过大时等比缩小并换算热点
+        if max(width, height) > 32:
+            k = 32.0 / max(width, height)
+            surf = pygame.transform.smoothscale(
+                surf, (max(1, int(width * k)), max(1, int(height * k))))
+            hotspot = (min(surf.get_width() - 1, int(CURSOR_HOTSPOT[0] * k)),
+                       min(surf.get_height() - 1, int(CURSOR_HOTSPOT[1] * k)))
+        cursor = pygame.cursors.Cursor(hotspot, surf)
+        _CUSTOM_CURSOR['cursor'] = cursor
+        return cursor
+    except Exception:
+        return None
+
+
+def apply_custom_cursor():
+    """将自定义指针应用到游戏窗口, 成功返回 True。"""
+    try:
+        cursor = get_custom_cursor()
+        if not cursor:
+            return False
+        pygame.mouse.set_cursor(cursor)
+        return True
+    except Exception:
+        return False
+
+
+def should_right_click_back(game_state, combat_loop):
+    """右键返回/关闭是否生效：文本输入中与战斗菜单内不触发（战斗由 CombatLoop 自行处理右键取消）。"""
+    if getattr(game_state, 'chat_input_active', False):
+        return False
+    if getattr(game_state, 'mp_password_modal_active', False):
+        return False
+    if combat_loop.is_in_battle_menu():
+        return False
+    if game_state.state == 'game' and getattr(game_state, 'active_menu', None) in ('room_select', 'random_event'):
+        return False  # 房间选择/随机事件不可跳过, 与 ESC 行为保持一致
+    return True
+
+
+def update_pointer_cursor(ui, game_state, state_cache):
+    """鼠标悬停在可点击控件上时切换手型指针, 其余恢复箭头指针。"""
+    try:
+        pos = pygame.mouse.get_pos()
+        clickable = False
+        for button in getattr(ui, 'buttons', None) or []:
+            rect = button.get('rect') if isinstance(button, dict) else None
+            if isinstance(rect, pygame.Rect) and rect.collidepoint(pos):
+                clickable = True
+                break
+        if not clickable:
+            for item in (getattr(ui, 'settings_slider_rects', None) or {}).values():
+                srect = item[0] if isinstance(item, (tuple, list)) and item else None
+                if isinstance(srect, pygame.Rect) and srect.collidepoint(pos):
+                    clickable = True
+                    break
+        if not clickable and game_state.state == 'game' and getattr(game_state, 'battle_active', False):
+            for attr in ('ui_battle_action_rects', 'ui_skill_card_rects'):
+                for entry in getattr(game_state, attr, None) or []:
+                    rect = entry[1] if isinstance(entry, (tuple, list)) and len(entry) >= 2 else entry
+                    if isinstance(rect, pygame.Rect) and rect.collidepoint(pos):
+                        clickable = True
+                        break
+                if clickable:
+                    break
+            if not clickable:
+                for rect in (getattr(game_state, 'ui_escape_confirm_rects', None) or {}).values():
+                    if isinstance(rect, pygame.Rect) and rect.collidepoint(pos):
+                        clickable = True
+                        break
+        kind = 'hand' if clickable else 'arrow'
+        if state_cache.get('kind') != kind:
+            state_cache['kind'] = kind
+            # 优先使用自定义指针素材(普通/悬停同一指针); 失败时回退系统指针
+            if state_cache.get('custom'):
+                return
+            if apply_custom_cursor():
+                state_cache['custom'] = True
+                return
+            cursor = pygame.SYSTEM_CURSOR_HAND if clickable else pygame.SYSTEM_CURSOR_ARROW
+            pygame.mouse.set_cursor(cursor)
+    except Exception:
+        pass
+
+
 def handle_chat_input_keydown(game_state, event, ui, screen, sound):
     """聊天输入激活时的按键处理：拦截全部按键，兼容输入法组合与回车提交防抖。"""
     if getattr(game_state, 'chat_ime_text', '') or getattr(game_state, 'chat_ime_active', False):
@@ -165,7 +268,7 @@ def main():
     center_window(SCREEN_WIDTH, SCREEN_HEIGHT)
     pygame.display.set_caption("肉鸽RPG")
     
-    icon_path = os.path.join(PATHS['UI'], 'icon.png')
+    icon_path = os.path.join(PATHS['UI'], 'icons', 'icon.png')
     if os.path.exists(icon_path):
         try:
             icon = pygame.image.load(icon_path)
@@ -219,6 +322,7 @@ def main():
     selected_skill = 0
     last_save_time = 0
     auto_save_interval = 30000
+    cursor_state = {'kind': None}
 
     # 首次启动自动显示新手教程
     try:
@@ -247,7 +351,13 @@ def main():
                 screen = pygame.display.set_mode((new_width, new_height), pygame.RESIZABLE | pygame.SHOWN)
                 ui.screen = screen
                 ui.resize(new_width, new_height)
-                
+                cursor_state['kind'] = None  # 窗口重建后重新应用自定义指针
+                cursor_state['custom'] = False
+
+            elif event.type in (pygame.WINDOWFOCUSGAINED, pygame.WINDOWENTER):
+                cursor_state['kind'] = None  # 重新聚焦/移入窗口时重新应用自定义指针
+                cursor_state['custom'] = False
+
             elif event.type == pygame.MOUSEMOTION:
                 ui.mouse_pos = event.pos
                 update_hover_selection(game_state, ui, event.pos)
@@ -301,6 +411,12 @@ def main():
                                 dispatch_action(button['action'], game_state, ui, screen, button_click_sound)
                                 handled = True
                                 break
+                    elif event.button == 3:
+                        # 右键快捷返回/关闭: 复用各界面既有的 ESC 返回逻辑
+                        if should_right_click_back(game_state, combat_loop):
+                            pygame.event.post(pygame.event.Event(
+                                pygame.KEYDOWN, key=pygame.K_ESCAPE, mod=0, unicode='', scancode=41))
+                            handled = True
                     if not handled and combat_loop.is_in_battle_menu():
                         combat_loop.handle_event(event)
             elif event.type == pygame.MOUSEBUTTONUP:
@@ -1236,6 +1352,7 @@ def main():
                     elif event.key == pygame.K_s:
                         game_state.active_menu = 'player_status'
                         game_state.relic_overview_open = False
+                        game_state.status_equip_scroll = 0
                     elif event.key == pygame.K_c:
                         game_state.active_menu = 'crafting'
                         game_state.crafting_category = 'all'
@@ -1470,6 +1587,7 @@ def main():
         except Exception:
             pass
         ui.render(game_state, delta_time, fps)
+        update_pointer_cursor(ui, game_state, cursor_state)
         ui.draw_multiplayer_reconnect_overlay(game_state)
         sync_ime_candidate_rect(game_state, ui)
         ui.draw_button_feedback(getattr(ui, 'mouse_pos', None))

@@ -14,7 +14,7 @@ class ClassUIMixin:
         from data.classes import (ADVANCED_PCT_STATS, ADVANCED_STAT_LABELS)
 
         theme.draw_page_backdrop(self.screen, self.overlay, self.width, self.height,
-                                 tint=(12, 12, 26), alpha=212, glow=theme.PURPLE, glow_alpha=34)
+                                 tint=(24, 18, 13), alpha=212, glow=theme.PURPLE, glow_alpha=34)
 
         player = getattr(game_state, 'player', None)
         if player is None:
@@ -39,7 +39,7 @@ class ClassUIMixin:
         panel_y = max(int(self.height * 0.025), (footer_top - panel_h) // 2)
         panel_rect = pygame.Rect(panel_x, panel_y, panel_w, panel_h)
         theme.draw_card(self.screen, panel_rect, accent=theme.PURPLE, radius_px=theme.RADIUS_XL,
-                        fill=(21, 20, 38), shadow=True, scale=scale)
+                        fill=(34, 26, 20), shadow=True, scale=scale)
 
         # 标题与副标题
         title_surf = title_font.render("职业进阶", True, theme.FOREGROUND)
@@ -97,7 +97,7 @@ class ClassUIMixin:
 
         # 右侧信息卡片
         right_rect = pygame.Rect(right_x, content_top, right_w, content_h)
-        theme.draw_card(self.screen, right_rect, radius_px=theme.RADIUS_LG, fill=(17, 17, 32),
+        theme.draw_card(self.screen, right_rect, radius_px=theme.RADIUS_LG, fill=(30, 23, 17),
                         shadow=False)
 
         inner_pad_x = int(16 * scale)

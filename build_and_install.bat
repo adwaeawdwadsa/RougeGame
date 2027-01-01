@@ -34,7 +34,7 @@ echo   依赖检查完成.
 REM ------ Step 1: 转换图标 ------
 echo [1/4] 转换图标 (PNG -^> ICO)...
 python convert_icon.py
-if exist "assets\images\ui\icon.ico" (
+if exist "assets\images\ui\icons\icon.ico" (
     echo   图标转换成功.
 ) else (
     echo   [警告] 图标转换失败, 将使用默认图标.

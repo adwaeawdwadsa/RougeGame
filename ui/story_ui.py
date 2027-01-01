@@ -15,14 +15,14 @@ class StoryUIMixin:
         small_font = get_font('SMALL')
 
         theme.draw_page_backdrop(self.screen, self.overlay, self.width, self.height,
-                                 tint=(8, 8, 18), alpha=228, glow=(120, 96, 210), glow_alpha=30)
+                                 tint=(18, 13, 10), alpha=228, glow=(120, 96, 210), glow_alpha=30)
         footer_top = self.get_footer_top()
         panel_w = int(self.width * 0.78)
         panel_h = min(int(self.height * 0.68), max(int(self.height * 0.50), footer_top - int(self.height * 0.12)))
         # 面板在顶部与底部提示区之间垂直居中, 避免整体偏上
         panel_y = max(int(self.height * 0.04), (footer_top - panel_h) // 2)
         panel_rect = pygame.Rect((self.width - panel_w) // 2, panel_y, panel_w, panel_h)
-        theme.draw_card(self.screen, panel_rect, accent=theme.PURPLE, fill=(18, 18, 36),
+        theme.draw_card(self.screen, panel_rect, accent=theme.PURPLE, fill=(33, 25, 19),
                         radius_px=theme.RADIUS_LG, shadow=True, scale=scale)
         pad = int(panel_w * 0.06)
         title = chapter.get('title', '剧情')
@@ -65,7 +65,7 @@ class StoryUIMixin:
         tiny_font = get_font('TINY')
 
         theme.draw_page_backdrop(self.screen, self.overlay, self.width, self.height,
-                                 tint=(8, 10, 22), alpha=232, glow=(150, 120, 90), glow_alpha=28)
+                                 tint=(18, 13, 11), alpha=232, glow=(150, 120, 90), glow_alpha=28)
         title_surf = title_font.render("结局回廊", True, (240, 220, 180))
         theme.draw_title(self.screen, title_surf, (self.width // 2, int(self.height * 0.08)),
                          icon=getattr(self, 'explore_icons', {}).get('ending'))
@@ -84,7 +84,7 @@ class StoryUIMixin:
             is_unlocked = ending_id in unlocked
             accent = theme.GOLD if is_unlocked else theme.MUTED
             theme.draw_card(self.screen, rect, accent=accent,
-                            fill=(24, 22, 40) if is_unlocked else (18, 18, 28),
+                            fill=(38, 30, 24) if is_unlocked else (32, 24, 18),
                             radius_px=theme.RADIUS_LG, shadow=False, scale=scale)
             pad = int(14 * scale)
             name_color = (255, 220, 150) if is_unlocked else (160, 160, 180)

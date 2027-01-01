@@ -113,14 +113,14 @@ def _effect_trap(player, game_state):
     return f"队伍踩到了陷阱！{'；'.join(parts)}（HP不会归零）。"
 
 def _effect_item_find(player, game_state):
-    from items import drop_random_item, item_text_label
+    from items import drop_random_item, item_text_label, add_item_instance_to_inventory
     recipients, coop = _party_players(player, game_state)
     parts = []
     for recipient in recipients:
         item = drop_random_item(game_state.dungeon_floor,
                                 player_class=getattr(recipient, 'char_class', None))
         if item:
-            recipient.inventory.append(item)
+            add_item_instance_to_inventory(recipient, item)
             _notify_item(game_state, item)
             if coop:
                 parts.append(f"{getattr(recipient, 'name', '队员')} 获得 {item_text_label(item)}")
@@ -183,12 +183,12 @@ def _effect_merchant_buy(player, game_state):
     cost = 50 + game_state.dungeon_floor * 15
     if player.gold < cost:
         return f"你身上的金币不够（需要 {cost}，持有 {player.gold}），商人摇了摇头。"
-    from items import drop_random_item, item_text_label
+    from items import drop_random_item, item_text_label, add_item_instance_to_inventory
     item = drop_random_item(game_state.dungeon_floor, player_class=getattr(player, 'char_class', None))
     if not item:
         return "商人翻了翻包裹，没有找到合适的货物，只好作罢。"
     player.gold -= cost
-    player.inventory.append(item)
+    add_item_instance_to_inventory(player, item)
     _notify_item(game_state, item)
     return f"你花费 {cost} 金币购买了 {item_text_label(item)}！"
 
@@ -198,7 +198,7 @@ def _effect_merchant_decline(player, game_state):
 def _effect_cursed_chest_open(player, game_state):
     """诅咒宝箱：有概率出好东西，也有概率受伤（联机合作时全队共同结算）"""
     from items import (drop_random_item, get_random_item_by_rarity, create_item_instance,
-                       item_text_label, CLASS_ELEMENT_PREFERENCE)
+                       item_text_label, CLASS_ELEMENT_PREFERENCE, add_item_instance_to_inventory)
     recipients, coop = _party_players(player, game_state)
     roll = random.random()
     if roll < 0.55:
@@ -217,7 +217,7 @@ def _effect_cursed_chest_open(player, game_state):
                 item = drop_random_item(game_state.dungeon_floor, player_class=player_class)
             if not item:
                 continue
-            recipient.inventory.append(item)
+            add_item_instance_to_inventory(recipient, item)
             _notify_item(game_state, item)
             if coop:
                 parts.append(f"{getattr(recipient, 'name', '队员')} 获得 {item_text_label(item)}")
@@ -457,7 +457,7 @@ def _effect_old_mand_curse(player, game_state):
 def _effect_treasure_map_search(player, game_state):
     """藏宝图 - 按图索骥: 70% 找到宝物, 30% 遭遇假图陷阱（联机合作时全队共同结算）"""
     from items import (get_random_item_by_rarity, create_item_instance, item_text_label,
-                       CLASS_ELEMENT_PREFERENCE)
+                       CLASS_ELEMENT_PREFERENCE, add_item_instance_to_inventory)
     recipients, coop = _party_players(player, game_state)
     if random.random() < 0.7:
         rarity = random.choice(['rare', 'epic'])
@@ -471,7 +471,7 @@ def _effect_treasure_map_search(player, game_state):
                 item = create_item_instance(item_id,
                                             preferred_element=CLASS_ELEMENT_PREFERENCE.get(player_class))
             if item:
-                recipient.inventory.append(item)
+                add_item_instance_to_inventory(recipient, item)
                 _notify_item(game_state, item)
                 if coop:
                     parts.append(f"{getattr(recipient, 'name', '队员')} 获得 {item_text_label(item)}")
@@ -795,11 +795,11 @@ def _region_context(region_id):
 def _region_grant_material(recipient, game_state, material_id, quantity=1):
     if recipient is None or not material_id or quantity <= 0:
         return None
-    from items import create_item_instance, ITEMS
+    from items import create_item_instance, add_item_instance_to_inventory, ITEMS
     item = create_item_instance(material_id, quantity=quantity)
     if not hasattr(recipient, 'inventory') or recipient.inventory is None:
         recipient.inventory = []
-    recipient.inventory.append(item)
+    add_item_instance_to_inventory(recipient, item)
     _notify_item(game_state, item)
     return ITEMS.get(material_id, {}).get('name', material_id)
 
@@ -807,7 +807,7 @@ def _region_grant_material(recipient, game_state, material_id, quantity=1):
 def _region_grant_equipment(recipient, game_state, region_id, rarity='rare'):
     if recipient is None:
         return None
-    from items import generate_region_equipment
+    from items import generate_region_equipment, add_item_instance_to_inventory
     item = generate_region_equipment(game_state.dungeon_floor, region_id=region_id,
                                      rarity=rarity,
                                      player_class=getattr(recipient, 'char_class', None))
@@ -815,7 +815,7 @@ def _region_grant_equipment(recipient, game_state, region_id, rarity='rare'):
         return None
     if not hasattr(recipient, 'inventory') or recipient.inventory is None:
         recipient.inventory = []
-    recipient.inventory.append(item)
+    add_item_instance_to_inventory(recipient, item)
     _notify_item(game_state, item)
     return item
 

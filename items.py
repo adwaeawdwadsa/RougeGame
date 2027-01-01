@@ -118,18 +118,63 @@ def get_dismantle_essence(item):
     return base + bonus
 
 
+def add_item_instance_to_inventory(player, item):
+    """把已创建的物品实例放入背包。
+
+    非装备类(材料/消耗品/图纸等)按 id 与背包中同类条目合并数量, 实现同类堆叠;
+    装备保留独立实例(词条/强化不同), 始终新增条目。
+    """
+    if player is None or not isinstance(item, dict):
+        return None
+    inv = getattr(player, 'inventory', None)
+    if inv is None:
+        inv = []
+        player.inventory = inv
+    item_id = item.get('id')
+    qty = int(item.get('quantity', 1) or 1)
+    if item.get('type') != 'equipment' and item_id:
+        for existing in inv:
+            if (existing.get('type') != 'equipment'
+                    and existing.get('id') == item_id):
+                existing['quantity'] = int(existing.get('quantity', 1) or 1) + qty
+                return existing
+    inv.append(item)
+    return item
+
+
+def merge_inventory_stacks(player):
+    """合并背包中重复的可堆叠物品(旧存档/历史掉落产生的同名材料多堆)。
+
+    返回被合并掉的重复条目数。
+    """
+    inv = getattr(player, 'inventory', None)
+    if not inv:
+        return 0
+    seen = {}
+    kept = []
+    removed = 0
+    for it in inv:
+        if isinstance(it, dict) and it.get('type') != 'equipment' and it.get('id'):
+            first = seen.get(it['id'])
+            if first is not None:
+                first['quantity'] = int(first.get('quantity', 1) or 1) + int(it.get('quantity', 1) or 1)
+                removed += 1
+                continue
+            seen[it['id']] = it
+        kept.append(it)
+    if removed:
+        inv[:] = kept
+    return removed
+
+
 def add_item_to_inventory(player, item_id, quantity=1):
     """向背包添加物品; 可堆叠物品自动合并到已有条目。"""
     if quantity <= 0:
         return None
-    for existing in getattr(player, 'inventory', []):
-        if existing.get('id') == item_id and existing.get('type') != 'equipment':
-            existing['quantity'] = int(existing.get('quantity', 1)) + int(quantity)
-            return existing
     inst = create_item_instance(item_id, quantity=quantity)
     if inst:
-        player.inventory.append(inst)
-    return inst
+        return add_item_instance_to_inventory(player, inst)
+    return None
 
 
 def dismantle_item(player, item):

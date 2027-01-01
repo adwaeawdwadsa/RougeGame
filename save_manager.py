@@ -258,6 +258,12 @@ def load_game(game_state, slot_index):
         game_state._bind_player(player_or_msg, actor_id='player', make_local=True)
     else:
         game_state.player = player_or_msg
+    # 旧存档中同名材料/消耗品可能存在多个未堆叠条目, 读档时合并为同类堆叠
+    try:
+        from items import merge_inventory_stacks
+        merge_inventory_stacks(game_state.player)
+    except Exception:
+        pass
 
     # 战斗状态重置
     game_state.battle_active = False
@@ -532,6 +538,13 @@ def load_mp_game(game_state, slot_index):
         game_state._bind_player(player, actor_id=aid, make_local=(aid == local_id))
     if game_state.players.get(local_id) is not None:
         game_state.player = game_state.players[local_id]
+    # 旧存档中同名材料/消耗品可能存在多个未堆叠条目, 读档时合并为同类堆叠
+    try:
+        from items import merge_inventory_stacks
+        for _aid, _p in rebuilt:
+            merge_inventory_stacks(_p)
+    except Exception:
+        pass
 
     # 战斗/弹层状态重置，读档后回到探索状态
     game_state.battle_active = False

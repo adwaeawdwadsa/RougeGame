@@ -24,7 +24,7 @@ class GameUIMixin:
     def draw_room_select(self, game_state):
         """绘制房间选择界面"""
         theme.draw_page_backdrop(self.screen, self.overlay, self.width, self.height,
-                                 tint=(12, 14, 26), alpha=210, glow=(96, 78, 190), glow_alpha=32)
+                                 tint=(25, 19, 14), alpha=210, glow=(96, 78, 190), glow_alpha=32)
 
         title_font = get_font('TITLE')
         med_font = get_font('MEDIUM')
@@ -141,7 +141,7 @@ class GameUIMixin:
     def draw_random_event(self, game_state):
         """绘制随机事件界面"""
         theme.draw_page_backdrop(self.screen, self.overlay, self.width, self.height,
-                                 tint=(12, 12, 24), alpha=214, glow=(150, 118, 60), glow_alpha=30)
+                                 tint=(24, 17, 13), alpha=214, glow=(150, 118, 60), glow_alpha=30)
 
         title_font = get_font('TITLE')
         med_font = get_font('MEDIUM')
@@ -218,7 +218,7 @@ class GameUIMixin:
     def draw_random_event_result(self, game_state):
         """绘制随机事件结果确认界面（选择生效后停留，避免结果一闪而过）"""
         theme.draw_page_backdrop(self.screen, self.overlay, self.width, self.height,
-                                 tint=(12, 16, 22), alpha=214, glow=(70, 140, 110), glow_alpha=28)
+                                 tint=(26, 19, 14), alpha=214, glow=(70, 140, 110), glow_alpha=28)
 
         title_font = get_font('TITLE')
         med_font = get_font('MEDIUM')
@@ -270,7 +270,7 @@ class GameUIMixin:
     def draw_save_load_screen(self, game_state):
         """绘制存档/读档界面"""
         theme.draw_page_backdrop(self.screen, self.overlay, self.width, self.height,
-                                 tint=(11, 13, 24), alpha=212, glow=(96, 78, 190), glow_alpha=32)
+                                 tint=(24, 18, 13), alpha=212, glow=(96, 78, 190), glow_alpha=32)
 
         import save_manager
 
@@ -303,23 +303,36 @@ class GameUIMixin:
         panel_h = int(self.height * 0.7)
         panel_x = (self.width - panel_w) // 2
         panel_y = int(self.height * 0.15)
-        theme.draw_card(self.screen, pygame.Rect(panel_x, panel_y, panel_w, panel_h),
-                        accent=accent, radius_px=theme.RADIUS_LG)
+        panel_rect = pygame.Rect(panel_x, panel_y, panel_w, panel_h)
+        theme.draw_card(self.screen, panel_rect, accent=accent, radius_px=theme.RADIUS_LG)
+        # 内容内缩九宫格边框厚度, 避免存档行/底部按钮压在雕花边框上
+        edge_pad = theme.texture_pad(panel_rect, 'panel')
+        inner_x = panel_x + edge_pad
+        inner_y = panel_y + edge_pad
+        inner_w = panel_w - edge_pad * 2
+        inner_h = panel_h - edge_pad * 2
 
-        slot_h = int(panel_h * 0.18)
-        gap = int(panel_h * 0.02)
+        btn_h = max(int(34 * scale), med_font.get_height() + int(12 * scale))
+        btn_gap = int(12 * scale)
+        rows_top = inner_y + int(4 * scale)
+        rows_bottom = inner_y + inner_h - btn_h - btn_gap - int(4 * scale)
+        gap = int(8 * scale)
+        slot_h = max(int(56 * scale), (rows_bottom - rows_top - gap * 3) // 4)
 
         all_slots = [auto_info] + list(slots)
         slot_labels = ['自动存档', '槽位1', '槽位2', '槽位3']
         mouse = pygame.mouse.get_pos()
 
         for si, (slot_info, label) in enumerate(zip(all_slots, slot_labels)):
-            sy = panel_y + gap + si * (slot_h + gap)
+            sy = rows_top + si * (slot_h + gap)
             is_sel = (selected == -1 and si == 0) or (selected == si - 1 and si > 0)
-            slot_rect = pygame.Rect(panel_x + int(12 * scale), sy, panel_w - int(24 * scale), slot_h)
+            slot_rect = pygame.Rect(inner_x + int(4 * scale), sy, inner_w - int(8 * scale), slot_h)
             hover = slot_rect.collidepoint(mouse)
 
+            # 存档行用纯色卡片(面板贴图端帽会压住 70px 行高上的文字)
             theme.draw_card(self.screen, slot_rect, selected=is_sel, hover=hover, accent=accent,
+                            fill=(54, 44, 35) if is_sel else theme.CARD,
+                            border=accent if is_sel else (theme.BORDER_STRONG if hover else theme.BORDER),
                             radius_px=theme.RADIUS_MD, shadow=False)
 
             self.buttons.append({
@@ -329,8 +342,9 @@ class GameUIMixin:
 
             label_color = accent if is_sel else theme.FOREGROUND
             label_s = med_font.render(f"{'● ' if is_sel else ''}{label}", True, label_color)
-            label_y = sy + int(6 * scale)
-            self.screen.blit(label_s, (slot_rect.x + int(12 * scale), label_y))
+            label_y = sy + int(5 * scale)
+            text_x = slot_rect.x + int(12 * scale)
+            self.screen.blit(label_s, (text_x, label_y))
 
             if slot_info:
                 info_text = (f"等级 {slot_info['level']}  |  "
@@ -338,21 +352,20 @@ class GameUIMixin:
                              f"第{slot_info['floor']}层  |  "
                              f"金币{slot_info['gold']}  |  "
                              f"击杀{slot_info['kills']}")
-                info_y = label_y + med_font.get_height() + int(2 * scale)
+                info_y = label_y + med_font.get_height() + int(1 * scale)
                 info_s = small_font.render(info_text, True, theme.MUTED_FG)
-                self.screen.blit(info_s, (slot_rect.x + int(12 * scale), info_y))
+                self.screen.blit(info_s, (text_x, info_y))
 
                 time_text = f"保存于 {slot_info.get('saved_at', '未知时间')}"
-                time_y = info_y + small_font.get_height() + int(2 * scale)
+                time_y = info_y + small_font.get_height() + int(1 * scale)
                 time_s = small_font.render(time_text, True, theme.MUTED_FG)
-                self.screen.blit(time_s, (slot_rect.x + int(12 * scale), time_y))
+                self.screen.blit(time_s, (text_x, time_y))
             else:
                 theme.draw_badge(self.screen, (slot_rect.right - int(12 * scale), slot_rect.centery),
                                  "空槽位", variant='secondary', font=small_font, anchor='midright')
 
-        btn_y = panel_y + panel_h - int(panel_h * 0.12)
+        btn_y = inner_y + inner_h - btn_h - int(2 * scale)
         btn_w = int(panel_w * 0.3)
-        btn_h = int(panel_h * 0.08)
         btn_x = panel_x + (panel_w - btn_w) // 2
         btn_rect = pygame.Rect(btn_x, btn_y, btn_w, btn_h)
         theme.draw_button(self.screen, btn_rect, f"[Enter] {'保存' if is_save else '读取'}", med_font,
@@ -402,42 +415,55 @@ class GameUIMixin:
         panel_h = int(self.height * 0.68)
         panel_x = (self.width - panel_w) // 2
         panel_y = int(self.height * 0.17)
-        theme.draw_card(self.screen, pygame.Rect(panel_x, panel_y, panel_w, panel_h),
-                        accent=accent, radius_px=theme.RADIUS_LG)
+        panel_rect = pygame.Rect(panel_x, panel_y, panel_w, panel_h)
+        theme.draw_card(self.screen, panel_rect, accent=accent, radius_px=theme.RADIUS_LG)
+        # 内容内缩九宫格边框厚度, 避免存档行/底部按钮压在雕花边框上
+        edge_pad = theme.texture_pad(panel_rect, 'panel')
+        inner_x = panel_x + edge_pad
+        inner_y = panel_y + edge_pad
+        inner_w = panel_w - edge_pad * 2
+        inner_h = panel_h - edge_pad * 2
 
-        slot_h = int(panel_h * 0.20)
-        gap = int(panel_h * 0.03)
+        btn_h = max(int(34 * scale), med_font.get_height() + int(12 * scale))
+        btn_gap = int(12 * scale)
+        rows_top = inner_y + int(4 * scale)
+        rows_bottom = inner_y + inner_h - btn_h - btn_gap - int(4 * scale)
+        gap = int(8 * scale)
+        slot_h = max(int(56 * scale), (rows_bottom - rows_top - gap * 2) // 3)
         mouse = pygame.mouse.get_pos()
         slot_labels = ['联机槽位1', '联机槽位2', '联机槽位3']
         for si, slot_info in enumerate(slots):
-            sy = panel_y + gap + si * (slot_h + gap)
+            sy = rows_top + si * (slot_h + gap)
             is_sel = (selected == si)
-            slot_rect = pygame.Rect(panel_x + int(12 * scale), sy, panel_w - int(24 * scale), slot_h)
+            slot_rect = pygame.Rect(inner_x + int(4 * scale), sy, inner_w - int(8 * scale), slot_h)
             hover = slot_rect.collidepoint(mouse)
             theme.draw_card(self.screen, slot_rect, selected=is_sel, hover=hover, accent=accent,
+                            fill=(54, 44, 35) if is_sel else theme.CARD,
+                            border=accent if is_sel else (theme.BORDER_STRONG if hover else theme.BORDER),
                             radius_px=theme.RADIUS_MD, shadow=False)
             self.buttons.append({'action': f'slot_select_{si}', 'rect': slot_rect})
             label_color = accent if is_sel else theme.FOREGROUND
             label_s = med_font.render(f"{'● ' if is_sel else ''}{slot_labels[si]}", True, label_color)
-            label_y = sy + int(6 * scale)
-            self.screen.blit(label_s, (slot_rect.x + int(12 * scale), label_y))
+            label_y = sy + int(5 * scale)
+            text_x = slot_rect.x + int(12 * scale)
+            self.screen.blit(label_s, (text_x, label_y))
             theme.draw_badge(self.screen, (slot_rect.right - int(12 * scale), label_y + label_s.get_height() // 2),
                              "联机", variant='info', font=small_font, anchor='midright')
             if slot_info:
                 info_text = (f"队伍{slot_info['player_count']}人  |  房主 {slot_info['host_name']} "
                              f"Lv.{slot_info['level']} {slot_info.get('class_display_name') or slot_info['class_name']}  |  "
                              f"第{slot_info['floor']}层  |  金币{slot_info['gold']}  |  击杀{slot_info['kills']}")
-                info_y = label_y + med_font.get_height() + int(2 * scale)
+                info_y = label_y + med_font.get_height() + int(1 * scale)
                 info_s = small_font.render(
                     theme.truncate_text(info_text, small_font, slot_rect.width - int(24 * scale)),
                     True, theme.MUTED_FG)
-                self.screen.blit(info_s, (slot_rect.x + int(12 * scale), info_y))
+                self.screen.blit(info_s, (text_x, info_y))
                 time_text = f"保存于 {slot_info.get('saved_at', '未知时间')}"
                 if slot_info.get('recovered_from_backup'):
                     time_text += "（已从备份恢复）"
-                time_y = info_y + small_font.get_height() + int(2 * scale)
+                time_y = info_y + small_font.get_height() + int(1 * scale)
                 time_s = small_font.render(time_text, True, theme.MUTED_FG)
-                self.screen.blit(time_s, (slot_rect.x + int(12 * scale), time_y))
+                self.screen.blit(time_s, (text_x, time_y))
             else:
                 theme.draw_badge(self.screen, (slot_rect.right - int(12 * scale), slot_rect.centery),
                                  "空槽位", variant='secondary', font=small_font, anchor='midright')
@@ -446,9 +472,8 @@ class GameUIMixin:
         save_blocked = is_save and getattr(game_state, 'battle_active', False)
         load_empty = (not is_save) and current_slot is None
         enabled = not save_blocked and not load_empty
-        btn_y = panel_y + panel_h - int(panel_h * 0.12)
+        btn_y = inner_y + inner_h - btn_h - int(2 * scale)
         btn_w = int(panel_w * 0.38)
-        btn_h = int(panel_h * 0.09)
         btn_x = panel_x + (panel_w - btn_w) // 2
         btn_rect = pygame.Rect(btn_x, btn_y, btn_w, btn_h)
         theme.draw_button(self.screen, btn_rect, f"[Enter] {'保存' if is_save else '读取'}", med_font,

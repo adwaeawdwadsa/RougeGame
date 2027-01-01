@@ -307,11 +307,11 @@ def consume_materials(player, recipe):
 
 def refund_materials(player, recipe):
     """锻造失败时退还已消耗的材料。"""
-    from items import create_item_instance
+    from items import create_item_instance, add_item_instance_to_inventory
     for item_id, need in (recipe.get('materials') or {}).items():
         inst = create_item_instance(item_id, quantity=need)
         if inst:
-            player.inventory.append(inst)
+            add_item_instance_to_inventory(player, inst)
 
 
 def can_craft(recipe, player, floor=1):
@@ -348,9 +348,9 @@ def execute_craft(recipe, player, game_state):
     result_type = recipe.get('result_type', 'consumable')
     
     if result_type == 'consumable':
-        # 合成消耗品
+        # 合成消耗品(固定 id, 同名合成品按 id 堆叠)
         item = {
-            'id': f"crafted_{recipe['id']}_{random.randint(1000, 9999)}",
+            'id': f"crafted_{recipe['id']}",
             'name': recipe['result_name'],
             'type': 'consumable',
             'category': 'potion',
@@ -362,7 +362,8 @@ def execute_craft(recipe, player, game_state):
             'sell_price': max(1, recipe['cost_gold'] // 4),
             'quantity': 1,
         }
-        player.inventory.append(item)
+        from items import add_item_instance_to_inventory
+        item = add_item_instance_to_inventory(player, item)
         # 动态合成品不再注册进全局 ITEMS(避免表膨胀/ID碰撞/泄漏掉落池)
         from items import item_text_label
         return True, f"成功合成 {item_text_label(item)}！", (100, 255, 100)

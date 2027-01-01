@@ -95,15 +95,8 @@ def center_window(target_width=None, target_height=None):
         swp_no_size = 0x0001
         swp_no_zorder = 0x0004
         swp_no_activate = 0x0010
-        moved = user32.SetWindowPos(hwnd, None, x, y, 0, 0,
-                                    swp_no_size | swp_no_zorder | swp_no_activate)
-        if not moved:
-            try:
-                from pygame._sdl2.video import Window
-                sdl_window = Window.from_display_module()
-                sdl_window.position = (x + (outer_w - client_w) // 2, y + (outer_h - client_h))
-            except Exception:
-                pass
+        user32.SetWindowPos(hwnd, None, x, y, 0, 0,
+                            swp_no_size | swp_no_zorder | swp_no_activate)
     except Exception:
         pass
 

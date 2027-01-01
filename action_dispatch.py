@@ -158,7 +158,7 @@ def get_multiplayer_menu_options(game_state):
     ]
     if getattr(game_state, 'mp_saved_servers', None):
         options.append(('快速加入（上次服务器）', 'mp_quick_join', 'default'))
-    options.append(('返回主菜单', 'mp_back', 'ghost'))
+    options.append(('返回主菜单', 'mp_back', 'secondary'))
     return options
 
 
@@ -702,6 +702,7 @@ def _h_explore_status(game_state, ui, screen, sound):
     if not game_state.battle_active and game_state.state == 'game':
         game_state.active_menu = 'player_status'
         game_state.relic_overview_open = False
+        game_state.status_equip_scroll = 0
     return True
 
 
@@ -2465,6 +2466,7 @@ def _h_pause_menu(action, game_state, ui, screen, sound):
         game_state.state = 'game'
         game_state.active_menu = 'player_status'
         game_state.relic_overview_open = False
+        game_state.status_equip_scroll = 0
     elif option_key == 'player_list':
         game_state.previous_state = 'pause_menu'
         game_state.state = 'game'
@@ -3015,6 +3017,14 @@ def handle_mouse_wheel(game_state, ui, event):
         step = 60 if event.y < 0 else -60
         game_state.achievement_scroll = max(0, game_state.achievement_scroll + step)
 
+    elif game_state.state in ('game', 'pause_menu') and game_state.active_menu == 'player_status':
+        metrics = getattr(game_state, '_status_equip_metrics', None)
+        if metrics and metrics.get('max_scroll', 0) > 0:
+            step = max(24, int(metrics.get('step', 40)))
+            cur = int(getattr(game_state, 'status_equip_scroll', 0) or 0)
+            cur += -step if event.y > 0 else step
+            game_state.status_equip_scroll = max(0, min(metrics['max_scroll'], cur))
+
     elif game_state.state == 'game' and game_state.active_menu == 'crafting':
         from crafting import get_recipes_by_category
         recipes = get_recipes_by_category(game_state.crafting_category)
@@ -3022,3 +3032,30 @@ def handle_mouse_wheel(game_state, ui, event):
             delta = -1 if event.y > 0 else 1
             game_state.selected_craft_index = max(
                 0, min(len(recipes) - 1, game_state.selected_craft_index + delta))
+
+    elif game_state.state == 'game' and game_state.active_menu == 'bestiary':
+        delta = -1 if event.y > 0 else 1
+        game_state.bestiary_scroll = max(0, game_state.bestiary_scroll + delta)
+
+    elif game_state.state == 'inventory':
+        delta = -1 if event.y > 0 else 1
+        _change_inventory_page(game_state, delta)
+
+    elif game_state.state == 'shop':
+        tab = getattr(game_state, 'shop_tab', 'normal')
+        delta = -1 if event.y > 0 else 1
+        if tab == 'auction':
+            items = getattr(game_state, 'auction_items', None) or []
+            if items:
+                game_state.selected_auction_index = max(
+                    0, min(len(items) - 1, game_state.selected_auction_index + delta))
+        elif tab == 'blackmarket':
+            from auction import get_black_market_items
+            bm_items = get_black_market_items()
+            if bm_items:
+                game_state.selected_bm_index = max(
+                    0, min(len(bm_items) - 1, getattr(game_state, 'selected_bm_index', 0) + delta))
+        else:
+            total_slots = 24
+            total_pages = max(1, (len(getattr(game_state, 'shop_inventory', []) or []) + total_slots - 1) // total_slots)
+            game_state.shop_page = max(0, min(total_pages - 1, getattr(game_state, 'shop_page', 0) + delta))

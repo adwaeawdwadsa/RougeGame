@@ -18,6 +18,13 @@ ACH_VIEW_H_DEFAULT = 420
 _image_cache = {}
 
 
+def _tint_surface(surface, color):
+    """返回按 color 乘算染色后的贴图副本（保留 alpha 通道）。"""
+    tinted = surface.copy()
+    tinted.fill((color[0], color[1], color[2], 255), special_flags=pygame.BLEND_RGBA_MULT)
+    return tinted
+
+
 def _scale_cover(image, target_w, target_h):
     """等比缩放并居中裁剪, 使背景铺满目标尺寸且不拉伸变形。"""
     target_w = max(1, int(target_w))
@@ -194,24 +201,38 @@ class UIRenderer(BattleUIMixin, MenuUIMixin, InventoryUIMixin, ProgressUIMixin, 
         self._load_region_backgrounds()
 
         self.button_bg = None
-        button_path = os.path.join(PATHS['IMAGES'], 'ui', 'button.png')
+        button_path = os.path.join(PATHS['IMAGES'], 'ui', 'buttons', 'button.png')
         if os.path.exists(button_path):
             try:
                 self.button_bg = pygame.image.load(button_path).convert_alpha()
             except Exception as e:
                 print(f"加载按钮图失败: {e}")
 
-        # 主菜单棕金按钮（normal / hover / press 三态贴图，缺失时回退 shadcn 按钮）
+        # 主菜单按钮：优先 Burnblade 橙金横幅按钮（九宫格），缺失时回退旧棕金按钮
         self.btn_gold_rect = {}
-        for state_key, file_name in (('normal', 'btn_gold_rect_normal.png'),
-                                     ('hover', 'btn_gold_rect_hover.png'),
-                                     ('press', 'btn_gold_rect_press.png')):
-            gold_rect_path = os.path.join(PATHS['IMAGES'], 'ui', file_name)
-            if os.path.exists(gold_rect_path):
+        bb_loaded = False
+        for state_key, file_name in (('normal', 'bb_button.png'),
+                                     ('hover', 'bb_button_hover.png'),
+                                     ('press', 'bb_button_press.png')):
+            menu_btn_path = os.path.join(PATHS['IMAGES'], 'ui', 'buttons', file_name)
+            if os.path.exists(menu_btn_path):
                 try:
-                    self.btn_gold_rect[state_key] = pygame.image.load(gold_rect_path).convert_alpha()
+                    self.btn_gold_rect[state_key] = pygame.image.load(menu_btn_path).convert_alpha()
+                    bb_loaded = True
                 except Exception as e:
                     print(f"加载主菜单按钮图失败: {e}")
+        if bb_loaded:
+            self.btn_gold_rect['border'] = (112, 112, 56, 56)
+        else:
+            for state_key, file_name in (('normal', 'btn_gold_rect_normal.png'),
+                                         ('hover', 'btn_gold_rect_hover.png'),
+                                         ('press', 'btn_gold_rect_press.png')):
+                gold_rect_path = os.path.join(PATHS['IMAGES'], 'ui', 'buttons', file_name)
+                if os.path.exists(gold_rect_path):
+                    try:
+                        self.btn_gold_rect[state_key] = pygame.image.load(gold_rect_path).convert_alpha()
+                    except Exception as e:
+                        print(f"加载主菜单按钮图失败: {e}")
 
         # 主菜单选项左侧图标（纯图形素材，缺失时该选项不显示图标）
         self.menu_icons = {}
@@ -288,6 +309,10 @@ class UIRenderer(BattleUIMixin, MenuUIMixin, InventoryUIMixin, ProgressUIMixin, 
                 except Exception as e:
                     print(f"加载探索入口图标失败: {e}")
 
+        # Burnblade 界面贴图：加载并注册到主题层（缺失项自动回退纯色绘制）
+        self.bb_textures = {}
+        self._load_burnblade_textures()
+
         self.gold_icon = None
         gold_path = os.path.join(PATHS['IMAGES'], 'items', 'Money (2).png')
         if os.path.exists(gold_path):
@@ -296,154 +321,91 @@ class UIRenderer(BattleUIMixin, MenuUIMixin, InventoryUIMixin, ProgressUIMixin, 
             except Exception as e:
                 print(f"加载金币图失败: {e}")
 
-        self.equip_bg = None
-        equip_bg_path = os.path.join(PATHS['IMAGES'], 'ui', '00032.BMP')
-        if os.path.exists(equip_bg_path):
-            try:
-                self.equip_bg = pygame.image.load(equip_bg_path).convert_alpha()
-            except Exception as e:
-                print(f"加载装备界面背景图失败: {e}")
-
-        self.equip_slot_bg = None
-        equip_slot_path = os.path.join(PATHS['IMAGES'], 'ui', '00542.BMP')
-        if os.path.exists(equip_slot_path):
-            try:
-                self.equip_slot_bg = pygame.image.load(equip_slot_path)
-            except Exception as e:
-                print(f"加载装备格子背景图失败: {e}")
-
-        self.equip_close_btn = None
-        equip_close_path = os.path.join(PATHS['IMAGES'], 'ui', '00814.BMP')
-        if os.path.exists(equip_close_path):
-            try:
-                self.equip_close_btn = pygame.image.load(equip_close_path).convert_alpha()
-            except Exception as e:
-                print(f"加载状态界面关闭按钮图失败: {e}")
-
-        self.equip_border = None
-        equip_border_path = os.path.join(PATHS['IMAGES'], 'ui', '00483.BMP')
-        if os.path.exists(equip_border_path):
-            try:
-                self.equip_border = pygame.image.load(equip_border_path)
-            except Exception as e:
-                print(f"加载装备界面边框图失败: {e}")
-
-        self.status_bg_clean = None
-        status_bg_path = os.path.join(PATHS['IMAGES'], 'ui', 'status_bg_clean.png')
-        if os.path.exists(status_bg_path):
-            try:
-                self.status_bg_clean = pygame.image.load(status_bg_path).convert_alpha()
-            except Exception as e:
-                print(f"加载属性面板背景图失败: {e}")
-
-        self.attr_bg = None
-        attr_bg_path = os.path.join(PATHS['IMAGES'], 'ui', '01613.BMP')
-        if os.path.exists(attr_bg_path):
-            try:
-                self.attr_bg = pygame.image.load(attr_bg_path).convert_alpha()
-            except Exception as e:
-                print(f"加载属性文本框背景图失败: {e}")
-
-        self.status_equip_bg = None
-        status_equip_bg_path = os.path.join(PATHS['IMAGES'], 'ui', '03182.BMP')
-        if os.path.exists(status_equip_bg_path):
-            try:
-                self.status_equip_bg = pygame.image.load(status_equip_bg_path).convert_alpha()
-            except Exception as e:
-                print(f"加载装备属性文本框背景图失败: {e}")
-
-        self.pause_bg = None
-        pause_bg_path = os.path.join(PATHS['IMAGES'], 'ui', '00032.BMP')
-        if os.path.exists(pause_bg_path):
-            try:
-                self.pause_bg = pygame.image.load(pause_bg_path).convert_alpha()
-            except Exception as e:
-                print(f"加载暂停菜单背景图失败: {e}")
-
-        self.status_panel_frame = None
-        frame_path = os.path.join(PATHS['IMAGES'], 'ui', '00500.png')
-        if os.path.exists(frame_path):
-            try:
-                self.status_panel_frame = pygame.image.load(frame_path).convert_alpha()
-            except Exception as e:
-                print(f"加载状态面板边框图失败: {e}")
-
-        self.inv_filter_bg = None
-        inv_filter_path = os.path.join(PATHS['IMAGES'], 'ui', '03181.BMP')
-        if os.path.exists(inv_filter_path):
-            try:
-                self.inv_filter_bg = pygame.image.load(inv_filter_path)
-            except Exception as e:
-                print(f"加载背包筛选按钮图失败: {e}")
-
-        # 与装备槽位共用同一张格子纹理, 避免重复加载
-        self.inv_slot_bg = self.equip_slot_bg
-
-        self.inv_detail_bg = None
-        inv_detail_path = os.path.join(PATHS['IMAGES'], 'ui', '03182.BMP')
-        if os.path.exists(inv_detail_path):
-            try:
-                self.inv_detail_bg = pygame.image.load(inv_detail_path)
-            except Exception as e:
-                print(f"加载背包详情面板图失败: {e}")
-
-        self.inv_btn_left = None
-        inv_btn_left_path = os.path.join(PATHS['IMAGES'], 'ui', '03192.BMP')
-        if os.path.exists(inv_btn_left_path):
-            try:
-                self.inv_btn_left = pygame.image.load(inv_btn_left_path).convert_alpha()
-            except Exception as e:
-                print(f"加载背包左侧按钮图失败: {e}")
-
-        self.inv_btn_right = None
-        inv_btn_right_path = os.path.join(PATHS['IMAGES'], 'ui', '03193.BMP')
-        if os.path.exists(inv_btn_right_path):
-            try:
-                self.inv_btn_right = pygame.image.load(inv_btn_right_path).convert_alpha()
-            except Exception as e:
-                print(f"加载背包右侧按钮图失败: {e}")
-
-        self.gameover_panel_bg = None
-        gameover_panel_path = os.path.join(PATHS['IMAGES'], 'ui', '00235.BMP')
-        if os.path.exists(gameover_panel_path):
-            try:
-                self.gameover_panel_bg = pygame.image.load(gameover_panel_path)
-            except Exception as e:
-                print(f"加载游戏结束面板图失败: {e}")
-
-        self.gameover_btn_bg = None
-        gameover_btn_path = os.path.join(PATHS['IMAGES'], 'ui', '03192.BMP')
-        if os.path.exists(gameover_btn_path):
-            try:
-                self.gameover_btn_bg = pygame.image.load(gameover_btn_path)
-            except Exception as e:
-                print(f"加载游戏结束按钮图失败: {e}")
-
-        self.class_btn_bg = None
-        class_btn_path = os.path.join(PATHS['IMAGES'], 'ui', '00814.BMP')
-        if os.path.exists(class_btn_path):
-            try:
-                self.class_btn_bg = pygame.image.load(class_btn_path).convert_alpha()
-            except Exception as e:
-                print(f"加载职业选择按钮图失败: {e}")
-
-        self.class_card_bg = None
-        class_card_path = os.path.join(PATHS['IMAGES'], 'ui', '00380.BMP')
-        if os.path.exists(class_card_path):
-            try:
-                self.class_card_bg = pygame.image.load(class_card_path).convert_alpha()
-            except Exception as e:
-                print(f"加载职业卡片背景图失败: {e}")
-
-        self.class_attr_bg = None
-        class_attr_path = os.path.join(PATHS['IMAGES'], 'ui', '03182.BMP')
-        if os.path.exists(class_attr_path):
-            try:
-                self.class_attr_bg = pygame.image.load(class_attr_path).convert_alpha()
-            except Exception as e:
-                print(f"加载职业属性背景图失败: {e}")
-
         self.resize(self.width, self.height)
+
+    def _load_bb_image(self, subdir, filename):
+        path = os.path.join(PATHS['IMAGES'], 'ui', subdir, filename)
+        if not os.path.exists(path):
+            return None
+        try:
+            return pygame.image.load(path).convert_alpha()
+        except Exception as e:
+            print(f"加载界面贴图失败({filename}): {e}")
+            return None
+
+    def _load_burnblade_textures(self):
+        """加载 Burnblade 界面贴图并注册到 theme（九宫格面板/按钮/输入框/格子等）。"""
+        from . import theme
+
+        def states(prefix, border, tint=None):
+            imgs = {}
+            for key, suffix in (('normal', ''), ('hover', '_hover'), ('press', '_press')):
+                img = self._load_bb_image('buttons', f'{prefix}{suffix}.png')
+                if img is not None:
+                    imgs[key] = _tint_surface(img, tint) if tint else img
+            if not imgs:
+                return None
+            return {'states': imgs, 'border': border}
+
+        def single(subdir, filename, border):
+            img = self._load_bb_image(subdir, filename)
+            if img is None:
+                return None
+            return {'image': img, 'border': border}
+
+        textures = {}
+        # 三态按钮（346x130）：灰=次要/描边，橙=主要/金色，绿=成功，红=危险（橙贴图染红）
+        # 边距只取圆角发光边框本体(32/24)，避免大端帽挤压按钮中段导致文字超宽回退纯色
+        btn_border = (32, 32, 24, 24)
+        # 紧凑边距: 上下仅取边框发光本体(8px), 保证 25~50px 高的小按钮仍保留中段填充区
+        btn_border_compact = (16, 16, 8, 8)
+        for key, prefix in (('btn_gray', 'bb_button_gray'), ('btn_green', 'bb_button_green'),
+                            ('btn_orange', 'bb_button_orange')):
+            entry = states(prefix, btn_border)
+            if entry:
+                entry['border_compact'] = btn_border_compact
+                textures[key] = entry
+        red = states('bb_button_orange', btn_border, tint=(255, 118, 112))
+        if red:
+            red['border_compact'] = btn_border_compact
+            textures['btn_red'] = red
+        # 面板 / 对话框 / 全屏窗口边框
+        panel = single('panels', 'bb_window_clean_container.png', (32, 32, 32, 32))
+        if panel:
+            textures['panel'] = panel
+        dialog = single('panels', 'bb_cc_small_window.png', (34, 34, 32, 32))
+        if dialog:
+            textures['dialog'] = dialog
+        window_full = single('panels', 'bb_c_full.png', (44, 44, 44, 44))
+        if window_full:
+            textures['window_full'] = window_full
+        # 输入框与物品格
+        inp = single('frames', 'bb_text_input.png', (20, 20, 16, 16))
+        if inp:
+            textures['input'] = inp
+        # 格子底图选用无内嵌方框的 bb_mab_shortcut，叠加品质边框后更干净
+        slot = single('slots', 'bb_mab_shortcut.png', (20, 20, 20, 20))
+        if slot:
+            textures['slot'] = slot
+        for rarity, name in (('gray', 'bb_cw_item_border_gray.png'),
+                             ('green', 'bb_cw_item_border_green.png'),
+                             ('blue', 'bb_cw_item_border_blue.png'),
+                             ('purple', 'bb_cw_item_border_purple.png')):
+            border = single('slots', name, (12, 12, 12, 12))
+            if border:
+                textures[f'slot_border_{rarity}'] = border
+        # 稀有度分级物品框(自带底图与彩色边框): 按物品稀有度整图缩放绘制
+        for rarity in ('common', 'uncommon', 'rare', 'epic', 'legendary', 'divine'):
+            frame = single('slots', f'rarity_frame_{rarity}.png', (0, 0, 0, 0))
+            if frame:
+                textures[f'slot_frame_{rarity}'] = frame
+        # 底部行动栏
+        bar_actions = single('buttons', 'bb_container_actions_bar_frame.png', (110, 110, 22, 22))
+        if bar_actions:
+            textures['bar_actions'] = bar_actions
+
+        self.bb_textures = textures
+        theme.register_textures(textures)
 
     def resize(self, width, height):
         """重新计算布局"""
@@ -617,10 +579,14 @@ class UIRenderer(BattleUIMixin, MenuUIMixin, InventoryUIMixin, ProgressUIMixin, 
             if remain < 600:
                 alpha = max(20, int(255 * remain / 600))
             surf = pygame.Surface((width, row_h), pygame.SRCALPHA)
-            surf.fill((30, 28, 55, int(235 * alpha / 255)))
+            surf.fill((40, 32, 26, int(238 * alpha / 255)))
             pygame.draw.rect(surf, (color[0], color[1], color[2], alpha),
-                             (0, 0, width, row_h), 2)
+                             (0, 0, width, row_h), 1)
+            # 左侧彩色提示条，与暖色底形成层次
+            bar_w = max(3, int(self.width * 0.004))
+            pygame.draw.rect(surf, (color[0], color[1], color[2], alpha), (0, 0, bar_w, row_h))
             self.screen.blit(surf, (right - width, y))
+            text_x = right - width + bar_w + int(self.width * 0.006)
 
             def _blit_alpha(surface, x, y):
                 if alpha >= 255:
@@ -633,10 +599,10 @@ class UIRenderer(BattleUIMixin, MenuUIMixin, InventoryUIMixin, ProgressUIMixin, 
                 self.screen.blit(tmp, (x, y))
 
             title_text = med.render(f"★ {toast['title']}", True, color)
-            _blit_alpha(title_text, right - width + 10, y + 4)
+            _blit_alpha(title_text, text_x, y + 4)
             if toast.get('subtitle'):
                 sub = small.render(toast['subtitle'], True, COLORS['LIGHT_GRAY'])
-                _blit_alpha(sub, right - width + 10, y + 4 + title_text.get_height() + 2)
+                _blit_alpha(sub, text_x, y + 4 + title_text.get_height() + 2)
 
     def draw_close_button(self, action, label="关闭 [ESC]", font_key='SMALL'):
         """右下角统一关闭按钮: 尺寸随字体缩放, 避免文字溢出或压住底部提示行。"""
@@ -802,6 +768,13 @@ class UIRenderer(BattleUIMixin, MenuUIMixin, InventoryUIMixin, ProgressUIMixin, 
         if game_state.state == 'main_menu':
             self.draw_main_menu(game_state.main_menu_selection, game_state)
             return
+
+        # 这些全屏页面只在半透明遮罩上作画, 先铺底图避免上一屏内容透出形成残影
+        if game_state.state in ('tutorial', 'help', 'settings', 'class_select', 'ending'):
+            if getattr(self, 'main_menu_bg_scaled', None) is not None:
+                self.screen.blit(self.main_menu_bg_scaled, (0, 0))
+            else:
+                self.screen.fill(COLORS['BG_COLOR'])
 
         if game_state.state == 'tutorial':
             self.draw_tutorial(game_state)

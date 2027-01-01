@@ -121,6 +121,33 @@ class BestiaryMergeTests(unittest.TestCase):
         self.assertNotIn('BOSS - 巨龙', saved['bosses'])
         self.assertEqual(saved.get('rewards_claimed'), ['10'])
 
+    def test_legacy_bestiary_raw_asset_names_migrated(self):
+        legacy = {
+            'enemies': {
+                'formunknown1': {'count': 3, 'first_floor': 2, 'last_floor': 5},
+                'page256': {'count': 1, 'first_floor': 4, 'last_floor': 4},
+                '未知形态·甲': {'count': 2, 'first_floor': 1, 'last_floor': 3},
+            },
+            'bosses': {},
+            'items': {},
+            'rewards_claimed': [],
+        }
+        with open(bestiary.BESTIARY_FILE, 'w', encoding='utf-8') as f:
+            json.dump(legacy, f, ensure_ascii=False)
+        bm = BestiaryManager()
+        self.assertEqual(set(bm.enemies_encountered.keys()), {'未知形态·甲', '书页·丙'})
+        merged = bm.enemies_encountered['未知形态·甲']
+        self.assertEqual(merged['count'], 5)
+        self.assertEqual(merged['first_floor'], 1)
+        self.assertEqual(merged['last_floor'], 5)
+        self.assertTrue(bm._dirty)
+
+    def test_enemy_config_has_no_raw_asset_names(self):
+        from character import ENEMY_CONFIG
+        leaked = [k for k, cfg in ENEMY_CONFIG.items()
+                  if cfg.get('name') and cfg.get('name') == k]
+        self.assertEqual(leaked, [])
+
     def test_listener_records_merged_variants_and_item_name_fallback(self):
         bm = BestiaryManager()
         listener = make_bestiary_listener(bm)

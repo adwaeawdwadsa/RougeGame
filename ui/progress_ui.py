@@ -19,7 +19,7 @@ class ProgressUIMixin:
 
         scale = get_ui_scale()
         theme.draw_page_backdrop(self.screen, self.overlay, self.width, self.height,
-                                 tint=(14, 10, 26), alpha=226, glow=(170, 90, 150), glow_alpha=34)
+                                 tint=(26, 18, 13), alpha=226, glow=(170, 90, 150), glow_alpha=34)
 
         title_font = get_font('TITLE')
         font = get_font('MEDIUM')
@@ -37,23 +37,25 @@ class ProgressUIMixin:
         panel_rect = pygame.Rect(int(self.width * 0.06), title_rect.bottom + int(8 * scale),
                                  int(self.width * 0.88), self.get_footer_top() - title_rect.bottom - int(14 * scale))
         theme.draw_card(self.screen, panel_rect, radius_px=theme.RADIUS_LG, shadow=False)
+        # 内容内缩九宫格边框厚度, 避免说明文字/列表压在雕花边框上
+        edge_pad = theme.texture_pad(panel_rect, 'panel')
 
         rebirth_count = getattr(game_state, 'rebirth_count', 0)
         rebirth_points = getattr(game_state, 'rebirth_points', 0)
         perks = getattr(game_state, 'rebirth_perks', {})
 
-        left_x = int(self.width * 0.10)
-        info_y = title_rect.bottom + int(10 * scale)
+        left_x = max(int(self.width * 0.10), panel_rect.x + edge_pad + int(8 * scale))
+        info_y = panel_rect.y + edge_pad + int(4 * scale)
         info_lines = [
             f"转生次数: {rebirth_count}",
             f"可用转生点: {rebirth_points}",
             f"当前层数: {game_state.dungeon_floor} (需{REBIRTH_MIN_FLOOR}层可转生)",
         ]
-        info_step = font.get_height() + int(3 * scale)
+        info_step = font.get_height() + int(1 * scale)
         for i, line in enumerate(info_lines):
             s = font.render(line, True, COLORS['WHITE'])
             self.screen.blit(s, (left_x, info_y + i * info_step))
-        y_cursor = info_y + len(info_lines) * info_step + int(4 * scale)
+        y_cursor = info_y + len(info_lines) * info_step + int(2 * scale)
 
         can_reb = can_rebirth(game_state)
         points = calculate_rebirth_points(game_state) if can_reb else 0
@@ -67,7 +69,7 @@ class ProgressUIMixin:
         # 转生解锁内容展示
         unlocked = get_unlocked_content(game_state)
         next_unlock = get_next_unlock(game_state)
-        small_step = small_font.get_height() + 2
+        small_step = small_font.get_height() + 1
         if unlocked:
             unlock_title = small_font.render("已解锁内容:", True, (100, 255, 180))
             self.screen.blit(unlock_title, (left_x, y_cursor))
@@ -86,11 +88,13 @@ class ProgressUIMixin:
         perk_title_y = y_cursor + int(4 * scale)
         self.screen.blit(perk_title, (left_x, perk_title_y))
 
-        list_y = perk_title_y + font.get_height() + int(6 * scale)
-        list_bottom = self.get_footer_top() - int(8 * scale)
-        row_h = max(int(font.get_height() + 12 * scale),
+        list_y = perk_title_y + font.get_height() + int(4 * scale)
+        list_bottom = panel_rect.bottom - edge_pad - int(2 * scale)
+        row_h = max(int(font.get_height() + 8 * scale),
                     min(int(self.height * 0.06), (list_bottom - list_y) // max(1, len(REBIRTH_PERKS))))
         row_bg_h = row_h - max(2, int(4 * scale))
+        row_x = panel_rect.x + edge_pad + int(6 * scale)
+        row_w = panel_rect.width - (edge_pad + int(6 * scale)) * 2
         for i, perk in enumerate(REBIRTH_PERKS):
             y = list_y + i * row_h
             if y + row_bg_h > list_bottom:
@@ -100,8 +104,8 @@ class ProgressUIMixin:
             maxed = level >= perk['max_level']
             can_buy = not maxed and rebirth_points >= perk['cost']
 
-            theme.draw_card(self.screen, pygame.Rect(int(self.width * 0.08), y, int(self.width * 0.84), row_bg_h),
-                            fill=(40, 30, 56) if can_buy else theme.MUTED,
+            theme.draw_card(self.screen, pygame.Rect(row_x, y, row_w, row_bg_h),
+                            fill=(51, 40, 31) if can_buy else theme.MUTED,
                             border=theme.PURPLE if can_buy else theme.BORDER,
                             radius_px=theme.RADIUS_MD, shadow=False)
 
@@ -130,7 +134,7 @@ class ProgressUIMixin:
         """绘制图鉴界面"""
         scale = get_ui_scale()
         theme.draw_page_backdrop(self.screen, self.overlay, self.width, self.height,
-                                 tint=(12, 12, 26), alpha=214, glow=(120, 84, 190), glow_alpha=34)
+                                 tint=(24, 18, 13), alpha=214, glow=(120, 84, 190), glow_alpha=34)
 
         from bestiary import BestiaryManager
 
@@ -263,7 +267,7 @@ class ProgressUIMixin:
                 if iy < list_y or iy + item_h > list_y + list_h:
                     continue
                 recorded = bool(data.get('recorded', True))
-                row_bc = theme.BORDER if recorded else (70, 65, 90)
+                row_bc = theme.BORDER if recorded else (90, 71, 55)
                 theme.draw_card(self.screen, pygame.Rect(int(self.width * 0.1), iy, int(self.width * 0.8), item_h),
                                 fill=theme.CARD if recorded else theme.MUTED, border=row_bc,
                                 radius_px=theme.RADIUS_MD, shadow=False)
@@ -339,7 +343,7 @@ class ProgressUIMixin:
                 recorded = bool(data.get('recorded', True))
                 rarity = data.get('rarity', 'common')
                 rcolor = ITEM_RARITY.get(rarity, {}).get('color', (255, 255, 255))
-                row_bc = rcolor if recorded else (70, 65, 90)
+                row_bc = rcolor if recorded else (90, 71, 55)
                 theme.draw_card(self.screen, pygame.Rect(int(self.width * 0.1), iy, int(self.width * 0.8), item_h),
                                 fill=theme.CARD if recorded else theme.MUTED, border=row_bc,
                                 radius_px=theme.RADIUS_MD, shadow=False)
@@ -385,7 +389,7 @@ class ProgressUIMixin:
         """绘制锻造/合成界面"""
         scale = get_ui_scale()
         theme.draw_page_backdrop(self.screen, self.overlay, self.width, self.height,
-                                 tint=(14, 12, 18), alpha=214, glow=(150, 110, 60), glow_alpha=30)
+                                 tint=(26, 19, 13), alpha=214, glow=(150, 110, 60), glow_alpha=30)
 
         from crafting import get_recipes_by_category, CRAFTING_RECIPES
 
@@ -410,10 +414,11 @@ class ProgressUIMixin:
         tab_y = int(self.height * 0.14)
         tab_x = int(self.width * 0.04)
         mouse = pygame.mouse.get_pos()
+        tab_h = max(int(30 * scale), small_font.get_height() + int(12 * scale))
         for ci, (cat_key, cat_name) in enumerate(cats):
             tx = tab_x + ci * int(self.width * 0.12)
             is_active = (game_state.crafting_category == cat_key)
-            tab_rect = pygame.Rect(tx, tab_y, int(self.width * 0.11), int(self.height * 0.04))
+            tab_rect = pygame.Rect(tx, tab_y, int(self.width * 0.11), tab_h)
             theme.draw_button(self.screen, tab_rect, cat_name, small_font,
                               variant='gold' if is_active else 'secondary',
                               selected=is_active, hover=tab_rect.collidepoint(mouse),
@@ -445,10 +450,17 @@ class ProgressUIMixin:
             can_afford = craft_ok
 
             row_rect = pygame.Rect(int(self.width * 0.04), iy, int(self.width * 0.92), item_h)
+            # 配方行用纯色暖调卡片(面板贴图端帽会压住 48px 行高上的标题/说明文字)
+            if can_afford:
+                row_fill = (60, 46, 33) if is_sel else theme.CARD
+                row_border = theme.GOLD if is_sel else theme.BORDER
+            else:
+                row_fill = (54, 34, 36)
+                row_border = theme.DESTRUCTIVE
             theme.draw_card(self.screen, row_rect, selected=is_sel,
+                            hover=row_rect.collidepoint(mouse),
                             accent=theme.GOLD if is_sel else None,
-                            fill=(54, 34, 36) if not can_afford else None,
-                            border=theme.DESTRUCTIVE if not can_afford else None,
+                            fill=row_fill, border=row_border,
                             radius_px=theme.RADIUS_MD, shadow=False)
 
             self.buttons.append({'action': f'craft_select_{ri}', 'rect': row_rect})
@@ -502,7 +514,7 @@ class ProgressUIMixin:
         """绘制天赋界面"""
         scale = get_ui_scale()
         theme.draw_page_backdrop(self.screen, self.overlay, self.width, self.height,
-                                 tint=(11, 12, 24), alpha=224, glow=(96, 78, 190), glow_alpha=32)
+                                 tint=(22, 17, 12), alpha=224, glow=(96, 78, 190), glow_alpha=32)
 
         from talents import (TALENT_TREES, TALENT_PCT_STATS, get_reset_cost,
                              get_talent_unlock_info, get_branch_invested_points,
@@ -573,6 +585,17 @@ class ProgressUIMixin:
             bcolor = branch['color']
             is_selected = (ci == getattr(game_state, 'talent_branch_index', 0))
 
+            num_talents = len(branch['talents'])
+            branch_invested = get_branch_invested_points(learned, bkey)
+            num_slots = num_talents + (1 if branch.get('ultimate') else 0)
+            bg_h = (cards_top - top_y) + num_slots * card_h + (num_slots - 1) * card_gap + int(6 * scale)
+            bg_rect = pygame.Rect(bx, top_y - int(2 * scale), col_width, bg_h)
+            theme.draw_card(self.screen, bg_rect, selected=is_selected,
+                            hover=bg_rect.collidepoint(mouse_pos),
+                            fill=(bcolor[0] // 8, bcolor[1] // 8, bcolor[2] // 8),
+                            border=bcolor, radius_px=theme.RADIUS_LG, shadow=False)
+
+            # 系标题在列背景之后绘制, 避免被不透明列背景遮挡
             btitle = f"{branch['icon']} {branch['name']}"
             btitle_surf = medium_font.render(btitle, True, bcolor)
             if btitle_surf.get_width() > col_width:
@@ -586,18 +609,10 @@ class ProgressUIMixin:
                 'action': f'talent_branch_{ci}',
                 'rect': pygame.Rect(bx, top_y - 4, col_width, int(self.height * 0.04)),
             })
-
-            num_talents = len(branch['talents'])
-            branch_invested = get_branch_invested_points(learned, bkey)
-            num_slots = num_talents + (1 if branch.get('ultimate') else 0)
-            bg_h = (cards_top - top_y) + num_slots * card_h + (num_slots - 1) * card_gap + int(6 * scale)
-            bg_rect = pygame.Rect(bx, top_y - int(2 * scale), col_width, bg_h)
-            theme.draw_card(self.screen, bg_rect, selected=is_selected,
-                            fill=(bcolor[0] // 8, bcolor[1] // 8, bcolor[2] // 8),
-                            border=bcolor, radius_px=theme.RADIUS_LG, shadow=False)
             if is_selected:
                 indicator = small_font.render("▼", True, COLORS['GOLD'])
-                self.screen.blit(indicator, (bx + col_width // 2 - indicator.get_width() // 2, top_y + int(self.height * 0.035)))
+                ind_y = top_y + (branch_title_h - indicator.get_height()) // 2
+                self.screen.blit(indicator, (bx + col_width - indicator.get_width() - int(8 * scale), ind_y))
 
             slots = [(ti, t, False) for ti, t in enumerate(branch['talents'])]
             if branch.get('ultimate'):
@@ -817,7 +832,7 @@ class ProgressUIMixin:
         ACH_CARD_SEP_X = 15
 
         theme.draw_page_backdrop(self.screen, self.overlay, self.width, self.height,
-                                 tint=(13, 12, 20), alpha=214, glow=(150, 118, 60), glow_alpha=30)
+                                 tint=(25, 18, 13), alpha=214, glow=(150, 118, 60), glow_alpha=30)
 
         title_font = get_font('TITLE')
         med_font = get_font('MEDIUM')
@@ -947,6 +962,7 @@ class ProgressUIMixin:
 
             card_rect = pygame.Rect(cx, cy, card_w, card_h)
             theme.draw_card(self.screen, card_rect, selected=is_sel,
+                            hover=card_rect.collidepoint(mouse),
                             fill=card_color, border=border_color,
                             accent=theme.GOLD if is_unlocked else None,
                             radius_px=theme.RADIUS_MD, shadow=False)
@@ -1036,21 +1052,23 @@ class ProgressUIMixin:
         if not player:
             return
         class_name = player.get_class_display_name() if hasattr(player, 'get_class_display_name') else getattr(player, 'char_class', '')
+        edge_pad = theme.texture_pad(pygame.Rect(panel_x, panel_y, panel_w, panel_h), 'panel')
+        inner_pad = edge_pad + int(8 * scale)
         header_h = med_font.get_height() + int(12 * scale)
-        header = med_font.render(f"角色详细属性  -  {class_name}  Lv.{player.level}", True, COLORS['GOLD'])
-        self.screen.blit(header, (panel_x + int(22 * scale), panel_y + int(12 * scale)))
-        sep_y = panel_y + header_h + int(4 * scale)
-        pygame.draw.line(self.screen, COLORS['GOLD'],
-                         (panel_x + 20, sep_y), (panel_x + panel_w - 20, sep_y), 1)
+        header = med_font.render(f"角色详细属性  -  {class_name}  Lv.{player.level}", True, theme.GOLD)
+        self.screen.blit(header, (panel_x + inner_pad, panel_y + edge_pad + int(4 * scale)))
+        sep_y = panel_y + edge_pad + header_h
+        pygame.draw.line(self.screen, theme.BORDER,
+                         (panel_x + inner_pad, sep_y), (panel_x + panel_w - inner_pad, sep_y), 1)
 
         groups = player.get_detailed_stat_groups() if hasattr(player, 'get_detailed_stat_groups') else []
         if not groups:
             return
 
-        content_x = panel_x + int(20 * scale)
-        content_w = panel_w - int(40 * scale)
-        content_top = sep_y + int(10 * scale)
-        content_bottom = panel_y + panel_h - int(12 * scale)
+        content_x = panel_x + inner_pad
+        content_w = panel_w - inner_pad * 2
+        content_top = sep_y + int(8 * scale)
+        content_bottom = panel_y + panel_h - edge_pad - int(6 * scale)
         cols = len(groups)
         gap = int(14 * scale)
         col_w = (content_w - gap * (cols - 1)) // cols
@@ -1063,19 +1081,17 @@ class ProgressUIMixin:
             row_font = tiny_font
             row_h = min(tiny_font.get_height() + int(4 * scale), avail_rows_h // max(1, max_rows))
         row_h = max(row_h, row_font.get_height())
-        group_title_colors = [COLORS['GOLD'], COLORS['ORANGE'], COLORS['CYAN']]
+        group_title_colors = [theme.GOLD, theme.WARNING, theme.INFO]
 
         for gi, (title, rows) in enumerate(groups):
             col_x = content_x + gi * (col_w + gap)
             col_h = content_bottom - content_top
-            col_bg = pygame.Surface((col_w, col_h), pygame.SRCALPHA)
-            col_bg.fill((24, 20, 38, 205))
-            self.screen.blit(col_bg, (col_x, content_top))
+            theme.draw_card(self.screen, pygame.Rect(col_x, content_top, col_w, col_h),
+                            fill=theme.CARD_ELEVATED, border=theme.BORDER,
+                            radius_px=theme.RADIUS_LG, shadow=False, scale=scale)
             title_color = group_title_colors[gi % len(group_title_colors)]
-            pygame.draw.rect(self.screen, title_color, (col_x, content_top, col_w, group_title_h), 1)
-            title_surf = med_font.render(title, True, title_color)
-            self.screen.blit(title_surf, title_surf.get_rect(
-                midleft=(col_x + int(10 * scale), content_top + group_title_h // 2)))
+            theme.draw_section_header(self.screen, col_x + int(12 * scale), content_top + int(6 * scale),
+                                      title, med_font, accent=title_color)
 
             y = content_top + group_title_h + int(4 * scale)
             for ri, (label, value) in enumerate(rows):
@@ -1092,7 +1108,7 @@ class ProgressUIMixin:
                     while value_text and row_font.size(value_text + ell)[0] > value_max_w:
                         value_text = value_text[:-1]
                     value_text = (value_text + ell) if value_text else ell
-                value_surf = row_font.render(value_text, True, COLORS['WHITE'])
+                value_surf = row_font.render(value_text, True, theme.FOREGROUND)
                 # 长标签在列宽不足时截断, 避免与右侧数值叠字
                 label_max_w = max(1, col_w - int(20 * scale) - value_surf.get_width() - int(6 * scale))
                 label_text = label
@@ -1101,7 +1117,7 @@ class ProgressUIMixin:
                     while label_text and row_font.size(label_text + ell)[0] > label_max_w:
                         label_text = label_text[:-1]
                     label_text = (label_text + ell) if label_text else ell
-                label_surf = row_font.render(label_text, True, COLORS['LIGHT_GRAY'])
+                label_surf = row_font.render(label_text, True, theme.MUTED_FG)
                 cy = y + row_h // 2
                 self.screen.blit(label_surf, label_surf.get_rect(midleft=(col_x + int(10 * scale), cy)))
                 self.screen.blit(value_surf, value_surf.get_rect(midright=(col_x + col_w - int(10 * scale), cy)))
@@ -1138,19 +1154,11 @@ class ProgressUIMixin:
                           accent=theme.GOLD, radius_px=theme.RADIUS_MD)
         self.buttons.append({'action': 'toggle_status_detail', 'rect': toggle_rect})
 
-        close_btn_img = self.equip_close_btn
         close_btn_rect = pygame.Rect(close_btn_x, close_btn_y, close_btn_w, close_btn_h)
-        if close_btn_img:
-            close_btn_img = pygame.transform.scale(close_btn_img, (close_btn_w, close_btn_h))
-            self.screen.blit(close_btn_img, (close_btn_x, close_btn_y))
-        else:
-            theme.draw_button(self.screen, close_btn_rect, "关闭 [ESC]", med_font, variant='gold',
-                              hover=close_btn_rect.collidepoint(pygame.mouse.get_pos()),
-                              radius_px=theme.RADIUS_MD)
+        close_hover = close_btn_rect.collidepoint(pygame.mouse.get_pos())
+        theme.draw_button(self.screen, close_btn_rect, "关闭 [ESC]", med_font, variant='gold',
+                          hover=close_hover, radius_px=theme.RADIUS_MD, scale=scale)
         self.buttons.append({'action': 'close_player_status', 'rect': close_btn_rect})
-        if close_btn_img:
-            close_s = med_font.render("关闭 [ESC]", True, COLORS['WHITE'])
-            self.screen.blit(close_s, close_s.get_rect(center=(close_btn_x + close_btn_w // 2, close_btn_y + close_btn_h // 2)))
 
     def _get_relic_icon_surface(self, path):
         """加载并缓存遗物图标，加载失败返回 None 由界面回退为符号占位。"""
@@ -1192,7 +1200,7 @@ class ProgressUIMixin:
         from relics import MAX_RELICS, get_relic_slots, get_active_resonances
 
         theme.draw_page_backdrop(self.screen, self.overlay, self.width, self.height,
-                                 tint=(12, 10, 24), alpha=228, glow=(150, 110, 220), glow_alpha=32)
+                                 tint=(24, 17, 12), alpha=228, glow=(150, 110, 220), glow_alpha=32)
         title_font = get_font('TITLE')
         med_font = get_font('MEDIUM')
         small_font = get_font('SMALL')
@@ -1223,7 +1231,7 @@ class ProgressUIMixin:
         footer_top = self.get_footer_top()
         panel_bottom = footer_top - int(10 * scale)
         panel_rect = pygame.Rect(panel_x, panel_top, panel_w, max(int(120 * scale), panel_bottom - panel_top))
-        theme.draw_card(self.screen, panel_rect, fill=(20, 22, 36), radius_px=theme.RADIUS_LG, shadow=False)
+        theme.draw_card(self.screen, panel_rect, fill=(35, 27, 20), radius_px=theme.RADIUS_LG, shadow=False)
 
         pad = max(8, int(14 * scale))
         gap = max(6, int(8 * scale))
@@ -1242,9 +1250,9 @@ class ProgressUIMixin:
 
             if slot:
                 rc = slot.get('rarity_color') or theme.GOLD
-                theme.draw_card(self.screen, row_rect, fill=(30, 28, 48), border=rc,
+                theme.draw_card(self.screen, row_rect, fill=(44, 34, 26), border=rc,
                                 radius_px=theme.RADIUS_MD, shadow=False, accent=rc)
-                pygame.draw.rect(self.screen, (16, 18, 30), icon_rect,
+                pygame.draw.rect(self.screen, (30, 22, 17), icon_rect,
                                  border_radius=theme.radius(theme.RADIUS_SM, scale))
                 pygame.draw.rect(self.screen, rc, icon_rect, 1,
                                  border_radius=theme.radius(theme.RADIUS_SM, scale))
@@ -1282,9 +1290,9 @@ class ProgressUIMixin:
                     line_surf = tiny_font.render(line, True, theme.MUTED_FG)
                     self.screen.blit(line_surf, (text_x, desc_y + li * line_h))
             else:
-                theme.draw_card(self.screen, row_rect, fill=(18, 20, 32), border=theme.BORDER,
+                theme.draw_card(self.screen, row_rect, fill=(32, 24, 18), border=theme.BORDER,
                                 radius_px=theme.RADIUS_MD, shadow=False)
-                pygame.draw.rect(self.screen, (16, 18, 30), icon_rect,
+                pygame.draw.rect(self.screen, (30, 22, 17), icon_rect,
                                  border_radius=theme.radius(theme.RADIUS_SM, scale))
                 pygame.draw.rect(self.screen, theme.BORDER, icon_rect, 1,
                                  border_radius=theme.radius(theme.RADIUS_SM, scale))
@@ -1310,7 +1318,7 @@ class ProgressUIMixin:
     def draw_player_status_standalone(self, game_state):
         """独立绘制玩家状态界面（左侧头像 + 右侧属性 + 底部装备；Tab 可切换详细属性）"""
         theme.draw_page_backdrop(self.screen, self.overlay, self.width, self.height,
-                                 tint=(11, 13, 24), alpha=212, glow=(96, 78, 190), glow_alpha=30)
+                                 tint=(24, 18, 13), alpha=212, glow=(96, 78, 190), glow_alpha=30)
 
         title_font = get_font('TITLE')
         med_font = get_font('MEDIUM')
@@ -1328,34 +1336,15 @@ class ProgressUIMixin:
         panel_x = (self.width - panel_w) // 2
         panel_y = int(self.height * 0.03)
 
-        if self.pause_bg:
-            panel_bg = pygame.transform.scale(self.pause_bg, (panel_w, panel_h))
-            self.screen.blit(panel_bg, (panel_x, panel_y))
-        else:
-            pygame.draw.rect(self.screen, (35, 30, 50), (panel_x, panel_y, panel_w, panel_h))
-
-        frame_w = 8
-
-        if self.status_panel_frame:
-            orig = self.status_panel_frame
-            rotated = pygame.transform.rotate(orig, 90)
-
-            top_border = pygame.transform.scale(rotated, (panel_w, frame_w * 2))
-            bottom_border = pygame.transform.flip(top_border, False, True)
-
-            left_border = pygame.transform.scale(orig, (frame_w * 2, panel_h))
-            right_border = pygame.transform.flip(left_border, True, False)
-
-            self.screen.blit(top_border, (panel_x, panel_y - frame_w))
-            self.screen.blit(bottom_border, (panel_x, panel_y + panel_h - frame_w))
-            self.screen.blit(left_border, (panel_x - frame_w, panel_y))
-            self.screen.blit(right_border, (panel_x + panel_w - frame_w, panel_y))
-        else:
-            border_color = COLORS['GOLD']
-            pygame.draw.rect(self.screen, border_color, (panel_x - frame_w, panel_y - frame_w, panel_w + frame_w * 2, frame_w), 2)
-            pygame.draw.rect(self.screen, border_color, (panel_x - frame_w, panel_y + panel_h, panel_w + frame_w * 2, frame_w), 2)
-            pygame.draw.rect(self.screen, border_color, (panel_x - frame_w, panel_y, frame_w, panel_h), 2)
-            pygame.draw.rect(self.screen, border_color, (panel_x + panel_w, panel_y, frame_w, panel_h), 2)
+        panel_rect = pygame.Rect(panel_x, panel_y, panel_w, panel_h)
+        theme.draw_card(self.screen, panel_rect,
+                        accent=theme.PRIMARY, radius_px=theme.RADIUS_XL, scale=scale)
+        # 内容内缩九宫格边框厚度, 避免立绘卡/属性条/装备框压住面板雕花边框
+        edge_pad = theme.texture_pad(panel_rect, 'panel')
+        inner_x = panel_x + edge_pad
+        inner_y = panel_y + edge_pad
+        inner_w = panel_w - edge_pad * 2
+        inner_h = panel_h - edge_pad * 2
 
         # 详细属性视图: 复用同一面板/边框, 用三列展示全部生效属性
         if getattr(game_state, 'status_detail_view', False):
@@ -1364,17 +1353,17 @@ class ProgressUIMixin:
             self._draw_status_footer_buttons(game_state, panel_y, panel_h, scale, med_font)
             return
 
-        left_w = int(panel_w * 0.28)
-        right_w = panel_w - left_w
-        left_x = panel_x
-        right_x = panel_x + left_w
+        left_w = int(inner_w * 0.28)
+        right_w = inner_w - left_w
+        left_x = inner_x
+        right_x = inner_x + left_w
 
         # 先估算底部"装备属性"框所需高度, 避免固定半屏高度导致大面积留白
         equip_margin = 4
         content_pad_x = 18
         col_gap = 10
         line_h = tiny_font.get_height()
-        equip_bg_w = panel_w - 2 * equip_margin
+        equip_bg_w = inner_w - 2 * equip_margin
         equipped = getattr(player, 'equipped_items', {})
         from items import SLOT_DISPLAY_NAMES as slot_names
         from .inventory_ui import iter_equip_stat_rows, EQUIP_STAT_DISPLAY_NAMES
@@ -1399,7 +1388,8 @@ class ProgressUIMixin:
         items_count = len(equip_blocks)
         cols_count = 2 if items_count > 2 else 1
         total_col_gap = col_gap * (cols_count - 1)
-        col_width = (equip_bg_w - content_pad_x * 2 - total_col_gap) // cols_count
+        # 装备区列宽(与下方属性条列宽独立命名, 避免后续变量覆盖导致两列文字重叠)
+        equip_col_w = (equip_bg_w - content_pad_x * 2 - total_col_gap) // cols_count
         item_layouts = []
         for slot_name, name, stat_entries in equip_blocks:
             name_line = f"[{slot_name}] {name}" if slot_name else name
@@ -1408,7 +1398,7 @@ class ProgressUIMixin:
             if stat_entries:
                 stat_parts = [f"{cn}+{val}{suffix}" for cn, val, suffix in stat_entries]
                 joined = "  ".join(stat_parts)
-                wrapped = wrap_text(joined, tiny_font, col_width - 2)
+                wrapped = wrap_text(joined, tiny_font, equip_col_w - 2)
                 stat_lines = wrapped if wrapped else ['']
             total_lines = 1 + len(stat_lines)
             item_layouts.append((name_line, stat_lines, is_empty, total_lines))
@@ -1426,58 +1416,28 @@ class ProgressUIMixin:
         equip_title_h = small_font.render("装备属性:", True, COLORS['GOLD']).get_height()
         needed_bottom_h = (equip_margin * 2 + 5 + equip_title_h + 6 + 5
                            + sum(row_heights) + (rows_count - 1) * 1 + int(10 * scale))
-        bottom_area_h = max(needed_bottom_h, int(panel_h * 0.20))
-        bottom_area_h = min(bottom_area_h, int(panel_h * 0.46), panel_h - int(panel_h * 0.36) - 10)
-        top_area_h = panel_h - bottom_area_h - 10
+        bottom_area_h = max(needed_bottom_h, int(inner_h * 0.20))
+        bottom_area_h = min(bottom_area_h, int(inner_h * 0.46), inner_h - int(inner_h * 0.36) - 10)
+        top_area_h = inner_h - bottom_area_h - 10
 
-        portrait_y = panel_y - 4
-        left_bg = self.status_bg_clean
-
-        if left_bg:
-            orig_w, orig_h = left_bg.get_size()
-            max_h = top_area_h
-            max_w = left_w + 8
-            target_h = max_h
-            target_w = int(orig_w * target_h / orig_h)
-            if target_w > max_w:
-                target_w = max_w
-                target_h = int(orig_h * target_w / orig_w)
-            portrait_x = left_x - 4 + (left_w - target_w) // 2
-            portrait_scaled = pygame.transform.scale(left_bg, (target_w, target_h))
-            self.screen.blit(portrait_scaled, (portrait_x, portrait_y))
-
-            char_image = get_char_image(player)
-            if char_image:
-                char_box = pygame.Rect(
-                    portrait_x + int(target_w * 0.08),
-                    portrait_y + int(target_h * 0.18),
-                    int(target_w * 0.84),
-                    int(target_h * 0.68))
-                self.blit_contained(char_image, char_box, smooth=True)
-
-            class_name = player.get_class_display_name() if hasattr(player, 'get_class_display_name') else CLASSES.get(player.char_class, {}).get('name', player.char_class)
-            class_s = med_font.render(class_name, True, COLORS['GOLD'])
-            class_rect = class_s.get_rect(center=(portrait_x + target_w // 2 + 8, portrait_y + target_h - int(target_h * 0.08)))
-            self.screen.blit(class_s, class_rect)
-        else:
-            portrait_h = int(top_area_h * 0.9)
-            pygame.draw.rect(self.screen, (25, 20, 35), (left_x + 5, portrait_y, left_w - 10, portrait_h))
-            pygame.draw.rect(self.screen, COLORS['GOLD'], (left_x + 5, portrait_y, left_w - 10, portrait_h), 2)
-
-            char_image = get_char_image(player)
-            if char_image:
-                char_box = pygame.Rect(left_x + 15, portrait_y + 10, left_w - 30, portrait_h - 20)
-                self.blit_contained(char_image, char_box, smooth=True)
-
-            class_y = portrait_y + portrait_h + 5
-            class_name = player.get_class_display_name() if hasattr(player, 'get_class_display_name') else CLASSES.get(player.char_class, {}).get('name', player.char_class)
-            class_text = f"{class_name}"
-            class_s = med_font.render(class_text, True, COLORS['GOLD'])
-            class_bg_w = int(left_w * 0.9)
-            class_bg_x = left_x + (left_w - class_bg_w) // 2
-            pygame.draw.rect(self.screen, (40, 35, 55), (class_bg_x, class_y, class_bg_w, int(top_area_h * 0.06)))
-            pygame.draw.rect(self.screen, COLORS['GOLD'], (class_bg_x, class_y, class_bg_w, int(top_area_h * 0.06)), 1)
-            self.screen.blit(class_s, class_s.get_rect(center=(class_bg_x + class_bg_w // 2, class_y + int(top_area_h * 0.03))))
+        # 左侧立绘卡片: 统一主题卡片 + 职业名
+        portrait_pad = int(8 * scale)
+        portrait_rect = pygame.Rect(left_x + portrait_pad, inner_y + portrait_pad,
+                                    left_w - portrait_pad * 2, top_area_h - portrait_pad * 2)
+        theme.draw_card(self.screen, portrait_rect, fill=theme.CARD_ELEVATED, border=theme.BORDER,
+                        radius_px=theme.RADIUS_LG, shadow=False, scale=scale)
+        class_name = player.get_class_display_name() if hasattr(player, 'get_class_display_name') else CLASSES.get(player.char_class, {}).get('name', player.char_class)
+        badge_h = med_font.get_height() + int(10 * scale)
+        char_image = get_char_image(player)
+        if char_image:
+            char_box = pygame.Rect(portrait_rect.x + int(10 * scale), portrait_rect.y + int(10 * scale),
+                                   portrait_rect.width - int(20 * scale),
+                                   max(int(20 * scale), portrait_rect.height - badge_h - int(26 * scale)))
+            self.blit_contained(char_image, char_box, smooth=True)
+        class_s = med_font.render(class_name, True, theme.GOLD)
+        class_rect = class_s.get_rect(center=(portrait_rect.centerx,
+                                              portrait_rect.bottom - badge_h // 2 - int(6 * scale)))
+        self.screen.blit(class_s, class_rect)
 
         crit_rate = player.get_talent_stat('crit_rate', 0)
         crit_damage = player.get_talent_stat('crit_damage', 0)
@@ -1490,26 +1450,26 @@ class ProgressUIMixin:
         elem_bonus = '  '.join(elem_parts) if elem_parts else '无'
 
         attr_lines = [
-            (f"等级: {player.level}", COLORS['GOLD']),
-            (f"HP: {player.hp}/{player.max_hp}", COLORS['HP_GREEN']),
-            (f"MP: {player.mp}/{player.max_mp}", COLORS['MP_BLUE']),
-            (f"攻击: {player.attack}", COLORS['RED']),
-            (f"防御: {player.defense}", COLORS['GREEN']),
-            (f"速度: {player.speed}", COLORS['BLUE']),
-            (f"经验: {player.exp}/{player.exp_to_next}", COLORS['LIGHT_GRAY']),
-            (f"金币: {player.gold}", COLORS['GOLD']),
-            (f"暴击: {crit_rate}%", COLORS['ORANGE']),
-            (f"爆伤: {crit_damage + 150}%", COLORS['ORANGE']),
-            (f"元素抗性: {elem_res}%", COLORS['CYAN']),
-            (f"技能点: {skill_pts} 天赋点: {talent_pts}", COLORS['YELLOW']),
-            (f"元素加成: {elem_bonus}", COLORS['CYAN']),
+            (f"等级: {player.level}", theme.GOLD),
+            (f"HP: {player.hp}/{player.max_hp}", theme.SUCCESS),
+            (f"MP: {player.mp}/{player.max_mp}", theme.INFO),
+            (f"攻击: {player.attack}", theme.DESTRUCTIVE),
+            (f"防御: {player.defense}", theme.WARNING),
+            (f"速度: {player.speed}", theme.RING),
+            (f"经验: {player.exp}/{player.exp_to_next}", theme.MUTED_FG),
+            (f"金币: {player.gold}", theme.GOLD),
+            (f"暴击: {crit_rate}%", theme.WARNING),
+            (f"爆伤: {crit_damage + 150}%", theme.WARNING),
+            (f"元素抗性: {elem_res}%", theme.INFO),
+            (f"技能点: {skill_pts} 天赋点: {talent_pts}", theme.PURPLE),
+            (f"元素加成: {elem_bonus}", theme.INFO),
         ]
 
         col1_x = right_x
         col_gap = 8
         col_pad = 5
-        col_width = (right_w - col_gap - 16) // 2
-        col2_x = col1_x + col_width + col_gap
+        chip_col_w = (right_w - col_gap - 16) // 2
+        col2_x = col1_x + chip_col_w + col_gap
 
         attr_count = len(attr_lines)
         attr_rows = (attr_count + 1) // 2
@@ -1521,9 +1481,7 @@ class ProgressUIMixin:
         attr_height = min(attr_height, int(self.height * 0.062))
 
         attr_total_h = attr_rows * attr_height + (attr_rows - 1) * attr_gap
-        attr_start_y = panel_y + (top_area_h - attr_total_h) // 2 + 15
-
-        attr_bg_surf = self.attr_bg
+        attr_start_y = inner_y + (top_area_h - attr_total_h) // 2 + int(8 * scale)
 
         for i, (text, color) in enumerate(attr_lines):
             is_full_width = (i == attr_count - 1)
@@ -1531,53 +1489,55 @@ class ProgressUIMixin:
                 row = i // 2
                 col = 0
                 x = col1_x
-                w = col_width * 2 + col_gap
+                w = chip_col_w * 2 + col_gap
             else:
                 row = i // 2
                 col = i % 2
                 x = col1_x if col == 0 else col2_x
-                w = col_width
+                w = chip_col_w
 
             y = attr_start_y + row * (attr_height + attr_gap)
-
-            if attr_bg_surf:
-                attr_scaled = pygame.transform.scale(attr_bg_surf, (w, attr_height))
-                self.screen.blit(attr_scaled, (x, y))
-            else:
-                pygame.draw.rect(self.screen, COLORS['SLOT_BG'], (x, y, w, attr_height))
-                pygame.draw.rect(self.screen, COLORS['DARK_GRAY'], (x, y, w, attr_height), 1)
-
+            chip_rect = pygame.Rect(x, y, w, attr_height)
+            theme.draw_card(self.screen, chip_rect, fill=theme.CARD_ELEVATED, border=theme.BORDER,
+                            radius_px=theme.RADIUS_MD, shadow=False, scale=scale)
             text_surf = small_font.render(text, True, color)
-            text_x = x + col_pad
-            text_y = y + (attr_height - text_surf.get_height()) // 2
-            self.screen.blit(text_surf, (text_x, text_y))
+            self.screen.blit(text_surf, text_surf.get_rect(
+                midleft=(x + int(12 * scale), chip_rect.centery)))
 
         equip_margin = 4
-        equip_y = panel_y + top_area_h + 8
+        equip_y = inner_y + top_area_h + 6
         equip_height = bottom_area_h
-        equip_bg_x = panel_x + equip_margin
+        equip_bg_x = inner_x + equip_margin
         equip_bg_y = equip_y + equip_margin
         equip_bg_h = equip_height - 2 * equip_margin
 
-        equip_bg = self.status_equip_bg
-        if equip_bg:
-            equip_scaled = pygame.transform.scale(equip_bg, (equip_bg_w, equip_bg_h))
-            self.screen.blit(equip_scaled, (equip_bg_x, equip_bg_y))
-        else:
-            pygame.draw.rect(self.screen, COLORS['SLOT_BG'], (equip_bg_x, equip_bg_y, equip_bg_w, equip_bg_h))
-            pygame.draw.rect(self.screen, COLORS['GOLD'], (equip_bg_x, equip_bg_y, equip_bg_w, equip_bg_h), 2)
+        equip_rect = pygame.Rect(equip_bg_x, equip_bg_y, equip_bg_w, equip_bg_h)
+        theme.draw_card(self.screen, equip_rect, fill=theme.CARD_ELEVATED, border=theme.BORDER,
+                        radius_px=theme.RADIUS_LG, shadow=False, scale=scale)
 
-        equip_title = small_font.render("装备属性:", True, COLORS['GOLD'])
+        equip_title = small_font.render("装备属性:", True, theme.GOLD)
         title_h = equip_title.get_height()
         title_y = equip_bg_y + 5
         self.screen.blit(equip_title, (equip_bg_x + 14, title_y))
 
         sep_y = title_y + title_h + 6
-        pygame.draw.line(self.screen, COLORS['GOLD'],
+        pygame.draw.line(self.screen, theme.BORDER,
                          (equip_bg_x + 16, sep_y),
                          (equip_bg_x + equip_bg_w - 16, sep_y), 1)
 
-        y_cursor = sep_y + 5
+        # 内容超出可视区时裁剪并支持滚轮滚动, 避免文字溢出装备框压住底部按钮
+        view_top = sep_y + 5
+        view_bottom = equip_rect.bottom - int(4 * scale)
+        view_h = max(1, view_bottom - view_top)
+        content_h = sum(row_heights) + max(0, rows_count - 1) * 1
+        max_scroll = max(0, content_h - view_h)
+        scroll = max(0, min(max_scroll, int(getattr(game_state, 'status_equip_scroll', 0) or 0)))
+        game_state.status_equip_scroll = scroll
+        game_state._status_equip_metrics = {'max_scroll': max_scroll, 'step': line_h * 2}
+
+        prev_clip = self.screen.get_clip()
+        self.screen.set_clip(pygame.Rect(equip_rect.x + 2, view_top, equip_rect.width - 4, view_h))
+        y_cursor = view_top - scroll
         for r in range(rows_count):
             row_h = row_heights[r]
             for c in range(cols_count):
@@ -1585,19 +1545,32 @@ class ProgressUIMixin:
                 if idx >= len(item_layouts):
                     continue
                 name_line, stat_lines, is_empty, _ = item_layouts[idx]
-                block_x = equip_bg_x + content_pad_x + c * (col_width + col_gap)
+                block_x = equip_bg_x + content_pad_x + c * (equip_col_w + col_gap)
 
                 name_y = y_cursor
-                name_color = COLORS['GRAY'] if is_empty else COLORS['YELLOW']
+                name_color = theme.MUTED_FG if is_empty else theme.FOREGROUND
                 name_surf = tiny_font.render(name_line, True, name_color)
                 self.screen.blit(name_surf, (block_x, name_y))
 
                 stat_y = name_y + line_h + 1
                 for sl in stat_lines:
-                    stat_surf = tiny_font.render(sl, True, COLORS['GREEN'])
+                    stat_surf = tiny_font.render(sl, True, theme.SUCCESS)
                     self.screen.blit(stat_surf, (block_x + 3, stat_y))
                     stat_y += line_h
 
             y_cursor += row_h + 1
+        self.screen.set_clip(prev_clip)
+
+        if max_scroll > 0:
+            # 滚动条 + 提示
+            bar_x = equip_rect.right - int(9 * scale)
+            bar_rect = pygame.Rect(bar_x, view_top, max(3, int(4 * scale)), view_h)
+            pygame.draw.rect(self.screen, theme.MUTED, bar_rect, border_radius=2)
+            thumb_h = max(int(16 * scale), int(view_h * view_h / max(1, content_h)))
+            thumb_y = view_top + int((view_h - thumb_h) * scroll / max(1, max_scroll))
+            pygame.draw.rect(self.screen, theme.GOLD,
+                             pygame.Rect(bar_x, thumb_y, bar_rect.width, thumb_h), border_radius=2)
+            hint_s = tiny_font.render("滚轮查看更多", True, theme.MUTED_FG)
+            self.screen.blit(hint_s, hint_s.get_rect(midright=(equip_rect.right - int(16 * scale), equip_title.get_rect().centery + title_y)))
 
         self._draw_status_footer_buttons(game_state, panel_y, panel_h, scale, med_font)

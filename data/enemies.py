@@ -57,6 +57,11 @@ ENEMY_NAME_MAP = {
     'orc': '兽人', 'shaman': '萨满', 'ogre': '食人魔', 'pumpkin': '南瓜怪',
     'swampy': '沼泽怪', 'wogol': '巫术师', 'muddy': '泥浆怪', 'slug': '蛞蝓怪',
     'mimic': '宝箱怪', 'doc': '瘟疫医生', 'basilisk': '蛇怪', 'chort': '小恶魔',
+    # 带数字后缀/缩写的素材文件名直译条目，避免图鉴直接露出原始文件名
+    'formunknown1': '未知形态·甲', 'formunknown2': '未知形态·乙',
+    'formunknown3': '未知形态·丙', 'formunknown4': '未知形态·丁',
+    'page32': '书页·甲', 'page128': '书页·乙', 'page256': '书页·丙',
+    'slownin': '迟缓忍者',
 }
 
 # 敌人类型关键词与属性修正

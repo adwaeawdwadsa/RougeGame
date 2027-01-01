@@ -139,9 +139,14 @@ e:\pygame\
         ├── characters/      # 角色图片资源
         ├── enemies/         # 敌人图片资源
         ├── items/           # 物品图标资源（BMP/PNG）
-        └── ui/              # UI界面资源
-            ├── skills/      # 技能图标
-            └── *.BMP/*.png  # 各类UI素材
+        └── ui/              # UI界面资源（按用途分类存放）
+            ├── buttons/     # 按钮贴图（旧版棕金按钮、btn_gold_rect 三态等）
+            ├── cursors/     # 鼠标指针素材（1_爱给网_aigei_com.tga）
+            ├── frames/      # 边框贴图（旧版，已归档）
+            ├── icons/       # 标题/入口/菜单图标与程序图标（icon.png/icon.ico）
+            ├── panels/      # 面板背景贴图（旧版，已归档）
+            ├── skills/      # 技能图标（{id}.png）
+            └── slots/       # 格位背景贴图（旧版，已归档）
 ```
 
 ---
@@ -513,11 +518,9 @@ class_select ──选择职业──▶ game
 
 **文件**: [ui/inventory_ui.py](file:///e:/pygame/ui/inventory_ui.py)
 
-布局规格:
-- 背景图: `00032.BMP`（1.8倍缩放）
-- 边框图: `00483.BMP`
-- 格子背景: `00542.BMP` (60x60像素)
-- 装备界面无底部关闭按钮，按 ESC 关闭（`00814.BMP` 仅用于玩家状态界面关闭按钮）
+布局规格（已改用 theme 组件绘制，不再加载旧版棕金贴图）:
+- 旧贴图 `00032.BMP` / `00483.BMP` / `00500.png` / `00542.BMP` / `00814.BMP` 已归档至 `assets/images/ui/{panels,frames,slots,buttons}/`
+- 面板/槽位使用 `theme.draw_card` / `theme.draw_button` 绘制，标题使用 `theme.draw_title`
 - 左侧垂直排列4个装备槽（头盔、护甲、护腿、鞋子），间距25像素
 - 底部水平排列3个装备槽（武器、项链、戒指）
 - 中间显示玩家职业贴图（180x180像素）
@@ -528,19 +531,13 @@ class_select ──选择职业──▶ game
 
 布局规格:
 - 10列 × 6行网格布局
-- 格子背景: `00542.BMP`
-- 分类按钮: `03181.BMP`
-- 详情面板: `03182.BMP`
-- 详情面板左侧按钮: `03192.BMP`（使用/装备）
-- 详情面板右侧按钮: `03193.BMP`（丢弃）
+- 旧贴图 `00542.BMP` / `03181.BMP` / `03182.BMP` / `03192.BMP` / `03193.BMP` 已归档至 `assets/images/ui/{slots,buttons,panels}/`，界面改用 theme 组件绘制
 
 ### 属性面板布局
 
-- 背景图: `status_bg_clean.png` (convert_alpha加载)
+- 旧贴图 `status_bg_clean.png` / `01613.BMP` / `01732.BMP` / `00814.BMP` 已归档至 `assets/images/ui/{panels,buttons}/`，界面改用 theme 组件绘制
 - 左侧区域: 玩家职业贴图 + 玩家名称
-- 右侧属性文本框: `01613.BMP`
-- 底部装备属性文本框: `01732.BMP`
-- 关闭按钮: `00814.BMP`
+- 右侧属性条 + 底部装备属性框（按内容自适应高度）
 
 ### 按钮系统
 
@@ -921,16 +918,12 @@ python main_mem_check.py
 
 1. **职业图片命名**: 必须为`{职业}.png`（如`warrior.png`）
 2. **敌人图片加载**: 禁止使用`convert()`和`convert_alpha()`，直接加载后缩放
-3. **背包格子背景**: 必须使用`00542.BMP`文件，文件名区分大小写
+3. **UI 素材目录**: 已绑定素材统一放在 `assets/images/ui/` 子目录（`buttons/`、`cursors/`、`frames/`、`icons/`、`panels/`、`skills/`、`slots/`），不要直接散放在 `ui/` 根目录
 4. **道具图标大小**: 格子宽度的85%，居中显示
-5. **背包分类按钮**: 背景使用`03181.BMP`
-6. **详情面板背景**: 使用`03182.BMP`
-7. **详情面板按钮**: 左侧`03192.BMP`，右侧`03193.BMP`
-8. **属性面板背景**: 使用`status_bg_clean.png`，需`convert_alpha()`
-9. **装备界面背景**: 使用`ui/00032.BMP`
-10. **装备格子大小**: 60x60像素
-11. **装备关闭按钮**: 使用`00814.BMP`
-12. **装备边框**: 使用`ui/00500.BMP`
+5. **程序图标**: 使用 `assets/images/ui/icons/icon.png` 与 `icon.ico`（`肉鸽RPG.spec`、`setup.iss`、`convert_icon.py`、`build_installer.py` 均引用 `icons/` 路径）
+6. **技能图标**: 使用 `assets/images/ui/skills/{id}.png`（映射见 `data/classes.py`）
+7. **鼠标指针**: 使用 `assets/images/ui/cursors/1_爱给网_aigei_com.tga`（`main.py` 通过 SDL2 彩色指针加载）
+8. **界面绘制**: 统一使用 `theme` 组件（`draw_card`/`draw_button`/`draw_dialog`/`draw_title`），旧版棕金贴图仅归档保留不再加载
 
 ### 工程规范
 
@@ -942,7 +935,7 @@ python main_mem_check.py
 
 ### 常见问题
 
-1. **BMP文件加载**: 不应使用`convert()`方法，否则显示异常
+1. **BMP文件加载**: 旧版BMP贴图已归档且不再加载；如确需加载，不应使用`convert()`方法，否则显示异常
 2. **Python缓存**: 修改代码后删除`__pycache__`目录强制重新编译
 3. **作用域问题**: 函数内局部导入会导致全局导入失效
 4. **背景图比例**: 232:362 ≈ 0.64，按比例计算避免变形

@@ -2643,6 +2643,10 @@ def generate_enemy_name(base_name):
             if prefix == p_key or (prefix and p_key in prefix):
                 return p_value + ENEMY_NAME_MAP[longest_match]
         
+        # 纯数字后缀素材(如 formunknown5 / page999): 保留序号并翻译基础词, 避免露出原始文件名
+        if prefix.isdigit():
+            return f"{ENEMY_NAME_MAP[longest_match]}·{prefix}"
+        
         words = []
         current_word = ''
         for c in base_name:

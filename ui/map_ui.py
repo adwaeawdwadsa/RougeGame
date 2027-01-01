@@ -17,7 +17,7 @@ class MapUIMixin:
 
         scale = get_ui_scale()
         theme.draw_page_backdrop(self.screen, self.overlay, self.width, self.height,
-                                 tint=(11, 15, 24), alpha=212, glow=theme.INFO, glow_alpha=30)
+                                 tint=(23, 18, 13), alpha=212, glow=theme.INFO, glow_alpha=30)
 
         title_font = get_font('TITLE')
         med_font = get_font('MEDIUM')
@@ -43,14 +43,13 @@ class MapUIMixin:
             rank_name, _, _ = get_region_rank(rep)
             boss_txt = "首领已现身" if boss_remain <= 0 else f"距首领还需 {boss_remain}"
             info_text += f"    本地区击杀：{kills}（{boss_txt}）    声望：{rep}({rank_name})"
-        info_surf = small_font.render(info_text, True, theme.MUTED_FG)
-        self.screen.blit(info_surf, info_surf.get_rect(
-            center=(self.width // 2, int(self.height * 0.125))))
+        theme.draw_badge(self.screen, (self.width // 2, int(self.height * 0.125)), info_text,
+                         variant='secondary', font=small_font, anchor='center', padding=12)
 
         if not unlocked:
             empty_rect = pygame.Rect(int(self.width * 0.2), int(self.height * 0.28),
                                      int(self.width * 0.6), int(self.height * 0.44))
-            theme.draw_card(self.screen, empty_rect, radius_px=theme.RADIUS_XL, fill=theme.CARD)
+            theme.draw_card(self.screen, empty_rect, radius_px=theme.RADIUS_XL)
             theme.draw_empty_state(self.screen, empty_rect, "世界地图尚未解锁",
                                    f"到达第 {MAP_UNLOCK_FLOOR} 层后自动解锁，可前往不同地区刷怪",
                                    med_font, small_font, glyph='锁', accent=theme.WARNING)
@@ -94,8 +93,8 @@ class MapUIMixin:
                 theme.draw_card(self.screen, rect, radius_px=theme.RADIUS_LG, fill=(28, 48, 42),
                                 selected=True, accent=theme.SUCCESS, scale=scale)
             elif not region_unlocked:
-                theme.draw_card(self.screen, rect, radius_px=theme.RADIUS_LG, fill=(19, 20, 30),
-                                border=(52, 54, 72), shadow=False, scale=scale)
+                theme.draw_card(self.screen, rect, radius_px=theme.RADIUS_LG, fill=(32, 24, 18),
+                                border=(75, 59, 46), shadow=False, scale=scale)
             else:
                 theme.draw_card(self.screen, rect, radius_px=theme.RADIUS_LG, fill=theme.CARD,
                                 hover=hover, accent=region_color if hover else None,
@@ -107,7 +106,7 @@ class MapUIMixin:
                                     icon_size, icon_size)
             glyph_color = region_color if region_unlocked else (110, 112, 130)
             theme.draw_icon_badge(self.screen, icon_rect, region.get('icon', '?'),
-                                  bg=(18, 20, 34) if region_unlocked else (24, 24, 34),
+                                  bg=(32, 24, 18) if region_unlocked else (38, 30, 23),
                                   fg=glyph_color, font=med_font, radius_px=theme.RADIUS_MD)
 
             # 名称与状态徽标
@@ -204,7 +203,7 @@ class MapUIMixin:
 
         scale = get_ui_scale()
         theme.draw_page_backdrop(self.screen, self.overlay, self.width, self.height,
-                                 tint=(11, 15, 24), alpha=212, glow=theme.INFO, glow_alpha=30)
+                                 tint=(23, 18, 13), alpha=212, glow=theme.INFO, glow_alpha=30)
         title_font = get_font('TITLE')
         med_font = get_font('MEDIUM')
         small_font = get_font('SMALL')

@@ -80,6 +80,20 @@ def normalize_enemy_name(name):
     return analyze_enemy_name(name)[0]
 
 
+def _get_asset_display_name_map():
+    """返回 {素材文件名: 中文显示名}，用于把旧图鉴里误记的原始素材名迁移为中文名。"""
+    mapping = {}
+    try:
+        from character import ENEMY_CONFIG
+        for img_name, cfg in (ENEMY_CONFIG or {}).items():
+            display = str((cfg or {}).get('name', '') or '')
+            if display and display != img_name:
+                mapping[str(img_name)] = display
+    except Exception:
+        pass
+    return mapping
+
+
 # ===== 地区筛选 / 掉落来源 =====
 
 BESTIARY_REGION_ORDER = ('all', 'main', 'forest', 'volcano', 'tundra', 'highland', 'crypt')
@@ -281,10 +295,12 @@ class BestiaryManager:
         migrated = False
 
         raw_enemies = data.get('enemies', {}) or {}
+        asset_names = _get_asset_display_name_map()
         for raw_name, rec in raw_enemies.items():
             if not isinstance(rec, dict):
                 continue
             base, flags = analyze_enemy_name(raw_name)
+            base = asset_names.get(base, base)
             if base != raw_name:
                 migrated = True
             if flags['boss']:
@@ -298,6 +314,7 @@ class BestiaryManager:
             if not isinstance(rec, dict):
                 continue
             base, _flags = analyze_enemy_name(raw_name)
+            base = asset_names.get(base, base)
             if base != raw_name:
                 migrated = True
             self._merge_boss(base, int(rec.get('count', 1) or 1),

@@ -63,7 +63,7 @@ exe = EXE(
     strip=False,
     upx=False,
     console=False,
-    icon=os.path.join(PROJECT_DIR, 'assets', 'images', 'ui', 'icon.ico'),
+    icon=os.path.join(PROJECT_DIR, 'assets', 'images', 'ui', 'icons', 'icon.ico'),
     version=os.path.join(PROJECT_DIR, 'version_info.txt'),
 )
 

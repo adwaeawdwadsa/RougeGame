@@ -40,6 +40,24 @@ def _blend_color(color, other, ratio):
     return tuple(int(color[i] * (1 - ratio) + other[i] * ratio) for i in range(3))
 
 
+_inventory_slot_texture_cache = {}
+
+
+def _get_inventory_slot_texture():
+    """加载旧版背包格子贴图(ui/slots/00542.BMP)并缓存；素材缺失时返回 None, 由主题卡片兜底。"""
+    if 'tex' in _inventory_slot_texture_cache:
+        return _inventory_slot_texture_cache['tex']
+    path = os.path.join(PATHS['IMAGES'], 'ui', 'slots', '00542.BMP')
+    tex = None
+    if os.path.exists(path):
+        try:
+            tex = pygame.image.load(path).convert_alpha()
+        except Exception:
+            tex = None
+    _inventory_slot_texture_cache['tex'] = tex
+    return tex
+
+
 def format_consumable_effect_lines(effect):
     """把消耗品的 effect 字典转成 (文本, 颜色) 行, 供背包详情面板展示。
 
@@ -179,9 +197,10 @@ class InventoryUIMixin:
                          anchor='midleft', padding=12)
 
         current_tab = getattr(game_state, 'shop_tab', 'normal')
-        tab_y = int(self.height * 0.095)
+        # 页签下移到标题下划线下方, 避免压住标题; 高度加高使文字完整落在按钮内
+        tab_h = max(int(30 * scale), small_font.get_height() + int(12 * scale))
+        tab_y = line_rect.bottom + int(8 * scale)
         tab_w = int(self.width * 0.10)
-        tab_h = int(self.height * 0.035)
         tab_x = int(self.width * 0.30)
         tab_labels = [('普通商店', 'normal'), ('拍卖行', 'auction'), ('黑市', 'blackmarket')]
         mouse = pygame.mouse.get_pos()
@@ -194,6 +213,8 @@ class InventoryUIMixin:
                               radius_px=theme.RADIUS_MD)
             self.buttons.append({'action': f'shop_tab_{tkey}', 'rect': trect})
             tab_x += tab_w + int(self.width * 0.01)
+        # 记录页签下沿, 供拍卖行/黑市子页标题定位, 避免与页签重叠
+        self._shop_tab_bottom = tab_y + tab_h
 
         if current_tab == 'auction':
             self._draw_auction_tab(game_state, font, small_font)
@@ -203,10 +224,10 @@ class InventoryUIMixin:
             self._draw_blackmarket_tab(game_state, font, small_font)
             return
 
-        filter_y = int(self.height * 0.145)
+        filter_y = tab_y + tab_h + int(8 * scale)
         filter_x = int(self.width * 0.04)
         filter_btn_w = int(self.width * 0.07)
-        filter_btn_h = int(self.height * 0.035)
+        filter_btn_h = max(int(30 * scale), small_font.get_height() + int(12 * scale))
         filter_gap = int(filter_btn_w * 0.15)
         for fkey, fdata in SHOP_CATEGORY_GROUPS.items():
             frect = pygame.Rect(filter_x, filter_y, filter_btn_w, filter_btn_h)
@@ -228,7 +249,7 @@ class InventoryUIMixin:
         page_items = game_state.shop_inventory[start_idx:start_idx + total_slots]
         detail_width = int(self.width * 0.32)
         grid_left = int(self.width * 0.04)
-        grid_top = int(self.height * 0.20)
+        grid_top = filter_y + filter_btn_h + int(12 * scale)
         max_grid_width = self.width - detail_width - int(self.width * 0.10)
         grid_height = int(self.height * 0.45)
         slot_size = min(max_grid_width // cols, grid_height // rows)
@@ -247,11 +268,17 @@ class InventoryUIMixin:
                 selected_item = page_items[slot_idx]
                 selected_rarity_color = ITEM_RARITY.get(
                     selected_item.get('rarity', 'common'), ITEM_RARITY['common'])['color']
-            theme.draw_card(self.screen, slot_rect, selected=is_selected_slot,
-                            hover=slot_rect.collidepoint(mouse),
-                            accent=selected_rarity_color if is_selected_slot else None,
-                            fill=(48, 40, 32), border=theme.GOLD if is_selected_slot else (120, 100, 66),
-                            radius_px=theme.RADIUS_SM, shadow=False)
+            if theme.get_texture('slot'):
+                theme.draw_slot(self.screen, slot_rect,
+                                rarity=(page_items[slot_idx].get('rarity', 'common') if slot_idx < len(page_items) else None),
+                                selected=is_selected_slot, hover=slot_rect.collidepoint(mouse),
+                                radius_px=theme.RADIUS_SM)
+            else:
+                theme.draw_card(self.screen, slot_rect, selected=is_selected_slot,
+                                hover=slot_rect.collidepoint(mouse),
+                                accent=selected_rarity_color if is_selected_slot else None,
+                                fill=(48, 40, 32), border=theme.GOLD if is_selected_slot else (120, 100, 66),
+                                radius_px=theme.RADIUS_SM, shadow=False)
             if slot_idx < len(page_items):
                 global_idx = start_idx + slot_idx
                 self.buttons.append({'action': f'shop_select_{global_idx}', 'rect': slot_rect})
@@ -389,8 +416,11 @@ class InventoryUIMixin:
         from auction import get_price_trend_text
         scale = get_ui_scale()
         title_font = get_font('TITLE')
+        # 标题紧贴页签下方排布, 与页签留出间距
+        tab_bottom = getattr(self, '_shop_tab_bottom', int(self.height * 0.13))
+        title_cy = tab_bottom + int(6 * scale) + title_font.get_height() // 2
         title_surf = title_font.render("拍卖行", True, theme.GOLD)
-        theme.draw_title(self.screen, title_surf, (self.width // 2, int(self.height * 0.16)),
+        theme.draw_title(self.screen, title_surf, (self.width // 2, title_cy),
                          icon=getattr(self, 'explore_icons', {}).get('auction'), scale=scale)
 
         items = game_state.auction_items
@@ -400,10 +430,11 @@ class InventoryUIMixin:
                                                int(self.width * 0.70), int(self.height * 0.30)),
                                    "暂无拍卖物品", "刷新商店后再来", font, small_font, glyph='拍')
         else:
-            list_y = int(self.height * 0.22)
+            list_y = title_cy + title_font.get_height() // 2 + int(10 * scale)
             # 行高随字体缩放, 避免名称与词条两行重叠
             row_h = max(int(self.height * 0.08), font.get_height() + small_font.get_height() + 8)
             from items import ITEM_RARITY
+            mouse = pygame.mouse.get_pos()
             for i, entry in enumerate(items):
                 item = entry['item']
                 is_sel = (i == game_state.selected_auction_index)
@@ -412,6 +443,7 @@ class InventoryUIMixin:
                 row_rect = pygame.Rect(int(self.width * 0.08), y, int(self.width * 0.84), row_h - 4)
                 self.buttons.append({'action': f'auction_select_{i}', 'rect': row_rect})
                 theme.draw_card(self.screen, row_rect, selected=is_sel,
+                                hover=row_rect.collidepoint(mouse),
                                 accent=theme.GOLD if is_sel else None,
                                 fill=(56, 46, 28) if is_sel else theme.CARD,
                                 border=theme.GOLD if is_sel else theme.BORDER,
@@ -441,7 +473,7 @@ class InventoryUIMixin:
                     from affixes import format_affixes
                     af_s = small_font.render(format_affixes(affixes), True, (180, 180, 220))
                     self.screen.blit(af_s, (int(self.width * 0.10),
-                                            y + row_h - small_font.get_height() - 6))
+                                            y + row_h - small_font.get_height() - 8))
 
         if items:
             buy_rect = pygame.Rect(int(self.width * 0.42), self.height - int(self.height * 0.115), int(self.width * 0.16), int(self.height * 0.05))
@@ -464,18 +496,24 @@ class InventoryUIMixin:
         from auction import get_black_market_items
         scale = get_ui_scale()
         title_font = get_font('TITLE')
+        # 标题紧贴页签下方排布, 与页签留出间距
+        tab_bottom = getattr(self, '_shop_tab_bottom', int(self.height * 0.13))
+        title_cy = tab_bottom + int(6 * scale) + title_font.get_height() // 2
         title_surf = title_font.render("黑市商人", True, theme.DESTRUCTIVE)
-        theme.draw_title(self.screen, title_surf, (self.width // 2, int(self.height * 0.16)),
+        theme.draw_title(self.screen, title_surf, (self.width // 2, title_cy),
                          icon=getattr(self, 'explore_icons', {}).get('blackmarket'), scale=scale)
 
-        theme.draw_badge(self.screen, (self.width // 2, int(self.height * 0.21)),
+        badge_h = small_font.get_height() + int(12 * scale)
+        badge_cy = title_cy + title_font.get_height() // 2 + int(8 * scale) + badge_h // 2
+        theme.draw_badge(self.screen, (self.width // 2, badge_cy),
                          "⚠ 与黑暗交易需付出HP或MP代价 ⚠", variant='destructive',
                          font=small_font, anchor='center', padding=12)
 
         bm_items = get_black_market_items()
-        list_y = int(self.height * 0.27)
-        # 行高随字体缩放, 保证名称与描述两行文字不重叠
-        row_h = max(int(self.height * 0.10), font.get_height() + small_font.get_height() + 10)
+        list_y = badge_cy + badge_h // 2 + int(8 * scale)
+        # 行高随字体缩放, 保证名称与描述两行文字不重叠且 6 行不压到底部按钮
+        row_h = max(int(self.height * 0.085), font.get_height() + small_font.get_height() + 10)
+        mouse = pygame.mouse.get_pos()
         for i, bmi in enumerate(bm_items):
             is_sel = (i == game_state.selected_bm_index)
             y = list_y + i * row_h
@@ -483,6 +521,7 @@ class InventoryUIMixin:
             row_rect = pygame.Rect(int(self.width * 0.08), y, int(self.width * 0.84), row_h - 4)
             self.buttons.append({'action': f'bm_select_{i}', 'rect': row_rect})
             theme.draw_card(self.screen, row_rect, selected=is_sel,
+                            hover=row_rect.collidepoint(mouse),
                             accent=theme.DESTRUCTIVE if is_sel else None,
                             fill=(48, 20, 24) if is_sel else theme.CARD,
                             border=theme.DESTRUCTIVE if is_sel else theme.BORDER,
@@ -562,7 +601,7 @@ class InventoryUIMixin:
                           sd.get('color', COLORS['GOLD']), 1))
             for threshold in sorted(sd['bonuses']):
                 active = count >= threshold
-                color = COLORS['GREEN'] if active else COLORS['GRAY']
+                color = theme.SUCCESS if active else theme.MUTED_FG
                 text = f"{'√' if active else '×'} {threshold}件 {describe_set_bonus(sd['bonuses'][threshold])}"
                 wrapped = wrap_text(text, font, box_w - inner_pad * 2)
                 for j, wl in enumerate(wrapped):
@@ -570,21 +609,20 @@ class InventoryUIMixin:
                 lines[-1] = (wrapped[-1], color, 1)
             nxt = get_next_threshold(sid, count)
             if nxt is not None:
-                lines.append((f"再穿 {nxt - count} 件激活{nxt}件效果", COLORS['LIGHT_GRAY'], 3))
+                lines.append((f"再穿 {nxt - count} 件激活{nxt}件效果", theme.MUTED_FG, 3))
         if not lines:
-            lines.append(("穿戴同系列装备", COLORS['GRAY'], 0))
-            lines.append(("可激活套装加成", COLORS['GRAY'], 0))
+            lines.append(("穿戴同系列装备", theme.MUTED_FG, 0))
+            lines.append(("可激活套装加成", theme.MUTED_FG, 0))
 
         line_h = font.get_height() + int(3 * scale)
         title_h = title_font.get_height() + int(8 * scale)
         content_h = sum(line_h + gap for _, _, gap in lines)
         box_h = min(title_h + content_h + 10, box_h_limit)
 
-        bg = pygame.Surface((box_w, box_h), pygame.SRCALPHA)
-        bg.fill((16, 16, 26, 245))
-        self.screen.blit(bg, (box_x, box_y))
-        pygame.draw.rect(self.screen, COLORS['GOLD'], (box_x, box_y, box_w, box_h), 2, border_radius=6)
-        self.screen.blit(title_font.render("套装加成", True, COLORS['GOLD']),
+        theme.draw_card(self.screen, pygame.Rect(box_x, box_y, box_w, box_h),
+                        fill=theme.POPOVER, border=theme.GOLD,
+                        radius_px=theme.RADIUS_LG, shadow=True, scale=scale)
+        self.screen.blit(title_font.render("套装加成", True, theme.GOLD),
                          (box_x + inner_pad, box_y + 5))
 
         y = box_y + title_h
@@ -597,7 +635,7 @@ class InventoryUIMixin:
             self.screen.blit(font.render(text, True, color), (box_x + inner_pad, y))
             y += line_h + gap
         if truncated:
-            self.screen.blit(font.render("…", True, COLORS['LIGHT_GRAY']),
+            self.screen.blit(font.render("…", True, theme.MUTED_FG),
                              (box_x + inner_pad, max_y))
 
     def draw_equipment_screen(self, game_state):
@@ -605,15 +643,9 @@ class InventoryUIMixin:
         if getattr(game_state, 'equip_confirm_dialog', None):
             self.screen.fill(theme.BG)
         theme.draw_page_backdrop(self.screen, self.overlay, self.width, self.height,
-                                 tint=(13, 12, 22), alpha=214, glow=(96, 78, 190), glow_alpha=30)
-
-        bg_image = self.equip_bg
-        slot_bg = self.equip_slot_bg
+                                 tint=(24, 18, 13), alpha=214, glow=(96, 78, 190), glow_alpha=30)
 
         base_w, base_h = 650, 550
-        if bg_image:
-            base_w, base_h = bg_image.get_size()
-            base_w, base_h = int(base_w * 1.8), int(base_h * 1.8)
 
         # 界面整体随字体缩放, 同时保证面板+底部按钮/边框不超出窗口
         scale = get_ui_scale()
@@ -641,103 +673,70 @@ class InventoryUIMixin:
             panel_x = self.width // 2 - panel_width // 2
         panel_y = self.height // 2 - panel_height // 2
 
-        if bg_image:
-            bg_scaled = pygame.transform.scale(bg_image, (panel_width, panel_height))
-            self.screen.blit(bg_scaled, (panel_x, panel_y))
-        else:
-            theme.draw_card(self.screen, pygame.Rect(panel_x, panel_y, panel_width, panel_height),
-                            accent=theme.PRIMARY, radius_px=theme.RADIUS_LG)
+        panel_rect = pygame.Rect(panel_x, panel_y, panel_width, panel_height)
+        theme.draw_card(self.screen, panel_rect, accent=theme.PRIMARY, radius_px=theme.RADIUS_XL)
+        # 内容内缩九宫格边框厚度, 避免槽位/标签压在雕花边框上
+        edge_pad = theme.texture_pad(panel_rect, 'panel')
+        inner_x = panel_x + edge_pad
+        inner_y = panel_y + edge_pad
+        inner_w = panel_width - edge_pad * 2
+        inner_h = panel_height - edge_pad * 2
 
-        border_image = self.equip_border
-        if border_image:
-            border_padding = int(15 * k)
-            border_tile_size = border_image.get_width()
-            border_height = border_image.get_height()
-
-            top_border_x = panel_x - border_padding
-            top_border_y = panel_y - border_padding
-            top_border_width = panel_width + border_padding * 2
-
-            bottom_border_x = panel_x - border_padding
-            bottom_border_y = panel_y + panel_height
-
-            left_border_x = panel_x - border_padding
-            left_border_y = panel_y
-            left_border_height = panel_height
-
-            right_border_x = panel_x + panel_width
-            right_border_y = panel_y
-
-            border_image_rotated = pygame.transform.rotate(border_image, 90)
-            rotated_width = border_image_rotated.get_width()
-            rotated_height = border_image_rotated.get_height()
-
-            for x in range(top_border_x, top_border_x + top_border_width, rotated_width):
-                draw_width = min(rotated_width, top_border_x + top_border_width - x)
-                self.screen.blit(pygame.transform.scale(border_image_rotated, (draw_width, rotated_height)), (x, top_border_y))
-
-            for x in range(bottom_border_x, bottom_border_x + top_border_width, rotated_width):
-                draw_width = min(rotated_width, bottom_border_x + top_border_width - x)
-                self.screen.blit(pygame.transform.scale(border_image_rotated, (draw_width, rotated_height)), (x, bottom_border_y))
-
-            for y in range(left_border_y, left_border_y + left_border_height, border_height):
-                draw_height = min(border_height, left_border_y + left_border_height - y)
-                self.screen.blit(pygame.transform.scale(border_image, (border_tile_size, draw_height)), (left_border_x, y))
-
-            for y in range(right_border_y, right_border_y + left_border_height, border_height):
-                draw_height = min(border_height, right_border_y + left_border_height - y)
-                self.screen.blit(pygame.transform.scale(border_image, (border_tile_size, draw_height)), (right_border_x, y))
-
-        slot_size = int(min(58 * k, panel_width * 0.22))
+        slot_size = int(min(58 * k, inner_w * 0.22))
         icon_size = int(slot_size * 0.8)
 
-        left_col_x = panel_x + int(18 * k)
-        slot_gap = int(18 * k)
-        slot_start_y = panel_y + int(16 * k)
+        left_col_x = inner_x + int(10 * k)
+        slot_gap = int(14 * k)
+        slot_start_y = inner_y + int(6 * k)
 
         # 角色立绘放在左侧槽位列与面板右边框之间, 避免遮挡槽位与标签
-        player_area_left = left_col_x + slot_size + int(10 * k)
-        player_area_right = panel_x + panel_width - int(10 * k)
+        player_area_left = left_col_x + slot_size + int(12 * k)
+        player_area_right = inner_x + inner_w - int(12 * k)
         player_area_w = max(int(80 * k), player_area_right - player_area_left)
-        player_image_size = int(min(210 * k, player_area_w))
-        player_x = player_area_left + (player_area_w - player_image_size) // 2
-        player_y = panel_y + int(96 * k)
+
+        label_h = get_font('SMALL').get_height()
+        bottom_row_y = panel_y + panel_height - edge_pad - int(8 * k) - label_h - slot_size
 
         char_image = get_char_image(game_state.player)
         if char_image:
-            char_box = pygame.Rect(player_area_left, panel_y + int(76 * k),
-                                   player_area_w, int(panel_height * 0.56))
+            char_top = inner_y + int(12 * k)
+            char_bottom = bottom_row_y - int(12 * k)
+            char_box = pygame.Rect(player_area_left, char_top,
+                                   player_area_w, max(int(60 * k), char_bottom - char_top))
             self.blit_contained(char_image, char_box, smooth=True)
 
         equipment_slots = [
             {'slot': 'helmet', 'name': '头盔', 'x': left_col_x, 'y': slot_start_y},
-            {'slot': 'armor', 'name': '护甲', 'x': left_col_x, 'y': slot_start_y + slot_size + slot_gap},
-            {'slot': 'legs', 'name': '护腿', 'x': left_col_x, 'y': slot_start_y + (slot_size + slot_gap) * 2},
-            {'slot': 'boots', 'name': '鞋子', 'x': left_col_x, 'y': slot_start_y + (slot_size + slot_gap) * 3},
+            {'slot': 'armor', 'name': '护甲', 'x': left_col_x, 'y': slot_start_y + (slot_size + label_h + int(4 * k) + slot_gap)},
+            {'slot': 'legs', 'name': '护腿', 'x': left_col_x, 'y': slot_start_y + (slot_size + label_h + int(4 * k) + slot_gap) * 2},
+            {'slot': 'boots', 'name': '鞋子', 'x': left_col_x, 'y': slot_start_y + (slot_size + label_h + int(4 * k) + slot_gap) * 3},
         ]
 
-        bottom_row_y = panel_y + panel_height - slot_size - int(28 * k)
-
-        # 底部三个槽位左右对称分布
+        # 底部三个槽位左右对称分布(留出内边距)
         equipment_slots.extend([
-            {'slot': 'weapon', 'name': '武器', 'x': panel_x + int(56 * k), 'y': bottom_row_y},
+            {'slot': 'weapon', 'name': '武器', 'x': inner_x + int(28 * k), 'y': bottom_row_y},
             {'slot': 'necklace', 'name': '项链', 'x': panel_x + panel_width // 2 - slot_size // 2, 'y': bottom_row_y},
-            {'slot': 'ring', 'name': '戒指', 'x': panel_x + panel_width - int(56 * k) - slot_size, 'y': bottom_row_y},
+            {'slot': 'ring', 'name': '戒指', 'x': inner_x + inner_w - int(28 * k) - slot_size, 'y': bottom_row_y},
         ])
 
+        equip_mouse = pygame.mouse.get_pos()
         for equip in equipment_slots:
             slot_x = equip['x']
             slot_y = equip['y']
             slot_rect = pygame.Rect(slot_x, slot_y, slot_size, slot_size)
-
-            if slot_bg:
-                slot_scaled = pygame.transform.scale(slot_bg, (slot_size, slot_size))
-                self.screen.blit(slot_scaled, (slot_x, slot_y))
-            else:
-                pygame.draw.rect(self.screen, COLORS['SLOT_BG_ALT'], slot_rect)
-                pygame.draw.rect(self.screen, COLORS['DARK_GRAY'], slot_rect, 2)
-
             item = game_state.player.equipped_items.get(equip['slot'])
+            slot_hover = bool(item) and slot_rect.collidepoint(equip_mouse)
+
+            # 槽位: 优先青铜槽位贴图 + 品质边框, 缺失时回退主题卡片
+            if theme.get_texture('slot'):
+                theme.draw_slot(self.screen, slot_rect, rarity=(item.get('rarity') if item else None),
+                                hover=slot_hover, radius_px=theme.RADIUS_MD, scale=k)
+            else:
+                theme.draw_card(self.screen, slot_rect,
+                                fill=theme.CARD_ELEVATED if item else theme.INPUT_BG,
+                                border=theme.GOLD if slot_hover else (theme.BORDER_STRONG if item else theme.BORDER),
+                                hover=slot_hover, radius_px=theme.RADIUS_MD, shadow=False)
+
             if item:
                 if item.get('icon_type') == 'image':
                     icon_image = resource_manager.get_item_image(item.get('icon'), icon_size, icon_size)
@@ -745,10 +744,8 @@ class InventoryUIMixin:
                         self.screen.blit(icon_image, icon_image.get_rect(center=slot_rect.center))
                 else:
                     icon_font = get_font('MEDIUM')
-                    icon_surf = icon_font.render(item.get('icon', '?'), True, COLORS['WHITE'])
-                    icon_x = slot_x + (slot_size - icon_surf.get_width()) // 2
-                    icon_y = slot_y + (slot_size - icon_surf.get_height()) // 2
-                    self.screen.blit(icon_surf, (icon_x, icon_y))
+                    icon_surf = icon_font.render(item.get('icon', '?'), True, theme.FOREGROUND)
+                    self.screen.blit(icon_surf, icon_surf.get_rect(center=slot_rect.center))
 
                 self.buttons.append({
                     'action': f'equip_unequip_{equip["slot"]}',
@@ -756,7 +753,7 @@ class InventoryUIMixin:
                 })
 
             name_font = get_font('SMALL')
-            name_surf = name_font.render(equip['name'], True, COLORS['WHITE'])
+            name_surf = name_font.render(equip['name'], True, theme.FOREGROUND if item else theme.MUTED_FG)
             name_x = slot_x + (slot_size - name_surf.get_width()) // 2
             name_y = slot_y + slot_size + int(3 * k)
             self.screen.blit(name_surf, (name_x, name_y))
@@ -835,7 +832,7 @@ class InventoryUIMixin:
             notice_bg = pygame.Surface((box_w, notice_h), pygame.SRCALPHA)
             pygame.draw.rect(notice_bg, (18, 20, 32, 220), notice_bg.get_rect(), border_radius=8)
             self.screen.blit(notice_bg, (box_x, notice_y))
-            pygame.draw.rect(self.screen, (72, 78, 108),
+            pygame.draw.rect(self.screen, (104, 82, 64),
                              (box_x, notice_y, box_w, notice_h), 1, border_radius=8)
             for i, line_surf in enumerate(rendered_notice):
                 self.screen.blit(line_surf, (box_x + (box_w - line_surf.get_width()) // 2,
@@ -899,7 +896,7 @@ class InventoryUIMixin:
             slot_text = badge_font.render(slot_display_name, True, COLORS['LIGHT_GRAY'])
             slot_badge_w = slot_text.get_width() + int(16 * k)
             slot_badge_rect = pygame.Rect(text_left, header_top, slot_badge_w, badge_h)
-            pygame.draw.rect(self.screen, (40, 44, 64), slot_badge_rect, border_radius=6)
+            pygame.draw.rect(self.screen, (62, 48, 37), slot_badge_rect, border_radius=6)
             pygame.draw.rect(self.screen, (84, 90, 122), slot_badge_rect, 1, border_radius=6)
             self.screen.blit(slot_text, slot_text.get_rect(center=slot_badge_rect.center))
 
@@ -908,7 +905,7 @@ class InventoryUIMixin:
                 rarity_badge_w = rarity_text.get_width() + int(16 * k)
                 rarity_rect = pygame.Rect(text_left + inner_w - rarity_badge_w, header_top,
                                           rarity_badge_w, badge_h)
-                rarity_fill = _blend_color(accent_color, (16, 18, 28), 0.78)
+                rarity_fill = _blend_color(accent_color, (30, 22, 17), 0.78)
                 pygame.draw.rect(self.screen, rarity_fill, rarity_rect, border_radius=6)
                 pygame.draw.rect(self.screen, accent_color, rarity_rect, 1, border_radius=6)
                 self.screen.blit(rarity_text, rarity_text.get_rect(center=rarity_rect.center))
@@ -924,7 +921,7 @@ class InventoryUIMixin:
             name_y = header_top + badge_h + int(6 * k)
             self.screen.blit(name_font.render(name_text, True, accent_color), (text_left, name_y))
             header_bottom = name_y + name_font.get_height() + int(10 * k)
-            pygame.draw.line(self.screen, (66, 70, 96),
+            pygame.draw.line(self.screen, (93, 73, 56),
                              (text_left, header_bottom), (text_left + inner_w, header_bottom), 1)
 
             # ===== 内容区: 分区 + 双列自适应排版 =====
@@ -1087,19 +1084,19 @@ class InventoryUIMixin:
 
             if right_secs:
                 divider_x = text_left + col_w + col_gap // 2
-                pygame.draw.line(self.screen, (58, 62, 88),
+                pygame.draw.line(self.screen, (85, 66, 51),
                                  (divider_x, body_top), (divider_x, body_bottom), 1)
             draw_sections(left_secs, text_left, col_w)
             if right_secs:
                 draw_sections(right_secs, text_left + col_w + col_gap, col_w)
 
             # ===== 底部操作按钮 =====
-            pygame.draw.line(self.screen, (66, 70, 96),
+            pygame.draw.line(self.screen, (93, 73, 56),
                              (text_left, footer_line_y), (text_left + inner_w, footer_line_y), 1)
             btn_entries = [('confirm_unequip', "卸下装备", (92, 42, 46), (225, 115, 120))]
             if reforge_cost > 0:
                 btn_entries.append(('equip_reforge', "重铸词条", (92, 68, 30), (235, 185, 100)))
-            btn_entries.append(('cancel_unequip', "取消", (42, 46, 66), (105, 112, 148)))
+            btn_entries.append(('cancel_unequip', "取消", (65, 50, 39), (105, 112, 148)))
 
             btn_gap_dlg = int(10 * k)
             btn_count = len(btn_entries)
@@ -1127,7 +1124,7 @@ class InventoryUIMixin:
         from items import ITEM_TYPES, ITEM_RARITY, EQUIPMENT_SLOTS
 
         theme.draw_page_backdrop(self.screen, self.overlay, self.width, self.height,
-                                 tint=(11, 13, 24), alpha=222, glow=(96, 78, 190), glow_alpha=30)
+                                 tint=(24, 18, 13), alpha=222, glow=(96, 78, 190), glow_alpha=30)
 
         title_font = get_font('TITLE')
         font = get_font('MEDIUM')
@@ -1168,26 +1165,16 @@ class InventoryUIMixin:
         filter_height = int(self.height * 0.05)
         filter_spacing = int(self.width * 0.012)
 
-        filter_bg = self.inv_filter_bg
         mouse = pygame.mouse.get_pos()
 
         for idx, (text, key) in enumerate(filter_buttons):
             btn_x = filter_x + idx * (filter_width + filter_spacing)
             is_selected = (game_state.inventory_filter == key)
             filter_rect = pygame.Rect(btn_x, filter_y, filter_width, filter_height)
-
-            if filter_bg:
-                filter_bg_scaled = pygame.transform.scale(filter_bg, (filter_width, filter_height))
-                self.screen.blit(filter_bg_scaled, (btn_x, filter_y))
-                border_color = COLORS['GOLD'] if is_selected else (100, 100, 130)
-                pygame.draw.rect(self.screen, border_color, filter_rect, 2)
-                text_surf = font.render(text, True, COLORS['WHITE'])
-                self.screen.blit(text_surf, text_surf.get_rect(center=filter_rect.center))
-            else:
-                theme.draw_button(self.screen, filter_rect, text, font,
-                                  variant='default' if is_selected else 'secondary',
-                                  selected=is_selected, hover=filter_rect.collidepoint(mouse),
-                                  radius_px=theme.RADIUS_MD)
+            theme.draw_button(self.screen, filter_rect, text, font,
+                              variant='default' if is_selected else 'secondary',
+                              selected=is_selected, hover=filter_rect.collidepoint(mouse),
+                              radius_px=theme.RADIUS_MD)
             self.buttons.append({
                 'action': f'inventory_filter_{key}',
                 'rect': filter_rect,
@@ -1246,8 +1233,6 @@ class InventoryUIMixin:
 
         total_slots = cols * rows
 
-        slot_bg = self.inv_slot_bg
-
         for slot_idx in range(total_slots):
             col = slot_idx % cols
             row = slot_idx // cols
@@ -1255,61 +1240,83 @@ class InventoryUIMixin:
             slot_y = grid_top + row * item_height
 
             slot_rect = pygame.Rect(slot_x, slot_y, item_width, item_height)
+            has_item = slot_idx < len(page_items)
+            is_sel_slot = (has_item and game_state.selected_item_index == start_idx + slot_idx)
+            hovered_slot = has_item and slot_rect.collidepoint(mouse)
 
-            if slot_idx < len(page_items):
+            rarity_color = None
+            if has_item:
                 global_idx = start_idx + slot_idx
                 self.buttons.append({
                     'action': f'inventory_select_{global_idx}',
                     'rect': slot_rect,
                 })
+                rarity_color = ITEM_RARITY.get(page_items[slot_idx].get('rarity', 'common'),
+                                               ITEM_RARITY['common'])['color']
 
-            if slot_bg:
-                slot_scaled = pygame.transform.scale(slot_bg, (item_width, item_height))
-                self.screen.blit(slot_scaled, (slot_x, slot_y))
+            # 格子: 优先 Burnblade 槽位贴图 + 品质边框；缺失时回退旧格子贴图/主题卡片
+            if theme.get_texture('slot'):
+                theme.draw_slot(self.screen, slot_rect,
+                                rarity=(page_items[slot_idx].get('rarity', 'common') if has_item else None),
+                                selected=is_sel_slot, hover=hovered_slot,
+                                radius_px=theme.RADIUS_SM)
+                if hovered_slot and not is_sel_slot:
+                    hl = pygame.Surface((item_width, item_height), pygame.SRCALPHA)
+                    hl.fill((255, 236, 180, 24))
+                    self.screen.blit(hl, slot_rect.topleft)
             else:
-                is_sel_slot = (slot_idx < len(page_items) and
-                               game_state.selected_item_index == start_idx + slot_idx)
-                theme.draw_card(self.screen, slot_rect, selected=is_sel_slot,
-                                hover=slot_rect.collidepoint(mouse),
-                                fill=(44, 40, 54), border=(132, 118, 90),
-                                radius_px=theme.RADIUS_SM, shadow=False)
+                slot_tex = _get_inventory_slot_texture()
+                if slot_tex is not None:
+                    slot_surf = pygame.transform.smoothscale(slot_tex, (item_width, item_height))
+                    self.screen.blit(slot_surf, slot_rect.topleft)
+                    if is_sel_slot:
+                        pygame.draw.rect(self.screen, rarity_color or theme.RING, slot_rect, 2,
+                                         border_radius=theme.radius(theme.RADIUS_SM))
+                    elif hovered_slot:
+                        hl = pygame.Surface((item_width, item_height), pygame.SRCALPHA)
+                        hl.fill((255, 236, 180, 30))
+                        self.screen.blit(hl, slot_rect.topleft)
+                        pygame.draw.rect(self.screen, theme.GOLD, slot_rect, 2,
+                                         border_radius=theme.radius(theme.RADIUS_SM))
+                else:
+                    theme.draw_card(self.screen, slot_rect,
+                                    selected=is_sel_slot, hover=hovered_slot,
+                                    accent=rarity_color,
+                                    fill=theme.CARD_ELEVATED if has_item else theme.INPUT_BG,
+                                    border=theme.BORDER, radius_px=theme.RADIUS_SM, shadow=False)
 
-            if slot_idx < len(page_items):
+            if has_item:
                 item = page_items[slot_idx]
-                global_idx = start_idx + slot_idx
-                is_selected = (game_state.selected_item_index == global_idx)
-
-                rarity_data = ITEM_RARITY.get(item.get('rarity', 'common'), ITEM_RARITY['common'])
-
                 icon_size = int(item_width * 0.70)
-
-                if is_selected:
-                    pygame.draw.rect(self.screen, rarity_data['color'], (slot_x, slot_y, item_width, item_height), 2)
 
                 if item.get('icon_type') == 'image':
                     icon_image = resource_manager.get_item_image(item.get('icon'), icon_size, icon_size)
                     if icon_image:
-                        slot_rect = pygame.Rect(slot_x, slot_y, item_width, item_height)
                         self.screen.blit(icon_image, icon_image.get_rect(center=slot_rect.center))
                     else:
                         icon_font_l = get_font('LARGE')
-                        icon_surf = icon_font_l.render(item.get('icon', '◆'), True, COLORS['WHITE'])
-                        icon_rect = icon_surf.get_rect(center=(slot_x + item_width // 2, slot_y + item_height // 2))
-                        self.screen.blit(icon_surf, icon_rect)
+                        icon_surf = icon_font_l.render(item.get('icon', '◆'), True, theme.FOREGROUND)
+                        self.screen.blit(icon_surf, icon_surf.get_rect(center=slot_rect.center))
                 else:
                     icon_font_l = get_font('LARGE')
-                    icon_surf = icon_font_l.render(item.get('icon', '◆'), True, COLORS['WHITE'])
-                    icon_rect = icon_surf.get_rect(center=(slot_x + item_width // 2, slot_y + item_height // 2))
-                    self.screen.blit(icon_surf, icon_rect)
+                    icon_surf = icon_font_l.render(item.get('icon', '◆'), True, theme.FOREGROUND)
+                    self.screen.blit(icon_surf, icon_surf.get_rect(center=slot_rect.center))
 
                 if item.get('quantity', 1) > 1:
-                    qty_surf = font.render(f"x{item['quantity']}", True, COLORS['GOLD'])
+                    qty_surf = font.render(f"x{item['quantity']}", True, theme.GOLD)
                     qty_rect = qty_surf.get_rect(right=slot_x + item_width - 3, bottom=slot_y + item_height - 3)
                     self.screen.blit(qty_surf, qty_rect)
 
         if total_items == 0:
-            theme.draw_empty_state(self.screen,
-                                   pygame.Rect(grid_left, grid_top, grid_width, grid_height),
+            # 空状态覆盖在格子之上: 加一张实底卡片, 避免文字与格子线叠在一起
+            grid_rect = pygame.Rect(grid_left, grid_top, grid_width, grid_height)
+            empty_w = min(int(260 * scale), grid_width - int(20 * scale))
+            empty_h = min(int(150 * scale), grid_height - int(20 * scale))
+            empty_rect = pygame.Rect(0, 0, empty_w, empty_h)
+            empty_rect.center = grid_rect.center
+            theme.draw_card(self.screen, empty_rect, fill=theme.CARD, border=theme.BORDER,
+                            radius_px=theme.RADIUS_LG, shadow=True, scale=scale)
+            theme.draw_empty_state(self.screen, empty_rect,
                                    "背包空空如也", "去探索获取装备吧！", font, small_font, glyph='空')
 
         if total_pages > 1:
@@ -1353,23 +1360,22 @@ class InventoryUIMixin:
         detail_x = grid_left + grid_width + int(self.width * 0.02)
         detail_y = int(self.height * 0.2)
 
-        detail_bg = self.inv_detail_bg
-
-        if detail_bg:
-            detail_bg_scaled = pygame.transform.scale(detail_bg, (detail_width, detail_height))
-            self.screen.blit(detail_bg_scaled, (detail_x, detail_y))
-        else:
-            theme.draw_card(self.screen, pygame.Rect(detail_x, detail_y, detail_width, detail_height),
-                            accent=theme.PRIMARY, radius_px=theme.RADIUS_LG)
+        detail_rect = pygame.Rect(detail_x, detail_y, detail_width, detail_height)
+        theme.draw_card(self.screen, detail_rect, accent=theme.PRIMARY, radius_px=theme.RADIUS_LG)
+        # 内边距叠加贴图面板九宫格边框厚度, 避免图标/文本/按钮压在雕花边框上
+        edge_pad = theme.texture_pad(detail_rect, 'panel')
+        btn_height = int(self.height * 0.05)
+        # 底部按钮再内收一些, 与面板下边框留出明显间距
+        btn_y = detail_y + detail_height - edge_pad - int(24 * scale) - btn_height
 
         if game_state.selected_item_index >= 0 and game_state.selected_item_index < len(filtered_inventory):
             item = filtered_inventory[game_state.selected_item_index]
             rarity_data = ITEM_RARITY.get(item.get('rarity', 'common'), ITEM_RARITY['common'])
 
-            padding = int(self.width * 0.015)
+            padding = int(self.width * 0.015) + edge_pad
             icon_width = int(self.width * 0.08)
             icon_height = int(self.height * 0.1)
-            text_start_x = detail_x + icon_width + padding * 2
+            text_start_x = detail_x + padding + icon_width + int(12 * scale)
 
             if item.get('icon_type') == 'image':
                 icon_image = resource_manager.get_item_image(item.get('icon'), icon_width, icon_height)
@@ -1378,20 +1384,21 @@ class InventoryUIMixin:
                     self.screen.blit(icon_image, icon_image.get_rect(center=icon_box.center))
                 else:
                     icon_font_title = get_font('TITLE')
-                    icon_surf = icon_font_title.render(item.get('icon', '◆'), True, COLORS['WHITE'])
+                    icon_surf = icon_font_title.render(item.get('icon', '◆'), True, theme.FOREGROUND)
                     self.screen.blit(icon_surf, (detail_x + padding, detail_y + padding))
             else:
                 icon_font_title = get_font('TITLE')
-                icon_surf = icon_font_title.render(item.get('icon', '◆'), True, COLORS['WHITE'])
+                icon_surf = icon_font_title.render(item.get('icon', '◆'), True, theme.FOREGROUND)
                 self.screen.blit(icon_surf, (detail_x + padding, detail_y + padding))
 
             current_y = detail_y + padding
 
             name_surf = font.render(item.get('name', '未知物品'), True, rarity_data['color'])
-            self.screen.blit(name_surf, (text_start_x, current_y + 5))
+            name_y = current_y + max(0, (icon_height - name_surf.get_height()) // 2)
+            self.screen.blit(name_surf, (text_start_x, name_y))
             current_y += int(self.height * 0.03)
 
-            info_start_y = detail_y + icon_height + padding * 2
+            info_start_y = detail_y + padding + icon_height + int(10 * scale)
             current_info_y = info_start_y
 
             rarity_surf = small_font.render(f"稀有度: {rarity_data['name']}", True, rarity_data['color'])
@@ -1399,7 +1406,7 @@ class InventoryUIMixin:
             current_info_y += int(self.height * 0.025)
 
             type_name = ITEM_TYPES.get(item.get('type', 'consumable'), '未知')
-            type_surf = small_font.render(f"类型: {type_name}", True, COLORS['LIGHT_GRAY'])
+            type_surf = small_font.render(f"类型: {type_name}", True, theme.MUTED_FG)
             self.screen.blit(type_surf, (detail_x + padding, current_info_y))
             current_info_y += int(self.height * 0.025)
 
@@ -1410,7 +1417,7 @@ class InventoryUIMixin:
                     slot_name = '法典'
                 else:
                     slot_name = EQUIPMENT_SLOTS.get(resolve_equipment_slot(item) or '', '未知槽位')
-                slot_surf = small_font.render(f"槽位: {slot_name}", True, COLORS['LIGHT_GRAY'])
+                slot_surf = small_font.render(f"槽位: {slot_name}", True, theme.MUTED_FG)
                 self.screen.blit(slot_surf, (detail_x + padding, current_info_y))
                 current_info_y += int(self.height * 0.025)
 
@@ -1418,7 +1425,7 @@ class InventoryUIMixin:
                 class_req_text = format_class_requirement(item)
                 if class_req_text:
                     class_ok = game_state.player.char_class in get_required_classes(item)
-                    req_color = COLORS['LIGHT_GRAY'] if class_ok else COLORS['ERROR_RED']
+                    req_color = theme.MUTED_FG if class_ok else theme.DESTRUCTIVE
                     req_line = f"职业限制: {class_req_text}" + ("" if class_ok else " (不可用)")
                     req_surf = small_font.render(req_line, True, req_color)
                     self.screen.blit(req_surf, (detail_x + padding, current_info_y))
@@ -1434,14 +1441,14 @@ class InventoryUIMixin:
             desc_y = current_info_y + int(self.height * 0.01)
             desc_lines = wrap_text(get_item_display_description(item), small_font, detail_width - padding * 2)
             desc_step = int(self.height * 0.025)
-            # 描述区上限: 给下方属性/价格/按钮留出空间, 超长描述截断并加省略号
-            desc_bottom = detail_y + detail_height - int(self.height * 0.16)
+            # 描述区上限: 给下方属性/价格/按钮留出空间(按钮已上移到边框内侧), 超长描述截断并加省略号
+            desc_bottom = btn_y - desc_step * 2 - int(self.height * 0.015)
             max_desc = max(1, int((desc_bottom - desc_y) / desc_step)) if desc_step > 0 else 1
             truncated = len(desc_lines) > max_desc
             for i, line in enumerate(desc_lines[:max_desc]):
                 if i == max_desc - 1 and truncated and line:
                     line = line[:-1] + '…'
-                desc_surf = small_font.render(line, True, COLORS['WHITE'])
+                desc_surf = small_font.render(line, True, theme.FOREGROUND)
                 self.screen.blit(desc_surf, (detail_x + padding, desc_y))
                 desc_y += desc_step
 
@@ -1451,11 +1458,12 @@ class InventoryUIMixin:
                 for k, v, is_pct, is_affix in iter_equip_stat_rows(item):
                     name = EQUIP_STAT_DISPLAY_NAMES.get(k, k)
                     suffix = '%' if is_pct else ''
-                    row_color = COLORS['YELLOW'] if is_affix else COLORS['HP_GREEN']
+                    row_color = theme.GOLD if is_affix else theme.SUCCESS
                     stat_entries.append((f"{name}: +{v}{suffix}", row_color))
 
-                avail_h = detail_y + detail_height - stats_y - int(self.height * 0.18)
                 line_h = int(self.height * 0.025)
+                # 预留两行价格文本 + 与按钮的间距
+                avail_h = btn_y - stats_y - line_h * 2 - int(self.height * 0.03)
                 max_lines = avail_h // line_h if avail_h > 0 else 3
 
                 col_gap = int(detail_width * 0.03)
@@ -1499,7 +1507,7 @@ class InventoryUIMixin:
                     effect_y = stats_y + int(self.height * 0.008)
                     line_h = int(self.height * 0.025)
                     for text, color in effect_lines:
-                        if effect_y + line_h > detail_y + detail_height - int(self.height * 0.20):
+                        if effect_y + line_h > btn_y - line_h * 2 - int(self.height * 0.015):
                             break
                         eff_surf = small_font.render(text, True, color)
                         self.screen.blit(eff_surf, (detail_x + padding, effect_y))
@@ -1515,151 +1523,116 @@ class InventoryUIMixin:
                 sell_x = detail_x + padding
 
                 if self.gold_icon:
-                    buy_text = small_font.render(f"购买价: {item['buy_price']}", True, COLORS['GOLD'])
+                    buy_text = small_font.render(f"购买价: {item['buy_price']}", True, theme.GOLD)
                     buy_icon_scaled = pygame.transform.scale(self.gold_icon, (price_icon_size, price_icon_size))
                     self.screen.blit(buy_text, (buy_x, stats_y))
                     icon_buy_x = buy_x + buy_text.get_width() + 4
-                    self.screen.blit(buy_icon_scaled, (icon_buy_x, stats_y))
+                    icon_buy_y = stats_y + (small_font.get_height() - price_icon_size) // 2
+                    self.screen.blit(buy_icon_scaled, (icon_buy_x, icon_buy_y))
 
-                    sell_text = small_font.render(f"出售价: {item['sell_price']}", True, COLORS['LIGHT_GRAY'])
+                    sell_y = stats_y + int(self.height * 0.025)
+                    sell_text = small_font.render(f"出售价: {item['sell_price']}", True, theme.MUTED_FG)
                     sell_icon_scaled = pygame.transform.scale(self.gold_icon, (price_icon_size, price_icon_size))
-                    self.screen.blit(sell_text, (sell_x, stats_y + int(self.height * 0.025)))
+                    self.screen.blit(sell_text, (sell_x, sell_y))
                     icon_sell_x = sell_x + sell_text.get_width() + 4
-                    self.screen.blit(sell_icon_scaled, (icon_sell_x, stats_y + int(self.height * 0.025)))
+                    icon_sell_y = sell_y + (small_font.get_height() - price_icon_size) // 2
+                    self.screen.blit(sell_icon_scaled, (icon_sell_x, icon_sell_y))
                 else:
-                    buy_surf = small_font.render(f"购买价: {item['buy_price']} 金币", True, COLORS['GOLD'])
-                    sell_surf = small_font.render(f"出售价: {item['sell_price']} 金币", True, COLORS['LIGHT_GRAY'])
+                    buy_surf = small_font.render(f"购买价: {item['buy_price']} 金币", True, theme.GOLD)
+                    sell_surf = small_font.render(f"出售价: {item['sell_price']} 金币", True, theme.MUTED_FG)
                     self.screen.blit(buy_surf, (buy_x, stats_y))
                     self.screen.blit(sell_surf, (sell_x, stats_y + int(self.height * 0.025)))
 
-            btn_y = detail_y + detail_height - int(self.height * 0.11)
             from items import get_dismantle_essence
             can_dismantle = (item.get('type') == 'equipment' and get_dismantle_essence(item) > 0)
-            btn_count = 4 if can_dismantle else 3
+            can_class = True
+            if item.get('type') == 'equipment':
+                can_class, _ = can_equip_by_class(game_state.player, item)
+            # 按钮行限制在面板九宫格内框宽度内, 避免左右两端超出雕花边框
+            inner_x = detail_x + edge_pad
+            inner_w = detail_width - edge_pad * 2
+            btn_side = int(6 * scale)
+            btn_gap = int(8 * scale) if can_dismantle else int(10 * scale)
+            btn_font = small_font if can_dismantle else font
+            equip_label = "装备" if can_class else "职业不符"
             if can_dismantle:
-                btn_width = int(detail_width * 0.21)
-                btn_spacing = int(detail_width * 0.03)
+                # 4 按钮: 装备按钮按文案宽度加宽, 其余按钮均分剩余空间
+                equip_w = max(int(inner_w * 0.24),
+                              min(int(inner_w * 0.40),
+                                  small_font.size(equip_label)[0] + int(16 * scale)))
+                btn_width = max(1, (inner_w - btn_side * 2 - btn_gap * 3 - equip_w) // 3)
             else:
-                btn_width = int(detail_width * 0.28)
-                btn_spacing = int(detail_width * 0.05)
-            btn_height = int(self.height * 0.05)
-
-            total_btn_width = btn_width * btn_count + btn_spacing * (btn_count - 1)
-            btn_start_x = detail_x + (detail_width - total_btn_width) // 2
-
-            btn_left_bg = self.inv_btn_left
-            btn_right_bg = self.inv_btn_right
+                equip_w = 0
+                btn_width = max(1, (inner_w - btn_side * 2 - btn_gap * 2) // 3)
+            btn_x = inner_x + btn_side
 
             # 联机时装备可赠送给队友
             if item.get('type') == 'equipment' and len(getattr(game_state, 'players', {}) or {}) > 1:
-                gift_w = int(detail_width * 0.34)
+                gift_w = min(int(inner_w * 0.55), small_font.size("赠送队友 [T]")[0] + int(20 * scale))
                 gift_h = btn_height
-                gift_rect = pygame.Rect(detail_x + detail_width - gift_w,
+                gift_rect = pygame.Rect(inner_x + inner_w - gift_w,
                                         btn_y - gift_h - int(8 * scale), gift_w, gift_h)
                 self.buttons.append({'action': 'inventory_gift_open', 'rect': gift_rect})
                 theme.draw_button(self.screen, gift_rect, "赠送队友 [T]", small_font,
                                   variant='secondary', hover=gift_rect.collidepoint(mouse),
                                   accent=theme.INFO, radius_px=theme.RADIUS_SM)
 
-            btn_idx = 0
-
             if item.get('type') == 'consumable':
-                use_rect = pygame.Rect(btn_start_x + btn_idx * (btn_width + btn_spacing), btn_y, btn_width, btn_height)
-                btn_idx += 1
+                use_rect = pygame.Rect(btn_x, btn_y, btn_width, btn_height)
+                btn_x += btn_width + btn_gap
                 self.buttons.append({
                     'action': 'inventory_use',
                     'rect': use_rect,
                 })
-                if btn_left_bg:
-                    btn_left_scaled = pygame.transform.scale(btn_left_bg, (btn_width, btn_height))
-                    self.screen.blit(btn_left_scaled, (use_rect.x, btn_y))
-                    pygame.draw.rect(self.screen, COLORS['WHITE'], use_rect, 1)
-                    use_surf = font.render("使用", True, COLORS['WHITE'])
-                    self.screen.blit(use_surf, use_surf.get_rect(center=use_rect.center))
-                else:
-                    theme.draw_button(self.screen, use_rect, "使用", font, variant='default',
-                                      hover=use_rect.collidepoint(mouse), radius_px=theme.RADIUS_SM)
+                theme.draw_button(self.screen, use_rect, "使用", btn_font, variant='default',
+                                  hover=use_rect.collidepoint(mouse), radius_px=theme.RADIUS_SM)
 
             if item.get('type') == 'equipment':
-                can_class, _ = can_equip_by_class(game_state.player, item)
-                equip_rect = pygame.Rect(btn_start_x + btn_idx * (btn_width + btn_spacing), btn_y, btn_width, btn_height)
-                btn_idx += 1
+                cur_w = equip_w if can_dismantle else btn_width
+                equip_rect = pygame.Rect(btn_x, btn_y, cur_w, btn_height)
+                btn_x += cur_w + btn_gap
                 self.buttons.append({
                     'action': 'inventory_equip',
                     'rect': equip_rect,
                 })
-                if can_class and btn_left_bg:
-                    btn_left_scaled = pygame.transform.scale(btn_left_bg, (btn_width, btn_height))
-                    self.screen.blit(btn_left_scaled, (equip_rect.x, btn_y))
-                    pygame.draw.rect(self.screen, COLORS['WHITE'], equip_rect, 1)
-                    equip_surf = font.render("装备", True, COLORS['WHITE'])
-                    self.screen.blit(equip_surf, equip_surf.get_rect(center=equip_rect.center))
-                else:
-                    equip_text = "装备" if can_class else "职业不符"
-                    theme.draw_button(self.screen, equip_rect, equip_text, font,
-                                      variant='default' if can_class else 'destructive',
-                                      hover=equip_rect.collidepoint(mouse),
-                                      radius_px=theme.RADIUS_SM)
+                theme.draw_button(self.screen, equip_rect, equip_label, btn_font,
+                                  variant='default' if can_class else 'destructive',
+                                  hover=equip_rect.collidepoint(mouse),
+                                  radius_px=theme.RADIUS_SM)
 
             if can_dismantle:
-                dismantle_rect = pygame.Rect(btn_start_x + btn_idx * (btn_width + btn_spacing), btn_y, btn_width, btn_height)
-                btn_idx += 1
+                dismantle_rect = pygame.Rect(btn_x, btn_y, btn_width, btn_height)
+                btn_x += btn_width + btn_gap
                 self.buttons.append({
                     'action': 'inventory_dismantle',
                     'rect': dismantle_rect,
                 })
-                if btn_left_bg:
-                    btn_left_scaled = pygame.transform.scale(btn_left_bg, (btn_width, btn_height))
-                    self.screen.blit(btn_left_scaled, (dismantle_rect.x, btn_y))
-                    pygame.draw.rect(self.screen, COLORS['WHITE'], dismantle_rect, 1)
-                    dismantle_surf = font.render("分解", True, COLORS['WHITE'])
-                    self.screen.blit(dismantle_surf, dismantle_surf.get_rect(center=dismantle_rect.center))
-                else:
-                    theme.draw_button(self.screen, dismantle_rect, "分解", font, variant='gold',
-                                      hover=dismantle_rect.collidepoint(mouse),
-                                      radius_px=theme.RADIUS_SM)
+                theme.draw_button(self.screen, dismantle_rect, "分解", btn_font, variant='gold',
+                                  hover=dismantle_rect.collidepoint(mouse),
+                                  radius_px=theme.RADIUS_SM)
 
-            sell_rect = pygame.Rect(btn_start_x + btn_idx * (btn_width + btn_spacing), btn_y, btn_width, btn_height)
-            btn_idx += 1
+            sell_rect = pygame.Rect(btn_x, btn_y, btn_width, btn_height)
+            btn_x += btn_width + btn_gap
             self.buttons.append({
                 'action': 'inventory_sell',
                 'rect': sell_rect,
             })
-            if btn_left_bg:
-                sell_bg_scaled = pygame.transform.scale(btn_left_bg, (btn_width, btn_height))
-                self.screen.blit(sell_bg_scaled, (sell_rect.x, btn_y))
-                pygame.draw.rect(self.screen, COLORS['WHITE'], sell_rect, 1)
-                sell_surf = font.render("出售", True, COLORS['WHITE'])
-                self.screen.blit(sell_surf, sell_surf.get_rect(center=sell_rect.center))
-            else:
-                theme.draw_button(self.screen, sell_rect, "出售", font, variant='gold',
-                                  hover=sell_rect.collidepoint(mouse),
-                                  radius_px=theme.RADIUS_SM)
+            theme.draw_button(self.screen, sell_rect, "出售", btn_font, variant='gold',
+                              hover=sell_rect.collidepoint(mouse),
+                              radius_px=theme.RADIUS_SM)
 
-            discard_rect = pygame.Rect(btn_start_x + btn_idx * (btn_width + btn_spacing), btn_y, btn_width, btn_height)
+            discard_rect = pygame.Rect(btn_x, btn_y, btn_width, btn_height)
             self.buttons.append({
                 'action': 'inventory_discard',
                 'rect': discard_rect,
             })
-            if btn_right_bg:
-                btn_right_scaled = pygame.transform.scale(btn_right_bg, (btn_width, btn_height))
-                self.screen.blit(btn_right_scaled, (discard_rect.x, btn_y))
-                pygame.draw.rect(self.screen, COLORS['WHITE'], discard_rect, 1)
-                discard_surf = font.render("丢弃", True, COLORS['WHITE'])
-                self.screen.blit(discard_surf, discard_surf.get_rect(center=discard_rect.center))
-            else:
-                theme.draw_button(self.screen, discard_rect, "丢弃", font, variant='destructive',
-                                  hover=discard_rect.collidepoint(mouse),
-                                  radius_px=theme.RADIUS_SM)
+            theme.draw_button(self.screen, discard_rect, "丢弃", btn_font, variant='destructive',
+                              hover=discard_rect.collidepoint(mouse),
+                              radius_px=theme.RADIUS_SM)
         else:
             theme.draw_empty_state(self.screen,
                                    pygame.Rect(detail_x, detail_y, detail_width, detail_height),
                                    "请选择物品", "点击左侧物品查看详情", font, small_font, glyph='选')
-
-        if total_items == 0:
-            theme.draw_empty_state(self.screen,
-                                   pygame.Rect(grid_left, grid_top, grid_width, grid_height),
-                                   "背包为空", "去探索获取装备吧！", font, small_font, glyph='空')
 
         if len(getattr(game_state, 'players', {}) or {}) > 1:
             hint_text = "[↑↓←→] 选择 [1] 使用/装备 [G] 分解 [D] 丢弃 [T] 赠送 [F] 筛选 [ESC] 返回"
@@ -1765,7 +1738,7 @@ class InventoryUIMixin:
                                          row_h - int(4 * scale))
                     selected = (ti == sel_idx)
                     theme.draw_card(self.screen, r_rect, selected=selected,
-                                    fill=(45, 70, 95) if selected else (34, 32, 54),
+                                    fill=(84, 66, 51) if selected else (50, 39, 30),
                                     accent=theme.INFO, radius_px=theme.RADIUS_SM, shadow=False)
                     name = getattr(member, 'name', '队友')
                     text = (f"{ti + 1}. {name}  HP {member.hp}/{member.max_hp}"

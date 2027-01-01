@@ -339,10 +339,14 @@ class AssetAspectAdaptationTests(unittest.TestCase):
         renderer = UIRenderer(screen)
         for attr in ('main_menu_bg_scaled', 'battle_bg_scaled', 'explore_bg_scaled'):
             self.assertEqual(getattr(renderer, attr).get_size(), (960, 600), attr)
-        self.assertIs(renderer.inv_slot_bg, renderer.equip_slot_bg)
-        self.assertFalse(hasattr(renderer, 'slot_bg'))
-        self.assertFalse(hasattr(renderer, 'equip_dialog_bg'))
-        self.assertFalse(hasattr(renderer, 'equip_dialog_btn'))
+        # 旧版棕金 BMP 皮肤已全部迁移到主题组件, 不再加载这些贴图
+        for attr in ('inv_slot_bg', 'equip_slot_bg', 'equip_bg', 'equip_border',
+                     'equip_close_btn', 'status_bg_clean', 'attr_bg', 'status_equip_bg',
+                     'status_panel_frame', 'pause_bg', 'inv_filter_bg', 'inv_detail_bg',
+                     'inv_btn_left', 'inv_btn_right', 'gameover_panel_bg', 'gameover_btn_bg',
+                     'class_btn_bg', 'class_card_bg', 'class_attr_bg',
+                     'slot_bg', 'equip_dialog_bg', 'equip_dialog_btn'):
+            self.assertFalse(hasattr(renderer, attr), attr)
         ensure_screen((1280, 720))
 
     def test_blit_contained_centers_within_box(self):

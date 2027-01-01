@@ -204,6 +204,7 @@ class GameState:
         self.crafting_category = 'all'    # 当前锻造分类
         self.selected_craft_index = 0     # 当前选中的配方索引
         self.crafting_scroll = 0          # 锻造界面滚动
+        self.status_equip_scroll = 0      # 玩家状态界面装备属性框滚动
         
         # 图鉴系统
         self.bestiary_tab = 'enemy'       # 图鉴当前Tab: enemy/boss/item
@@ -570,8 +571,9 @@ class GameState:
         if name:
             player.name = str(name)[:24]
         hp_potion, mp_potion = generate_starter_consumables()
-        player.inventory.append(hp_potion)
-        player.inventory.append(mp_potion)
+        from items import add_item_instance_to_inventory
+        add_item_instance_to_inventory(player, hp_potion)
+        add_item_instance_to_inventory(player, mp_potion)
         for gear in generate_starter_equipment(char_class):
             player.inventory.append(gear)
             ok, _ = equip_item(player, gear)
@@ -838,8 +840,9 @@ class GameState:
             
             # 初始物品: 按职业发放固定属性的初始装备并自动穿戴, 附带普通品质药水
             hp_potion, mp_potion = generate_starter_consumables()
-            self.player.inventory.append(hp_potion)
-            self.player.inventory.append(mp_potion)
+            from items import add_item_instance_to_inventory
+            add_item_instance_to_inventory(self.player, hp_potion)
+            add_item_instance_to_inventory(self.player, mp_potion)
 
             equipped_names = []
             for gear in generate_starter_equipment(class_key):
@@ -1613,16 +1616,11 @@ class GameState:
         recipient = self._next_loot_recipient()
         if recipient is None or item is None:
             return None
-        from items import ITEM_RARITY, item_text_label
-        merged = False
-        if item.get('type') == 'material':
-            for existing in recipient.inventory:
-                if existing.get('id') == item.get('id') and existing.get('type') == 'material':
-                    existing['quantity'] = int(existing.get('quantity', 1)) + int(item.get('quantity', 1))
-                    merged = True
-                    break
-        if not merged:
-            recipient.inventory.append(item)
+        from items import ITEM_RARITY, item_text_label, add_item_instance_to_inventory
+        if not hasattr(recipient, 'inventory') or recipient.inventory is None:
+            recipient.inventory = []
+        # 非装备类(材料/消耗品等)同类自动堆叠
+        add_item_instance_to_inventory(recipient, item)
         rarity = item.get('rarity', 'common')
         rarity_color = ITEM_RARITY.get(rarity, {}).get('color', (100, 200, 255))
         if len(self.players) > 1:
@@ -2420,7 +2418,8 @@ class GameState:
         if sellback > 0:
             item['sell_price'] = max(item.get('sell_price', 0), sellback)
             item['auction_sellback'] = sellback
-        self.player.inventory.append(item)
+        from items import add_item_instance_to_inventory
+        add_item_instance_to_inventory(self.player, item)
         self.auction_items.pop(index)
         extra = f"（回收价 {sellback} 金币）" if sellback > 0 else ""
         return True, f"以 {price} 金币拍得 {item.get('name', '物品')}！{extra}"
@@ -2470,7 +2469,8 @@ class GameState:
         bought_item['quantity'] = 1
         bought_item['buy_price'] = price
         self.player.gold -= price
-        self.player.inventory.append(bought_item)
+        from items import add_item_instance_to_inventory
+        add_item_instance_to_inventory(self.player, bought_item)
         try:
             import sounds
             sounds.play('buy')

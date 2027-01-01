@@ -587,7 +587,7 @@ def exchange_region_offer(game_state, player, region_id, offer_id):
 
     kind = offer.get('kind')
     if kind == 'equipment':
-        from items import generate_region_equipment, item_text_label
+        from items import generate_region_equipment, item_text_label, add_item_instance_to_inventory
         rarity = random.choice(['rare', 'epic'])
         item = generate_region_equipment(
             floor, region_id=region_id, rarity=rarity,
@@ -597,9 +597,9 @@ def exchange_region_offer(game_state, player, region_id, offer_id):
             player.region_reputation[region_id] = rep
             if cost_material > 0:
                 from items import create_item_instance
-                player.inventory.append(create_item_instance(material_id, quantity=cost_material))
+                add_item_instance_to_inventory(player, create_item_instance(material_id, quantity=cost_material))
             return False, '地区装备生成失败，已退还兑换消耗', (255, 120, 120)
-        player.inventory.append(item)
+        add_item_instance_to_inventory(player, item)
         msg = f"兑换成功：获得 {item_text_label(item)}"
         color = (150, 255, 150)
     elif kind == 'rune':
@@ -617,9 +617,9 @@ def exchange_region_offer(game_state, player, region_id, offer_id):
         msg = f"兑换成功：获得 {get_rune_display_name(rune)}"
         color = (190, 140, 255)
     else:
-        from items import create_item_instance, ITEMS
+        from items import create_item_instance, ITEMS, add_item_instance_to_inventory
         mat_item = create_item_instance(material_id, quantity=2)
-        player.inventory.append(mat_item)
+        add_item_instance_to_inventory(player, mat_item)
         gold_gain = 40 + floor * 3
         player.gold = int(getattr(player, 'gold', 0) or 0) + gold_gain
         if game_state is not None:

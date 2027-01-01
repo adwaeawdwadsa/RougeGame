@@ -10,8 +10,8 @@ except ImportError:
     sys.exit(1)
 
 project_dir = Path(__file__).parent
-icon_png = project_dir / "assets" / "images" / "ui" / "icon.png"
-icon_ico = project_dir / "assets" / "images" / "ui" / "icon.ico"
+icon_png = project_dir / "assets" / "images" / "ui" / "icons" / "icon.png"
+icon_ico = project_dir / "assets" / "images" / "ui" / "icons" / "icon.ico"
 
 if not icon_png.exists():
     print(f"找不到图标: {icon_png}")

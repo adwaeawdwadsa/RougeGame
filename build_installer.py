@@ -18,8 +18,8 @@ import subprocess
 from pathlib import Path
 
 PROJECT_DIR = Path(__file__).parent
-ICON_PNG = PROJECT_DIR / "assets" / "images" / "ui" / "icon.png"
-ICON_ICO = PROJECT_DIR / "assets" / "images" / "ui" / "icon.ico"
+ICON_PNG = PROJECT_DIR / "assets" / "images" / "ui" / "icons" / "icon.png"
+ICON_ICO = PROJECT_DIR / "assets" / "images" / "ui" / "icons" / "icon.ico"
 SPEC_FILE = PROJECT_DIR / "肉鸽RPG.spec"
 DIST_DIR = PROJECT_DIR / "dist" / "肉鸽RPG"
 SETUP_ISS = PROJECT_DIR / "setup.iss"

@@ -37,7 +37,7 @@ class NpcUIMixin:
 
     def _draw_star_card_back(self, rect, index, hover, font):
         theme.draw_card(self.screen, rect, hover=hover, accent=theme.GOLD if hover else None,
-                        fill=(44, 38, 86) if hover else (24, 22, 52),
+                        fill=(62, 48, 37) if hover else (39, 30, 23),
                         border=theme.GOLD if hover else (120, 104, 180),
                         radius_px=theme.RADIUS_MD)
         inner = rect.inflate(-12, -12)
@@ -83,13 +83,13 @@ class NpcUIMixin:
         # 背景：星轨先知保留星空主题，其余 NPC 使用对应色调的暗色背景
         if is_seer:
             theme.draw_page_backdrop(self.screen, self.overlay, self.width, self.height,
-                                     tint=(8, 10, 26), alpha=232, glow=(70, 62, 150), glow_alpha=34)
+                                     tint=(18, 13, 11), alpha=232, glow=(70, 62, 150), glow_alpha=34)
             for fx, fy, radius in _STAR_FIELD:
                 color = (210, 218, 255) if radius == 1 else (255, 240, 200)
                 pygame.draw.circle(self.screen, color, (int(self.width * fx), int(self.height * fy)), radius)
         else:
             theme.draw_page_backdrop(self.screen, self.overlay, self.width, self.height,
-                                     tint=(12, 14, 22), alpha=230,
+                                     tint=(24, 18, 13), alpha=230,
                                      glow=NPC_COLOR, glow_alpha=26)
 
         footer_top = self.get_footer_top()
@@ -100,7 +100,7 @@ class NpcUIMixin:
         # 面板在顶部与底部提示区之间垂直居中, 避免整体偏上
         panel_y = max(int(self.height * 0.03), (footer_top - panel_h) // 2)
         theme.draw_card(self.screen, pygame.Rect(panel_x, panel_y, panel_w, panel_h),
-                        accent=theme.GOLD, fill=(18, 18, 38), radius_px=theme.RADIUS_LG)
+                        accent=theme.GOLD, fill=(33, 25, 19), radius_px=theme.RADIUS_LG)
 
         pad = int(panel_w * 0.02)
         gap = int(panel_w * 0.018)
@@ -115,7 +115,7 @@ class NpcUIMixin:
 
         # 左侧立绘区
         theme.draw_card(self.screen, pygame.Rect(left_x, left_y, left_w, left_h),
-                        fill=(24, 22, 48), border=(120, 104, 180),
+                        fill=(38, 29, 22), border=(120, 104, 180),
                         radius_px=theme.RADIUS_MD, shadow=False)
         name_plate_h = small_font.get_height() + tiny_font.get_height() + int(20 * scale)
         portrait_rect = pygame.Rect(left_x + int(8 * scale), left_y + int(8 * scale),
@@ -139,7 +139,7 @@ class NpcUIMixin:
 
         # 右侧对话区
         theme.draw_card(self.screen, pygame.Rect(right_x, right_y, right_w, right_h),
-                        fill=(15, 15, 32), border=(100, 90, 150),
+                        fill=(28, 21, 16), border=(100, 90, 150),
                         radius_px=theme.RADIUS_MD, shadow=False)
         inner_pad = int(16 * scale)
         header_x = right_x + inner_pad
@@ -230,7 +230,7 @@ class NpcUIMixin:
             card_h = min(int(right_h * 0.50), int(200 * scale))
             card_rect = pygame.Rect(right_x + (right_w - card_w) // 2, body_top + top_surf.get_height() + int(8 * scale),
                                     card_w, card_h)
-            theme.draw_card(self.screen, card_rect, accent=color, fill=(30, 26, 56),
+            theme.draw_card(self.screen, card_rect, accent=color, fill=(45, 34, 26),
                             radius_px=theme.RADIUS_MD)
             name_surf = med_font.render(pending.get('name', '星辉'), True, color)
             self.screen.blit(name_surf, name_surf.get_rect(center=(card_rect.centerx, card_rect.y + int(26 * scale))))
@@ -282,7 +282,7 @@ class NpcUIMixin:
                 done = bool(q.get('done'))
                 theme.draw_card(self.screen, card_rect,
                                 accent=theme.SUCCESS if done else NPC_COLOR,
-                                fill=(26, 28, 44), radius_px=theme.RADIUS_MD, shadow=False)
+                                fill=(43, 33, 25), radius_px=theme.RADIUS_MD, shadow=False)
                 status = "已完成" if done else f"{q.get('progress', 0)}/{q.get('target', 1)}"
                 q_title = f"支线【{q.get('name', '')}】{status}"
                 self.screen.blit(small_font.render(q_title, True, (255, 220, 150) if done else NPC_COLOR),

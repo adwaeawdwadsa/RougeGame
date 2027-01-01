@@ -8,7 +8,7 @@ echo.
 
 echo [1/3] Converting icon (PNG to ICO)...
 python convert_icon.py
-if not exist "assets\images\ui\icon.ico" (
+if not exist "assets\images\ui\icons\icon.ico" (
     echo   [WARN] Icon conversion failed, continuing...
 )
 

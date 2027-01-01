@@ -32,7 +32,7 @@ class VillageUIMixin:
     def draw_village_screen(self, game_state):
         """村庄据点主界面: 2列x3行设施卡片。"""
         theme.draw_page_backdrop(self.screen, self.overlay, self.width, self.height,
-                                 tint=(13, 16, 26), alpha=212, glow=(70, 130, 120), glow_alpha=30)
+                                 tint=(25, 19, 14), alpha=212, glow=(70, 130, 120), glow_alpha=30)
 
         title_font = get_font('TITLE')
         med_font = get_font('MEDIUM')
@@ -57,8 +57,8 @@ class VillageUIMixin:
 
         info = (f"第 {floor} 层    金币 {gold}    HP {player.hp}/{player.max_hp}    "
                 f"MP {player.mp}/{player.max_mp}    仓库 {len(storage)} 件")
-        info_surf = small_font.render(info, True, theme.MUTED_FG)
-        self.screen.blit(info_surf, info_surf.get_rect(center=(self.width // 2, int(self.height * 0.118))))
+        theme.draw_badge(self.screen, (self.width // 2, int(self.height * 0.118)), info,
+                         variant='secondary', font=small_font, anchor='center', padding=12)
 
         notice = getattr(game_state, 'village_notice_text', '')
         if notice:
@@ -134,7 +134,7 @@ class VillageUIMixin:
         for idx, npc in enumerate(get_npc_list()):
             rect = pygame.Rect(npc_row_x + idx * (npc_w + npc_gap), npc_row_y, npc_w, npc_row_h)
             hover = rect.collidepoint(pygame.mouse.get_pos())
-            fill = (26, 22, 48) if npc['id'] == 'astral_seer' else (24, 26, 42)
+            fill = (44, 34, 28) if npc['id'] == 'astral_seer' else (38, 30, 24)
             theme.draw_card(self.screen, rect, radius_px=theme.RADIUS_LG, fill=fill,
                             hover=hover, accent=npc['color'] if hover else None,
                             shadow=False, scale=scale)
@@ -185,7 +185,7 @@ class VillageUIMixin:
         card_w = (int(self.width * 0.92) - gap_x) // 2
         card_h = (bottom_y - top_y - gap_y * 2) // 3
         start_x = (self.width - (card_w * 2 + gap_x)) // 2
-        btn_h = max(int(small_font.get_height() * 1.35), int(24 * get_ui_scale()))
+        btn_h = max(int(small_font.get_height() + int(12 * scale)), int(32 * scale))
 
         for idx, fac in enumerate(facilities):
             row, col = divmod(idx, 2)
@@ -226,9 +226,12 @@ class VillageUIMixin:
                 if bar_rect.bottom < rect.bottom - btn_h - int(12 * scale):
                     theme.draw_progress(self.screen, bar_rect, min(1.0, q_kills / max(1, q_target)),
                                         color=theme.SUCCESS if q_ready else theme.WARNING, scale=scale)
-            # 操作按钮
+            # 操作按钮: 宽度控制在整图缩放阈值内, 避免端帽在矮按钮上呈细条状
+            btn_w = min(int(rect.width * 0.5),
+                        max(int(120 * scale), small_font.size(fac['btn'])[0] + int(36 * scale)),
+                        int(156 * scale))
             btn_rect = pygame.Rect(rect.x + int(14 * scale), rect.bottom - btn_h - int(10 * scale),
-                                   min(int(rect.width * 0.5), int(180 * scale)), btn_h)
+                                   btn_w, btn_h)
             self._draw_village_button(btn_rect, fac['btn'], fac['action'], small_font,
                                       enabled=fac['enabled'], color=fac['color'],
                                       variant='default' if fac['enabled'] and idx in (0, 1) else 'secondary')
@@ -250,11 +253,12 @@ class VillageUIMixin:
         setattr(game_state, page_attr, page)
 
         list_top = rect.y + 8 + font.get_height() + 4
-        pager_h = small_font.get_height() + 8
-        list_bottom = rect.bottom - pager_h - 8
+        pager_h = small_font.get_height() + 12
+        list_bottom = rect.bottom - pager_h - 12
         row_h = max(24, (list_bottom - list_top) // per_page)
-        btn_w = max(int(small_font.size(button_text)[0]) + 16, int(58 * get_ui_scale()))
-        btn_h = min(row_h - 4, small_font.get_height() + 8)
+        # 按钮宽高留足九宫格端帽空间, 避免窄按钮回退纯色样式
+        btn_w = max(int(small_font.size(button_text)[0]) + int(44 * get_ui_scale()), int(72 * get_ui_scale()))
+        btn_h = min(row_h - 4, small_font.get_height() + 12)
 
         if total == 0:
             theme.draw_empty_state(self.screen,
@@ -279,11 +283,12 @@ class VillageUIMixin:
                 self._draw_village_button(btn_rect, button_text, f"{action_prefix}{orig_idx}",
                                           small_font, enabled=True, color=accent)
 
-        # 翻页控件
-        pager_y = rect.bottom - pager_h - 2
+        # 翻页控件(与面板底边留出间距)
+        pager_y = rect.bottom - pager_h - 6
         page_surf = small_font.render(f"第 {page + 1}/{total_pages} 页", True, COLORS['LIGHT_GRAY'])
         self.screen.blit(page_surf, page_surf.get_rect(center=(rect.centerx, pager_y + pager_h // 2 - 2)))
-        prev_rect = pygame.Rect(rect.x + 10, pager_y, max(56, small_font.size("上一页")[0] + 16), pager_h - 2)
+        prev_rect = pygame.Rect(rect.x + 10, pager_y,
+                                max(int(72 * get_ui_scale()), small_font.size("上一页")[0] + 40), pager_h - 2)
         next_rect = pygame.Rect(rect.right - prev_rect.width - 10, pager_y, prev_rect.width, pager_h - 2)
         self._draw_village_button(prev_rect, "上一页", f"{page_attr}_prev", small_font,
                                   enabled=page > 0, color=(150, 180, 255))
@@ -293,7 +298,7 @@ class VillageUIMixin:
     def draw_village_storage_screen(self, game_state):
         """村庄仓库界面: 左侧背包存入, 右侧仓库取出。"""
         theme.draw_page_backdrop(self.screen, self.overlay, self.width, self.height,
-                                 tint=(13, 16, 26), alpha=212, glow=(70, 130, 120), glow_alpha=30)
+                                 tint=(25, 19, 14), alpha=212, glow=(70, 130, 120), glow_alpha=30)
 
         title_font = get_font('TITLE')
         med_font = get_font('MEDIUM')

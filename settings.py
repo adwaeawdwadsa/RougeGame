@@ -18,7 +18,7 @@ else:
     DATA_DIR = BASE_DIR
 
 # 游戏版本号（语义化版本：主版本.次版本.修订号）
-GAME_VERSION = "1.8.0"
+GAME_VERSION = "1.9.0"
 
 # 窗口设置
 SCREEN_WIDTH = 1280
@@ -50,8 +50,8 @@ COLORS = {
     'GRAY': (100, 100, 100),
     'LIGHT_GRAY': (180, 180, 180),
     'DARK_GRAY': (60, 60, 60),
-    'BG_COLOR': (20, 20, 40),
-    'PANEL_BG': (40, 40, 60, 200),
+    'BG_COLOR': (16, 13, 11),
+    'PANEL_BG': (38, 31, 26, 200),
     'HP_RED': (220, 40, 40),
     'HP_GREEN': (40, 220, 40),
     'MP_BLUE': (40, 120, 220),
@@ -59,16 +59,16 @@ COLORS = {
     'CYAN': (80, 200, 220),
     'YELLOW': (230, 210, 80),
     'PURPLE': (180, 100, 220),
-    # Panel / background tokens
-    'OVERLAY': (10, 10, 20),
-    'PANEL_DARK': (20, 20, 30),
-    'PANEL_MID': (30, 30, 50),
-    'SLOT_BG': (40, 40, 50),
-    'SLOT_BG_ALT': (40, 40, 60),
-    'PANEL_LIGHT': (50, 50, 70),
-    'SELECTED_BG': (60, 60, 100),
-    'SELECTED_BG_ALT': (70, 60, 100),
-    'HIGHLIGHT_BORDER': (80, 80, 120),
+    # Panel / background tokens（暖色青铜底，与界面贴图统一）
+    'OVERLAY': (10, 8, 6),
+    'PANEL_DARK': (24, 19, 16),
+    'PANEL_MID': (38, 31, 26),
+    'SLOT_BG': (44, 36, 30),
+    'SLOT_BG_ALT': (46, 38, 31),
+    'PANEL_LIGHT': (58, 47, 39),
+    'SELECTED_BG': (78, 56, 36),
+    'SELECTED_BG_ALT': (84, 60, 38),
+    'HIGHLIGHT_BORDER': (150, 122, 88),
     # Status effect colors
     'POISON_GREEN': (100, 200, 50),
     'ATK_UP': (255, 200, 100),

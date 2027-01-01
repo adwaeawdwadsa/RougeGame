@@ -176,7 +176,7 @@ class BattleUIMixin:
             y += bar_h_px + gap
             exp_ratio = player.exp / player.exp_to_next if player.exp_to_next > 0 else 0
             exp_ratio = max(0.0, min(1.0, exp_ratio))
-            pygame.draw.rect(self.screen, (40, 40, 50), (x, y, block_w, exp_h))
+            pygame.draw.rect(self.screen, (40, 32, 26), (x, y, block_w, exp_h))
             pygame.draw.rect(self.screen, COLORS['EXP_BAR'], (x, y, int(block_w * exp_ratio), exp_h))
             pygame.draw.rect(self.screen, COLORS['DARK_GRAY'], (x, y, block_w, exp_h), 1)
             exp_text = small_font.render(f"EXP {player.exp}/{player.exp_to_next}", True, COLORS['WHITE'])
@@ -264,7 +264,7 @@ class BattleUIMixin:
                                         center_panel.bottom - pill_h - 2))
                 pill_rect = pygame.Rect(center_left + (center_w - pill_w) // 2,
                                         pill_y, pill_w, pill_h)
-                pygame.draw.rect(self.screen, (28, 32, 48), pill_rect, border_radius=4)
+                pygame.draw.rect(self.screen, (48, 38, 30), pill_rect, border_radius=4)
                 pygame.draw.rect(self.screen, intent_color, pill_rect, 1, border_radius=4)
                 self.screen.blit(intent_surf, intent_surf.get_rect(center=pill_rect.center))
             elif not battle_active:
@@ -479,7 +479,7 @@ class BattleUIMixin:
             bg = pygame.Surface(rect.size, pygame.SRCALPHA)
             bg.fill((18, 24, 42, 225))
             self.screen.blit(bg, rect.topleft)
-            border = COLORS['GOLD'] if active else ((90, 90, 100) if dead else (90, 120, 180))
+            border = COLORS['GOLD'] if active else ((119, 94, 73) if dead else (152, 121, 94))
             pygame.draw.rect(self.screen, border, rect, 2 if active else 1, border_radius=6)
 
             avatar_size = card_h - 8
@@ -516,7 +516,7 @@ class BattleUIMixin:
             bar_y = hp_y + small_font.get_height() + 1
             bar_h = max(4, rect.bottom - bar_y - 3)
             ratio = 0.0 if dead else max(0.0, min(1.0, member.hp / max(1, member.max_hp)))
-            pygame.draw.rect(self.screen, (40, 44, 58), (text_x, bar_y, text_w, bar_h))
+            pygame.draw.rect(self.screen, (40, 32, 26), (text_x, bar_y, text_w, bar_h))
             pygame.draw.rect(self.screen, hp_color, (text_x, bar_y, int(text_w * ratio), bar_h))
             pygame.draw.rect(self.screen, COLORS['DARK_GRAY'], (text_x, bar_y, text_w, bar_h), 1)
         game_state.ui_battle_party_rects = party_rects
@@ -956,10 +956,12 @@ class BattleUIMixin:
         game_state.ui_skill_card_rects = []
         game_state.ui_heal_target_rects = []
 
-        self.action_bar_bg.set_alpha(226)
-        self.action_bar_bg.fill(theme.CARD)
-        self.screen.blit(self.action_bar_bg, (0, self.action_top + 2))
-        pygame.draw.line(self.screen, theme.BORDER, (0, self.action_top + 2), (self.width, self.action_top + 2), 1)
+        action_rect = pygame.Rect(0, self.action_top + 2, self.width, self.height - (self.action_top + 2))
+        if not theme.draw_texture(self.screen, action_rect, 'bar_actions'):
+            self.action_bar_bg.set_alpha(226)
+            self.action_bar_bg.fill(theme.CARD)
+            self.screen.blit(self.action_bar_bg, (0, self.action_top + 2))
+            pygame.draw.line(self.screen, theme.BORDER, (0, self.action_top + 2), (self.width, self.action_top + 2), 1)
 
         if not game_state.battle_active and game_state.active_menu is None:
             btn_texts = [
@@ -1222,20 +1224,33 @@ class BattleUIMixin:
                 if is_hovered:
                     hovered_skill = idx
 
-                theme.draw_card(self.screen, skill_rect, selected=selected, hover=is_hovered,
-                                accent=type_color if selected else None,
-                                fill=theme.CARD_ELEVATED if selected else None,
-                                radius_px=theme.RADIUS_MD, shadow=False)
-                pygame.draw.rect(self.screen, type_color if unlocked else COLORS['GRAY'], (x, y, 3, card_h),
-                                 border_radius=max(1, int(3 * scale) // 2))
+                # 技能卡用纯色暖调卡片, 不叠加九宫格面板贴图(小卡片上贴图边框会压住图标和文字)
+                rad = theme.radius(theme.RADIUS_MD, scale)
+                if selected:
+                    theme.draw_card(self.screen, skill_rect, fill=(60, 46, 33), border=type_color,
+                                    radius_px=theme.RADIUS_MD, shadow=False, scale=scale)
+                    pygame.draw.rect(self.screen, type_color, skill_rect.inflate(4, 4),
+                                     max(1, int(2 * scale)), border_radius=rad + 2)
+                elif is_hovered:
+                    theme.draw_card(self.screen, skill_rect, fill=theme.CARD_HOVER, border=theme.BORDER_STRONG,
+                                    radius_px=theme.RADIUS_MD, shadow=False, scale=scale)
+                else:
+                    theme.draw_card(self.screen, skill_rect, fill=theme.CARD, border=theme.BORDER,
+                                    radius_px=theme.RADIUS_MD, shadow=False, scale=scale)
+                # 左侧技能类型色条(内缩绘制, 不压卡片圆角描边)
+                bar_w = max(2, int(3 * scale))
+                bar_inset = max(2, int(4 * scale))
+                pygame.draw.rect(self.screen, type_color if unlocked else COLORS['GRAY'],
+                                 (x + bar_inset, y + bar_inset + 1, bar_w, max(4, card_h - (bar_inset + 1) * 2)),
+                                 border_radius=max(1, bar_w // 2))
 
                 # 左侧技能图标
                 icon_pad = max(2, int(4 * scale))
                 icon_size = max(12, card_h - icon_pad * 2)
                 icon = get_skill_icon(char_class, idx, icon_size)
-                text_x = x + int(8 * scale)
+                text_x = x + bar_inset + bar_w + int(6 * scale)
                 if icon:
-                    icon_x = x + int(6 * scale)
+                    icon_x = text_x
                     icon_y = y + (card_h - icon_size) // 2
                     icon_img = icon
                     if not can_use:
@@ -1246,8 +1261,10 @@ class BattleUIMixin:
                                      (icon_x, icon_y, icon_size, icon_size), 1)
                     text_x = icon_x + icon_size + int(6 * scale)
 
-                # 第1行: [n] 技能名 …… MP
-                line1_y = y + max(1, int(3 * scale))
+                # 两行文字在卡片高度内垂直居中
+                line_h_small = small_font.get_height()
+                text_block_h = line_h_small * 2 + int(1 * scale)
+                line1_y = y + max(2, (card_h - text_block_h) // 2)
                 num_color = COLORS['GOLD'] if selected else COLORS['GRAY']
                 num_surf = small_font.render(f"{idx+1}", True, num_color)
                 self.screen.blit(num_surf, (text_x, line1_y))
@@ -1255,7 +1272,7 @@ class BattleUIMixin:
                 if not unlocked:
                     name_color = COLORS['GRAY']
                 else:
-                    name_color = COLORS['GOLD'] if selected else (COLORS['GREEN'] if can_use else COLORS['GRAY'])
+                    name_color = COLORS['GOLD'] if selected else (theme.FOREGROUND if can_use else COLORS['GRAY'])
                 name_surf = small_font.render(skill['name'], True, name_color)
                 self.screen.blit(name_surf, (text_x + num_surf.get_width() + int(4 * scale), line1_y))
 
@@ -1269,7 +1286,7 @@ class BattleUIMixin:
                 self.screen.blit(mp_surf, (x + card_w - mp_surf.get_width() - int(8 * scale), line1_y))
 
                 # 第2行: 左侧类型小字 + 右侧星级(MP不足时星级同步变灰; 未解锁显示未解锁标记)
-                line2_y = line1_y + small_font.get_height() + int(1 * scale)
+                line2_y = line1_y + line_h_small + int(1 * scale)
                 type_name = self.SKILL_TYPE_NAMES.get(skill_type, skill_type)
                 type_label = type_name if cd_max <= 0 else f"{type_name}·CD{cd_max}"
                 type_surf = small_font.render(type_label, True, type_color if can_use else COLORS['GRAY'])
@@ -1626,33 +1643,33 @@ class BattleUIMixin:
             self.screen.blit(self.overlay, (0, 0))
 
             title_text = "⚠ BOSS信息 ⚠" if is_boss else "敌人信息"
-            title_color = COLORS['RED'] if is_boss else COLORS['GOLD']
+            title_color = theme.DESTRUCTIVE if is_boss else theme.GOLD
 
             info_lines = []
             if enemy:
                 info_lines = [
-                    (f"名称: {enemy.name}", COLORS['WHITE']),
-                    (f"等级: {enemy.level}", COLORS['GOLD']),
-                    (f"生命: {enemy.hp}/{enemy.max_hp}", COLORS['GREEN']),
-                    (f"攻击: {enemy.attack}", COLORS['RED']),
-                    (f"防御: {enemy.defense}", COLORS['BLUE']),
-                    (f"速度: {enemy.speed}", COLORS['WHITE']),
-                    (f"经验奖励: {enemy.exp_reward}", COLORS['GOLD']),
-                    (f"金币奖励: {enemy.gold_reward}", COLORS['GOLD']),
+                    (f"名称: {enemy.name}", theme.FOREGROUND),
+                    (f"等级: {enemy.level}", theme.GOLD),
+                    (f"生命: {enemy.hp}/{enemy.max_hp}", theme.SUCCESS),
+                    (f"攻击: {enemy.attack}", theme.DESTRUCTIVE),
+                    (f"防御: {enemy.defense}", theme.INFO),
+                    (f"速度: {enemy.speed}", theme.FOREGROUND),
+                    (f"经验奖励: {enemy.exp_reward}", theme.GOLD),
+                    (f"金币奖励: {enemy.gold_reward}", theme.GOLD),
                 ]
                 elem_names = enemy.get_element_names() if hasattr(enemy, 'get_element_names') else []
                 if elem_names:
-                    info_lines.append((f"元素: {'、'.join(elem_names)}", (255, 170, 90)))
+                    info_lines.append((f"元素: {'、'.join(elem_names)}", theme.WARNING))
                 if is_boss:
                     phase_label = enemy.get_boss_phase_label() if hasattr(enemy, 'get_boss_phase_label') else '第一阶段'
-                    info_lines.append((f"当前阶段: {phase_label}", (255, 160, 100)))
+                    info_lines.append((f"当前阶段: {phase_label}", theme.WARNING))
                 if hasattr(enemy, 'get_intent_label'):
                     intent = enemy.get_intent_label()
                     if intent:
-                        info_lines.append((f"下回合意图: {intent}", (255, 220, 150)))
+                        info_lines.append((f"下回合意图: {intent}", theme.WARNING))
                 if is_boss:
-                    info_lines.append(("", COLORS['WHITE']))
-                    info_lines.append(("【BOSS技能】", COLORS['RED']))
+                    info_lines.append(("", theme.FOREGROUND))
+                    info_lines.append(("【BOSS技能】", theme.DESTRUCTIVE))
                     boss_skills = [
                         "狂暴打击: 高伤害单体攻击",
                         "暗影诅咒: 降低玩家攻击力",
@@ -1663,34 +1680,31 @@ class BattleUIMixin:
                         "阶段转换: 血量66%/33%时强化技能与攻击",
                     ]
                     for sk in boss_skills:
-                        info_lines.append((f"  • {sk}", COLORS['WHITE']))
-                info_lines.append(("", COLORS['WHITE']))
-                info_lines.append(("【元素反应】", COLORS['GOLD']))
-                info_lines.append(("  火+中毒=爆燃  火+冰冻=融化", COLORS['LIGHT_GRAY']))
-                info_lines.append(("  雷+冰冻=超导  暗+负面=暗蚀", COLORS['LIGHT_GRAY']))
+                        info_lines.append((f"  • {sk}", theme.FOREGROUND))
+                info_lines.append(("", theme.FOREGROUND))
+                info_lines.append(("【元素反应】", theme.GOLD))
+                info_lines.append(("  火+中毒=爆燃  火+冰冻=融化", theme.MUTED_FG))
+                info_lines.append(("  雷+冰冻=超导  暗+负面=暗蚀", theme.MUTED_FG))
             else:
-                info_lines.append(("暂无敌人信息", COLORS['GRAY']))
+                info_lines.append(("暂无敌人信息", theme.MUTED_FG))
 
             line_height = int(self.height * 0.028)
             panel_width = int(self.width * 0.32)
-            panel_height = line_height * (len(info_lines) + 3) + int(self.height * 0.02)
+            panel_height = line_height * (len(info_lines) + 3) + int(self.height * 0.032)
             panel_x = self.width // 2 - panel_width // 2
             panel_y = self.height // 2 - panel_height // 2
 
             panel_rect = pygame.Rect(panel_x, panel_y, panel_width, panel_height)
             theme.draw_dialog(self.screen, panel_rect,
                               accent=theme.DESTRUCTIVE if is_boss else theme.GOLD)
-            header_h = int(self.height * 0.04)
-            pygame.draw.rect(self.screen, theme.DESTRUCTIVE if is_boss else theme.GOLD,
-                             (panel_x, panel_y, panel_width, header_h),
-                             border_top_left_radius=theme.radius(theme.RADIUS_XL),
-                             border_top_right_radius=theme.radius(theme.RADIUS_XL))
 
-            title_surf = font.render(title_text, True, theme.PRIMARY_FG)
-            title_rect = title_surf.get_rect(center=(panel_x + panel_width // 2, panel_y + header_h // 2))
+            # 标题直接置于对话框顶部(不填充亮色标题条, 保证文字对比度)
+            title_surf = font.render(title_text, True, title_color)
+            title_rect = title_surf.get_rect(
+                center=(panel_x + panel_width // 2, panel_y + int(self.height * 0.034)))
             self.screen.blit(title_surf, title_rect)
 
-            y = panel_y + header_h + int(self.height * 0.015)
+            y = panel_y + int(self.height * 0.062)
             for line_text, line_color in info_lines:
                 if line_text:
                     line_surf = small_font.render(line_text, True, line_color)
