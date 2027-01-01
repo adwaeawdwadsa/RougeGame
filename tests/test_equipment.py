@@ -205,7 +205,7 @@ class NewItemAssetTests(unittest.TestCase):
         'itembig_1001501011.png', 'itembig_1001503013.png',
         'itembig_1001501013.png', 'itembig_1001503011.png', '7142-1.png', '7178-1.png',
         '7486-1.png', '7488-1.png', '13057-1.png', '7619-1.png', '7645-1.png',
-        '10823-1.png', '10833-1.png', '10809-1.png', '10911-1.png', '11133-1.png',
+        '10823-1.png', '10833-1.png', '10837-1.png', '10911-1.png', '11133-1.png',
         '11091-1.png', '10873-1.png', 'equip_106106.png', 'equip_110106.png',
         'itembig_1003000014.png', 'itembig_1009600002.png',
         '10644-1.png', 'itembig_1012300010.png', 'itembig_1012300103.png',

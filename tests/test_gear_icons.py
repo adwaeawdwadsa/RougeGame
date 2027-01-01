@@ -113,6 +113,9 @@ class GearIconTests(unittest.TestCase):
         # 被误用为头盔的非头盔素材（红巾/金饰/胸甲）需要迁移
         for bad_helmet in ('6954-1.png', '7040-1.png', '7440-1.png'):
             self.assertTrue(is_legacy_gear_icon('helmet', bad_helmet), bad_helmet)
+        # 10809-1 实为胸甲，旧存档中作为护腿使用时应迁移
+        self.assertTrue(is_legacy_gear_icon('legs', '10809-1.png'))
+        self.assertTrue(should_replace_legacy_gear_icon(_gear('legs', 'rare', icon='10809-1.png')))
         # 上一版图标重新启用，不再视为旧图标
         self.assertFalse(is_legacy_gear_icon('armor', '10001-1.png'))
         self.assertFalse(is_legacy_gear_icon('helmet', '6938-1.png'))

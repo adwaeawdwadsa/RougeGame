@@ -2520,7 +2520,8 @@ HELMET_RARITY_ICONS = {
 LEGS_RARITY_ICONS = {
     'common': '10823-1.png',
     'uncommon': '10833-1.png',
-    'rare': '10809-1.png',
+    # 10809-1 实为胸甲素材（肩甲/胸甲造型），改回真正的护腿/裤甲图标
+    'rare': '10837-1.png',
     'epic': '10911-1.png',
     'legendary': '11133-1.png',
     'divine': '11152-1.png',
@@ -2538,6 +2539,8 @@ LEGACY_ARMOR_ICONS = {
 }
 # 曾被误用为头盔的非头盔素材（红巾/金饰/胸甲），读档时迁移为真正的头盔图
 LEGACY_HELMET_ICONS = {'6954-1.png', '7040-1.png', '7440-1.png'}
+# 曾被误用为护腿的胸甲素材，读档时迁移为真正的护腿图
+LEGACY_LEGS_ICONS = {'10809-1.png'}
 # 独特装备保留自身专属图标，不参与旧防具素材迁移
 PROTECTED_UNIQUE_GEAR_ICONS = {'7826-1.png', '7144-1.png', 'itembig_1009600002.png'}
 
@@ -2772,7 +2775,7 @@ def is_legacy_gear_icon(slot, icon):
     if slot == 'armor':
         return icon in LEGACY_ARMOR_ICONS
     if slot == 'legs':
-        return str(icon).startswith('itembig_1001901')
+        return icon in LEGACY_LEGS_ICONS or str(icon).startswith('itembig_1001901')
     if slot == 'helmet':
         # itembig_1001501/03/05 角盔系列是现行正式素材，只有被误用的非头盔素材视为旧图标
         return icon in LEGACY_HELMET_ICONS
