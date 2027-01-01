@@ -201,6 +201,93 @@ class UIRenderer(BattleUIMixin, MenuUIMixin, InventoryUIMixin, ProgressUIMixin, 
             except Exception as e:
                 print(f"加载按钮图失败: {e}")
 
+        # 主菜单棕金按钮（normal / hover / press 三态贴图，缺失时回退 shadcn 按钮）
+        self.btn_gold_rect = {}
+        for state_key, file_name in (('normal', 'btn_gold_rect_normal.png'),
+                                     ('hover', 'btn_gold_rect_hover.png'),
+                                     ('press', 'btn_gold_rect_press.png')):
+            gold_rect_path = os.path.join(PATHS['IMAGES'], 'ui', file_name)
+            if os.path.exists(gold_rect_path):
+                try:
+                    self.btn_gold_rect[state_key] = pygame.image.load(gold_rect_path).convert_alpha()
+                except Exception as e:
+                    print(f"加载主菜单按钮图失败: {e}")
+
+        # 主菜单选项左侧图标（纯图形素材，缺失时该选项不显示图标）
+        self.menu_icons = {}
+        for icon_key, file_name in (('start', 'menu_start.png'),
+                                    ('endless', 'icon_endless.png'),
+                                    ('daily', 'menu_challenge.png'),
+                                    ('weekly', 'menu_challenge.png'),
+                                    ('chaos', 'menu_chaos.png'),
+                                    ('boss_rush', 'menu_boss_rush.png'),
+                                    ('multiplayer', 'menu_multiplayer.png'),
+                                    ('tutorial', 'menu_tutorial.png'),
+                                    ('settings', 'icon_settings.png'),
+                                    ('quit', 'menu_endless.png')):
+            icon_path = os.path.join(PATHS['IMAGES'], 'ui', 'icons', file_name)
+            if os.path.exists(icon_path):
+                try:
+                    self.menu_icons[icon_key] = pygame.image.load(icon_path).convert_alpha()
+                except Exception as e:
+                    print(f"加载主菜单图标失败: {e}")
+
+        # 村庄据点设施卡片图标（022 圆形功能图标，缺失时回退主题色圆点）
+        self.village_icons = {}
+        for icon_key, file_name in (('inn', 'icon_inn.png'),
+                                    ('bounty', 'icon_bounty.png'),
+                                    ('storage', 'icon_storage.png'),
+                                    ('shop', 'icon_shop.png'),
+                                    ('forge', 'icon_forge.png'),
+                                    ('runeforge', 'icon_runeforge.png')):
+            icon_path = os.path.join(PATHS['IMAGES'], 'ui', 'icons', file_name)
+            if os.path.exists(icon_path):
+                try:
+                    self.village_icons[icon_key] = pygame.image.load(icon_path).convert_alpha()
+                except Exception as e:
+                    print(f"加载村庄设施图标失败: {e}")
+
+        # 探索模式底部入口小图标（022 圆形功能图标，缺失时仅显示文字）
+        self.explore_icons = {}
+        for icon_key, file_name in (('explore', 'icon_explore.png'),
+                                    ('shop', 'icon_shop.png'),
+                                    ('help', 'icon_help.png'),
+                                    ('inventory', 'icon_storage.png'),
+                                    ('equipment', 'icon_equip.png'),
+                                    ('talent', 'icon_talent.png'),
+                                    ('skills', 'icon_skill.png'),
+                                    ('class_advance', 'icon_advance.png'),
+                                    ('village', 'icon_village.png'),
+                                    ('status', 'icon_status.png'),
+                                    ('crafting', 'icon_forge.png'),
+                                    ('runes', 'icon_runes.png'),
+                                    ('map', 'icon_map.png'),
+                                    ('bestiary', 'icon_bestiary.png'),
+                                    ('save', 'icon_save.png'),
+                                    ('load', 'icon_load.png'),
+                                    ('achievement', 'icon_achievement.png'),
+                                    ('rebirth', 'icon_rebirth.png'),
+                                    ('again', 'icon_explore.png'),
+                                    ('defend', 'icon_defend.png'),
+                                    # 以下仅用于遗留界面的标题图标，不进入探索底栏
+                                    ('story', 'icon_story.png'),
+                                    ('players', 'icon_players.png'),
+                                    ('relic', 'icon_relic.png'),
+                                    ('ending', 'icon_ending.png'),
+                                    ('pause', 'icon_pause.png'),
+                                    ('event', 'icon_event.png'),
+                                    ('event_result', 'icon_event_result.png'),
+                                    ('npc', 'icon_npc.png'),
+                                    ('auction', 'icon_auction.png'),
+                                    ('blackmarket', 'icon_blackmarket.png'),
+                                    ('gameover', 'icon_gameover.png')):
+            icon_path = os.path.join(PATHS['IMAGES'], 'ui', 'icons', file_name)
+            if os.path.exists(icon_path):
+                try:
+                    self.explore_icons[icon_key] = pygame.image.load(icon_path).convert_alpha()
+                except Exception as e:
+                    print(f"加载探索入口图标失败: {e}")
+
         self.gold_icon = None
         gold_path = os.path.join(PATHS['IMAGES'], 'items', 'Money (2).png')
         if os.path.exists(gold_path):

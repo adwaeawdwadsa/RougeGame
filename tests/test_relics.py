@@ -10,7 +10,9 @@ from unittest import mock
 from tests.helpers import make_game, ensure_screen
 from relics import (RELICS, RELIC_ORDER, MAX_RELICS, RELIC_ICON_DIR,
                     RELIC_KIND_LABELS, RELIC_RARITY_COLORS,
+                    DEFAULT_RELIC_RARITY_WEIGHTS, RELIC_SOURCE_RARITY_WEIGHTS,
                     add_relic, get_relic_mod, has_relic_flag, grant_random_relic,
+                    roll_relic_drop, get_relic_rarity_weights, get_active_resonances,
                     reset_battle_relic_state, get_relic_stat_rows,
                     get_relic_icon_path, get_relic_slots)
 from character import Enemy
@@ -66,6 +68,59 @@ class RelicDefinitionTests(unittest.TestCase):
         self.assertFalse(ok)
         self.assertIn('金币', msg)
         self.assertGreater(p.gold, gold_before)
+
+    def test_rarity_weighted_drop_and_source_bias(self):
+        p = make_game(0).player
+        rid = roll_relic_drop(p, chance=1.0,
+                              rarity_weights={'rare': 0, 'epic': 1, 'cursed': 0})
+        self.assertEqual(RELICS[rid]['rarity'], 'epic')
+        self.assertEqual(get_relic_rarity_weights('BOSS'), RELIC_SOURCE_RARITY_WEIGHTS['boss'])
+        self.assertEqual(get_relic_rarity_weights('精英'), RELIC_SOURCE_RARITY_WEIGHTS['elite'])
+        self.assertEqual(get_relic_rarity_weights('森林事件'), RELIC_SOURCE_RARITY_WEIGHTS['event'])
+        self.assertEqual(get_relic_rarity_weights(''), DEFAULT_RELIC_RARITY_WEIGHTS)
+
+    def test_full_slots_only_convert_gold_when_chance_hits(self):
+        gs = make_game(0)
+        p = gs.player
+        for rid in RELIC_ORDER[:MAX_RELICS]:
+            add_relic(p, rid, gs)
+        gold_before = p.gold
+        with mock.patch('relics.random.random', return_value=0.99):
+            ok, msg, _ = grant_random_relic(p, gs, chance=0.5, source='精英')
+        self.assertFalse(ok)
+        self.assertEqual(msg, '')
+        self.assertEqual(p.gold, gold_before)
+        with mock.patch('relics.random.random', return_value=0.1):
+            ok, msg, _ = grant_random_relic(p, gs, chance=0.5, source='精英')
+        self.assertFalse(ok)
+        self.assertIn('金币', msg)
+        self.assertGreater(p.gold, gold_before)
+
+    def test_relic_resonances_activate_and_apply_mods(self):
+        gs = make_game(0)
+        p = gs.player
+        self.assertEqual(get_active_resonances(p), [])
+        add_relic(p, 'abyss_combo', gs)
+        add_relic(p, 'abyss_undying', gs)
+        self.assertIn('abyss_pact', {r['id'] for r in get_active_resonances(p)})
+        self.assertEqual(get_relic_mod(p, 'dmg_dealt_pct'), 6)
+        self.assertEqual(get_relic_mod(p, 'dmg_taken_pct'), -4)
+        rows = get_relic_stat_rows(p)
+        self.assertTrue(any(k.startswith('[共鸣]') for k, _ in rows))
+
+        p2 = make_game(0).player
+        for rid in ('abyss_fire', 'abyss_frost', 'abyss_venom_elem'):
+            add_relic(p2, rid, None)
+        self.assertIn('elemental', {r['id'] for r in get_active_resonances(p2)})
+        self.assertEqual(get_relic_mod(p2, 'elem_all_pct'), 10)
+        self.assertEqual(get_relic_mod(p2, 'elemental_reaction_pct'), 10)
+
+        p3 = make_game(0).player
+        for rid in ('abyss_boss', 'abyss_elite', 'abyss_execute'):
+            add_relic(p3, rid, None)
+        self.assertIn('slayer', {r['id'] for r in get_active_resonances(p3)})
+        self.assertEqual(get_relic_mod(p3, 'crit_rate_pct'), 5)
+        self.assertEqual(get_relic_mod(p3, 'execute_pct'), 15)
 
     def test_relic_stat_overview_rows(self):
         gs = make_game(0)

@@ -168,8 +168,8 @@ class InventoryUIMixin:
         font = get_font('MEDIUM')
         small_font = get_font('SMALL')
         title_surf = title_font.render("商店", True, theme.FOREGROUND)
-        title_rect = title_surf.get_rect(center=(self.width // 2, int(self.height * 0.06)))
-        self.screen.blit(title_surf, title_rect)
+        title_rect = theme.draw_title(self.screen, title_surf, (self.width // 2, int(self.height * 0.06)),
+                                      icon=getattr(self, 'explore_icons', {}).get('shop'), scale=scale)
         line_w = max(int(54 * scale), title_rect.width // 3)
         line_rect = pygame.Rect(0, 0, line_w, max(2, int(3 * scale)))
         line_rect.center = (self.width // 2, title_rect.bottom + int(5 * scale))
@@ -390,7 +390,8 @@ class InventoryUIMixin:
         scale = get_ui_scale()
         title_font = get_font('TITLE')
         title_surf = title_font.render("拍卖行", True, theme.GOLD)
-        self.screen.blit(title_surf, title_surf.get_rect(center=(self.width // 2, int(self.height * 0.16))))
+        theme.draw_title(self.screen, title_surf, (self.width // 2, int(self.height * 0.16)),
+                         icon=getattr(self, 'explore_icons', {}).get('auction'), scale=scale)
 
         items = game_state.auction_items
         if not items:
@@ -464,7 +465,8 @@ class InventoryUIMixin:
         scale = get_ui_scale()
         title_font = get_font('TITLE')
         title_surf = title_font.render("黑市商人", True, theme.DESTRUCTIVE)
-        self.screen.blit(title_surf, title_surf.get_rect(center=(self.width // 2, int(self.height * 0.16))))
+        theme.draw_title(self.screen, title_surf, (self.width // 2, int(self.height * 0.16)),
+                         icon=getattr(self, 'explore_icons', {}).get('blackmarket'), scale=scale)
 
         theme.draw_badge(self.screen, (self.width // 2, int(self.height * 0.21)),
                          "⚠ 与黑暗交易需付出HP或MP代价 ⚠", variant='destructive',
@@ -762,11 +764,19 @@ class InventoryUIMixin:
         # ===== 套装加成总览(面板右侧) =====
         self._draw_set_bonus_overview(game_state, panel_x, panel_y, panel_width, panel_height)
 
-        # ===== 顶部配装工具栏(预设保存/读取 + 一键最优) =====
+        content_center_x = panel_x + group_w // 2
+        # ===== 顶部标题(图标+文字, 面板上方居中) =====
+        equip_title_font = get_font('TITLE')
+        equip_title_surf = equip_title_font.render("装备", True, theme.FOREGROUND)
+        equip_title_cy = max(equip_title_surf.get_height() // 2, panel_y // 2)
+        theme.draw_title(self.screen, equip_title_surf, (content_center_x, equip_title_cy),
+                         icon=getattr(self, 'explore_icons', {}).get('equipment'), scale=scale)
+
+        # ===== 底部配装工具栏(预设保存/读取 + 一键最优, 面板下方居中) =====
         tool_font = get_font('SMALL')
         tool_btn_h = max(int(28 * k), tool_font.get_height() + int(10 * k))
-        tool_pad_x = int(10 * k)
-        tool_gap = int(6 * k)
+        tool_pad_x = int(12 * k)
+        tool_gap = int(8 * k)
         tool_defs = [
             ("存预设1", 'equip_preset_save_0', (38, 68, 52), (96, 178, 126)),
             ("读预设1", 'equip_preset_load_0', (40, 56, 92), (112, 148, 224)),
@@ -778,7 +788,7 @@ class InventoryUIMixin:
             ("读配装2", 'loadout_preset_load_1', (44, 52, 96), (130, 164, 240)),
             ("一键最优装备", 'equip_auto_best', (86, 64, 28), (222, 174, 92)),
         ]
-        tool_btn_ws = [tool_font.size(label)[0] + int(22 * k) for label, _, _, _ in tool_defs]
+        tool_btn_ws = [tool_font.size(label)[0] + int(28 * k) for label, _, _, _ in tool_defs]
         total_tool_w = sum(tool_btn_ws) + tool_gap * (len(tool_defs) - 1) + tool_pad_x * 2
         max_tool_w = self.width - int(24 * k)
         if total_tool_w > max_tool_w:
@@ -787,10 +797,9 @@ class InventoryUIMixin:
             tool_btn_ws = [max(int(44 * k), w - shrink) for w in tool_btn_ws]
             total_tool_w = sum(tool_btn_ws) + tool_gap * (len(tool_defs) - 1) + tool_pad_x * 2
         tool_h = tool_btn_h + int(12 * k)
-        content_center_x = panel_x + group_w // 2
         tool_x = max(int(12 * k), min(self.width - total_tool_w - int(12 * k),
                                      content_center_x - total_tool_w // 2))
-        tool_y = max(int(8 * k), panel_y - tool_h - int(10 * k))
+        tool_y = panel_y + panel_height + int(10 * k)
         theme.draw_card(self.screen, pygame.Rect(tool_x, tool_y, total_tool_w, tool_h),
                         fill=theme.CARD, border=theme.BORDER_STRONG,
                         radius_px=theme.RADIUS_MD, shadow=False)
@@ -816,7 +825,7 @@ class InventoryUIMixin:
             notice_lines = wrap_text(equip_notice, notice_font, notice_max_w)[-2:]
             notice_line_h = notice_font.get_height() + int(2 * k)
             notice_h = len(notice_lines) * notice_line_h + int(8 * k)
-            notice_y = panel_y + panel_height + int(10 * k)
+            notice_y = tool_y + tool_h + int(8 * k)
             if notice_y + notice_h > self.height - int(6 * k):
                 notice_y = max(int(6 * k), self.height - notice_h - int(6 * k))
             rendered_notice = [notice_font.render(line, True, notice_color) for line in notice_lines]
@@ -1126,8 +1135,8 @@ class InventoryUIMixin:
         scale = get_ui_scale()
 
         title_surf = title_font.render("背包", True, theme.FOREGROUND)
-        title_rect = title_surf.get_rect(center=(self.width // 2, int(self.height * 0.06)))
-        self.screen.blit(title_surf, title_rect)
+        title_rect = theme.draw_title(self.screen, title_surf, (self.width // 2, int(self.height * 0.06)),
+                                      icon=getattr(self, 'explore_icons', {}).get('inventory'), scale=scale)
         line_w = max(int(54 * scale), title_rect.width // 3)
         line_rect = pygame.Rect(0, 0, line_w, max(2, int(3 * scale)))
         line_rect.center = (self.width // 2, title_rect.bottom + int(5 * scale))

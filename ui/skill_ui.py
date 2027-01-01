@@ -50,11 +50,11 @@ class SkillUIMixin:
             class_name = CLASSES.get(getattr(player, 'char_class', ''), {}).get('name', getattr(player, 'char_class', ''))
 
         title_surf = title_font.render("技能管理", True, theme.FOREGROUND)
-        title_rect = title_surf.get_rect(center=(self.width // 2, int(self.height * 0.055)))
-        self.screen.blit(title_surf, title_rect)
+        title_rect = theme.draw_title(self.screen, title_surf, (self.width // 2, int(self.height * 0.065)),
+                                      icon=getattr(self, 'explore_icons', {}).get('skills'))
 
         # 信息徽标行
-        info_y = int(self.height * 0.105)
+        info_y = int(self.height * 0.12)
         info_font = med_font
         class_surf = info_font.render(class_name, True, theme.PURPLE)
         gold_surf = info_font.render(f"金币 {gold}", True, theme.GOLD)
@@ -70,7 +70,7 @@ class SkillUIMixin:
         if notice:
             color = getattr(game_state, 'skill_notice_color', COLORS['WHITE'])
             variant = 'success' if color[1] > color[0] else 'warning'
-            theme.draw_badge(self.screen, (self.width // 2, int(self.height * 0.142)), notice,
+            theme.draw_badge(self.screen, (self.width // 2, int(self.height * 0.155)), notice,
                              variant=variant, font=small_font, anchor='center', padding=11)
 
         # 洗点费用与二次确认
@@ -84,7 +84,7 @@ class SkillUIMixin:
             reset_text = f"重置技能（花费 {reset_cost} 金币）"
         reset_font = small_font
         reset_surf = reset_font.render(reset_text, True, (255, 200, 190) if can_reset else theme.MUTED_FG)
-        reset_rect = reset_surf.get_rect(center=(self.width // 2, int(self.height * 0.168)))
+        reset_rect = reset_surf.get_rect(center=(self.width // 2, int(self.height * 0.182)))
         reset_rect = reset_rect.inflate(int(26 * scale), int(12 * scale))
         reset_hover = can_reset and reset_rect.collidepoint(mouse_pos)
         theme.draw_button(self.screen, reset_rect, reset_text, reset_font,
@@ -94,7 +94,7 @@ class SkillUIMixin:
             self.buttons.append({'action': 'skill_reset', 'rect': reset_rect})
 
         # 卡片网格 2 列 x 5 行
-        top_y = int(self.height * 0.192)
+        top_y = int(self.height * 0.20)
         bottom_y = int(self.height * 0.905)
         grid_h = max(100, bottom_y - top_y)
         rows = max(1, (len(skills) + 1) // 2)

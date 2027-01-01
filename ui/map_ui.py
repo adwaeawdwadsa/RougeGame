@@ -30,8 +30,8 @@ class MapUIMixin:
         active_region = get_region(active_id)
 
         title_surf = title_font.render("世界地图", True, theme.FOREGROUND)
-        title_rect = title_surf.get_rect(center=(self.width // 2, int(self.height * 0.065)))
-        self.screen.blit(title_surf, title_rect)
+        title_rect = theme.draw_title(self.screen, title_surf, (self.width // 2, int(self.height * 0.065)),
+                                      icon=getattr(self, 'explore_icons', {}).get('map'), scale=scale)
         line_rect = pygame.Rect(0, 0, max(int(54 * scale), title_rect.width // 3), max(2, int(3 * scale)))
         line_rect.center = (self.width // 2, title_rect.bottom + int(6 * scale))
         pygame.draw.rect(self.screen, theme.INFO, line_rect, border_radius=line_rect.height // 2)
@@ -223,8 +223,8 @@ class MapUIMixin:
         offers = get_region_exchange_offers(rid)
 
         title_surf = title_font.render(f"{region.get('name', '地区')} · 地区兑换", True, theme.FOREGROUND)
-        title_rect = title_surf.get_rect(center=(self.width // 2, int(self.height * 0.065)))
-        self.screen.blit(title_surf, title_rect)
+        title_rect = theme.draw_title(self.screen, title_surf, (self.width // 2, int(self.height * 0.065)),
+                                      icon=getattr(self, 'explore_icons', {}).get('map'), scale=scale)
         line_rect = pygame.Rect(0, 0, max(int(54 * scale), title_rect.width // 3), max(2, int(3 * scale)))
         line_rect.center = (self.width // 2, title_rect.bottom + int(6 * scale))
         pygame.draw.rect(self.screen, theme.INFO, line_rect, border_radius=line_rect.height // 2)

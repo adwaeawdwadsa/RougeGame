@@ -137,7 +137,7 @@ class MultiplayerFullSyncTests(unittest.TestCase):
         host = gs.player
         item_id = get_random_item_by_rarity('rare', player_class=getattr(host, 'char_class', None), class_bias=3.0)
         item = create_item_instance(item_id) if item_id else None
-        if item is None:
+        if item is None or item.get('type') != 'equipment':
             self.skipTest('无法生成测试装备')
         host.inventory.append(item)
         ok, msg = equip_item(host, item)
@@ -254,9 +254,11 @@ class MultiplayerFullSyncTests(unittest.TestCase):
             self.assertGreater(p.hp, p.max_hp // 2)
             self.assertGreater(p.mp, 0)
         exp_before = [p.exp for p in (host, ally)]
+        lvl_before = [p.level for p in (host, ally)]
         execute_room_effect('library', host, gs)
-        self.assertTrue(host.exp > exp_before[0])
-        self.assertTrue(ally.exp > exp_before[1])
+        # 升级时经验会扣除升级所需值, 因此以"等级提升或经验增加"判定获得经验
+        self.assertTrue(host.level > lvl_before[0] or host.exp > exp_before[0])
+        self.assertTrue(ally.level > lvl_before[1] or ally.exp > exp_before[1])
 
     def test_shared_random_events_apply_to_all_players(self):
         import random_events

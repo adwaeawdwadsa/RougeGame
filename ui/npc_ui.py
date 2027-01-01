@@ -94,10 +94,11 @@ class NpcUIMixin:
 
         footer_top = self.get_footer_top()
         panel_x = int(self.width * 0.03)
-        panel_y = int(self.height * 0.035)
         panel_w = int(self.width * 0.94)
         panel_h = min(int(self.height * 0.86),
-                      max(int(self.height * 0.62), footer_top - panel_y - int(10 * scale)))
+                      max(int(self.height * 0.62), footer_top - int(self.height * 0.03) - int(14 * scale)))
+        # 面板在顶部与底部提示区之间垂直居中, 避免整体偏上
+        panel_y = max(int(self.height * 0.03), (footer_top - panel_h) // 2)
         theme.draw_card(self.screen, pygame.Rect(panel_x, panel_y, panel_w, panel_h),
                         accent=theme.GOLD, fill=(18, 18, 38), radius_px=theme.RADIUS_LG)
 
@@ -144,7 +145,19 @@ class NpcUIMixin:
         header_x = right_x + inner_pad
         header_y = right_y + int(12 * scale)
         header_surf = med_font.render(NPC_NAME, True, NPC_COLOR)
-        self.screen.blit(header_surf, (header_x, header_y))
+        npc_icon = getattr(self, 'explore_icons', {}).get('npc')
+        if npc_icon is not None:
+            # 标题(图标+NPC名称)左对齐于对话区顶部
+            box = max(16, int(header_surf.get_height() * 0.9))
+            iw, ih = npc_icon.get_size()
+            ik = min(box / max(iw, 1), box / max(ih, 1))
+            gap = max(6, int(12 * scale))
+            total_w = max(1, int(iw * ik)) + gap + header_surf.get_width()
+            theme.draw_title(self.screen, header_surf,
+                             (header_x + total_w // 2, header_y + header_surf.get_height() // 2),
+                             icon=npc_icon, scale=scale)
+        else:
+            self.screen.blit(header_surf, (header_x, header_y))
         sub_surf = tiny_font.render(NPC_TITLE, True, (150, 150, 180))
         self.screen.blit(sub_surf, (header_x, header_y + header_surf.get_height() + int(2 * scale)))
         divider_y = header_y + header_surf.get_height() + sub_surf.get_height() + int(10 * scale)

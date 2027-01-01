@@ -48,8 +48,8 @@ class VillageUIMixin:
         rest_cost = game_state.get_village_rest_cost()
 
         title_surf = title_font.render("村庄据点", True, theme.FOREGROUND)
-        title_rect = title_surf.get_rect(center=(self.width // 2, int(self.height * 0.06)))
-        self.screen.blit(title_surf, title_rect)
+        title_rect = theme.draw_title(self.screen, title_surf, (self.width // 2, int(self.height * 0.065)),
+                                      icon=getattr(self, 'explore_icons', {}).get('village'))
         scale = get_ui_scale()
         line_rect = pygame.Rect(0, 0, max(int(54 * scale), title_rect.width // 3), max(2, int(3 * scale)))
         line_rect.center = (self.width // 2, title_rect.bottom + int(6 * scale))
@@ -58,13 +58,13 @@ class VillageUIMixin:
         info = (f"第 {floor} 层    金币 {gold}    HP {player.hp}/{player.max_hp}    "
                 f"MP {player.mp}/{player.max_mp}    仓库 {len(storage)} 件")
         info_surf = small_font.render(info, True, theme.MUTED_FG)
-        self.screen.blit(info_surf, info_surf.get_rect(center=(self.width // 2, int(self.height * 0.108))))
+        self.screen.blit(info_surf, info_surf.get_rect(center=(self.width // 2, int(self.height * 0.118))))
 
         notice = getattr(game_state, 'village_notice_text', '')
         if notice:
             color = getattr(game_state, 'village_notice_color', COLORS['WHITE'])
             variant = 'success' if color[1] > color[0] else 'warning'
-            theme.draw_badge(self.screen, (self.width // 2, int(self.height * 0.143)), notice,
+            theme.draw_badge(self.screen, (self.width // 2, int(self.height * 0.155)), notice,
                              variant=variant, font=small_font, anchor='center', padding=11)
 
         q_target = max(1, int(quest.get('target_kills', 5) or 5))
@@ -80,34 +80,34 @@ class VillageUIMixin:
 
         facilities = [
             {
-                'title': '旅店休息', 'color': (120, 220, 160),
+                'title': '旅店休息', 'color': (120, 220, 160), 'icon': 'inn',
                 'desc': f"花费 {rest_cost} 金币，恢复全部 HP/MP 并清除负面状态",
                 'btn': f"休息 ({rest_cost}金)", 'action': 'village_rest',
                 'enabled': gold >= rest_cost,
             },
             {
-                'title': '悬赏任务', 'color': (255, 200, 100),
+                'title': '悬赏任务', 'color': (255, 200, 100), 'icon': 'bounty',
                 'desc': q_desc,
                 'btn': '领取奖励' if q_ready else f"进行中 {q_kills}/{q_target}",
                 'action': 'village_claim_quest', 'enabled': q_ready,
             },
             {
-                'title': '村庄仓库', 'color': (150, 180, 255),
+                'title': '村庄仓库', 'color': (150, 180, 255), 'icon': 'storage',
                 'desc': f"背包 {len(inventory)} 件，仓库 {len(storage)} 件；可存入或取出物品",
                 'btn': '打开仓库', 'action': 'village_open_storage', 'enabled': True,
             },
             {
-                'title': '杂货商店', 'color': (255, 180, 80),
+                'title': '杂货商店', 'color': (255, 180, 80), 'icon': 'shop',
                 'desc': "购买装备、药水与消耗品，或查看拍卖行与黑市",
                 'btn': '前往商店', 'action': 'village_goto_shop', 'enabled': True,
             },
             {
-                'title': '铁匠铺', 'color': (220, 150, 100),
+                'title': '铁匠铺', 'color': (220, 150, 100), 'icon': 'forge',
                 'desc': "锻造、强化装备，或使用神铸精粹打造神品装备",
                 'btn': '前往锻造', 'action': 'village_goto_crafting', 'enabled': True,
             },
             {
-                'title': '符文工坊', 'color': (190, 140, 255),
+                'title': '符文工坊', 'color': (190, 140, 255), 'icon': 'runeforge',
                 'desc': "强化、分解、合成符文，配置 6 个符文槽与共鸣",
                 'btn': '前往符文', 'action': 'village_goto_runes', 'enabled': True,
             },
@@ -127,7 +127,7 @@ class VillageUIMixin:
         ensure_npc_state(player)
         npc_row_x = int(self.width * 0.04)
         npc_row_w = int(self.width * 0.92)
-        npc_row_y = int(self.height * 0.158)
+        npc_row_y = int(self.height * 0.175)
         npc_row_h = max(int(44 * scale), int(self.height * 0.082))
         npc_gap = int(self.width * 0.012)
         npc_w = (npc_row_w - npc_gap * 3) // 4
@@ -195,13 +195,22 @@ class VillageUIMixin:
             theme.draw_card(self.screen, rect, radius_px=theme.RADIUS_LG, fill=theme.CARD,
                             hover=hover, accent=fac['color'] if hover else None,
                             shadow=False, scale=scale)
-            # 标题前主题色圆点
+            # 标题前图标（有贴图用贴图，缺失时回退主题色圆点）
+            title_y = rect.y + int(8 * scale)
+            title_center_y = title_y + med_font.get_height() // 2
             dot_r = max(4, int(5 * scale))
-            pygame.draw.circle(self.screen, fac['color'],
-                               (rect.x + int(14 * scale) + dot_r, rect.y + int(8 * scale) + med_font.get_height() // 2),
-                               dot_r)
+            fac_icon = getattr(self, 'village_icons', {}).get(fac.get('icon'))
+            if fac_icon is not None:
+                icon_sz = max(16, int(med_font.get_height() * 1.2))
+                fac_icon_img = pygame.transform.smoothscale(fac_icon, (icon_sz, icon_sz))
+                self.screen.blit(fac_icon_img, (rect.x + int(10 * scale), title_center_y - icon_sz // 2))
+                title_x = rect.x + int(10 * scale) + icon_sz + int(8 * scale)
+            else:
+                pygame.draw.circle(self.screen, fac['color'],
+                                   (rect.x + int(14 * scale) + dot_r, title_center_y), dot_r)
+                title_x = rect.x + int(18 * scale) + dot_r * 2
             title_s = med_font.render(fac['title'], True, fac['color'])
-            self.screen.blit(title_s, (rect.x + int(18 * scale) + dot_r * 2, rect.y + int(8 * scale)))
+            self.screen.blit(title_s, (title_x, title_y))
             # 描述(最多两行)
             desc_lines = wrap_text(fac['desc'], small_font, rect.width - int(28 * scale))[:2]
             desc_top = rect.y + int(12 * scale) + med_font.get_height()
@@ -297,13 +306,13 @@ class VillageUIMixin:
         storage = list(getattr(player, 'storage', None) or [])
 
         title_surf = title_font.render("村庄仓库", True, theme.FOREGROUND)
-        title_rect = title_surf.get_rect(center=(self.width // 2, int(self.height * 0.055)))
-        self.screen.blit(title_surf, title_rect)
+        title_rect = theme.draw_title(self.screen, title_surf, (self.width // 2, int(self.height * 0.065)),
+                                      icon=getattr(self, 'explore_icons', {}).get('inventory'))
         line_w = max(int(54 * scale), title_rect.width // 3)
         line_rect = pygame.Rect(0, 0, line_w, max(2, int(3 * scale)))
         line_rect.center = (self.width // 2, title_rect.bottom + int(5 * scale))
         pygame.draw.rect(self.screen, theme.SUCCESS, line_rect, border_radius=line_rect.height // 2)
-        theme.draw_badge(self.screen, (self.width // 2, int(self.height * 0.10)),
+        theme.draw_badge(self.screen, (self.width // 2, int(self.height * 0.135)),
                          f"背包 {len(inventory)} 件    仓库 {len(storage)} 件    金币 {player.gold}",
                          variant='secondary', font=med_font, anchor='center', padding=12)
 
@@ -311,10 +320,10 @@ class VillageUIMixin:
         if notice:
             color = getattr(game_state, 'village_notice_color', COLORS['WHITE'])
             variant = 'success' if color[1] > color[0] else 'warning'
-            theme.draw_badge(self.screen, (self.width // 2, int(self.height * 0.132)), notice,
+            theme.draw_badge(self.screen, (self.width // 2, int(self.height * 0.168)), notice,
                              variant=variant, font=small_font, anchor='center', padding=11)
 
-        top_y = int(self.height * 0.155)
+        top_y = int(self.height * 0.185)
         bottom_y = int(self.height * 0.895)
         gap = int(self.width * 0.02)
         panel_w = (int(self.width * 0.94) - gap) // 2

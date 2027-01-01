@@ -42,8 +42,8 @@ class MultiplayerUIMixin:
         small_font = get_font('SMALL')
         title_y = panel.y + int(panel.height * 0.085)
         title_surf = title_font.render(title_text, True, theme.FOREGROUND)
-        title_rect = title_surf.get_rect(center=(self.width // 2, title_y))
-        self.screen.blit(title_surf, title_rect)
+        title_rect = theme.draw_title(self.screen, title_surf, (self.width // 2, title_y),
+                                      icon=getattr(self, 'menu_icons', {}).get('multiplayer'), scale=scale)
         # 标题下方主题色短线，增加视觉重心
         line_w = max(int(54 * scale), title_rect.width // 3)
         line_rect = pygame.Rect(0, 0, line_w, max(2, int(3 * scale)))

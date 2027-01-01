@@ -353,8 +353,8 @@ class RuneUIMixin:
         rune_shards = int(getattr(player, 'rune_shards', 0) or 0)
 
         title_surf = title_font.render("符文系统", True, theme.FOREGROUND)
-        title_rect = title_surf.get_rect(center=(self.width // 2, int(self.height * 0.058)))
-        self.screen.blit(title_surf, title_rect)
+        title_rect = theme.draw_title(self.screen, title_surf, (self.width // 2, int(self.height * 0.065)),
+                                      icon=getattr(self, 'explore_icons', {}).get('runes'), scale=scale)
         line_w = max(int(54 * scale), title_rect.width // 3)
         line_rect = pygame.Rect(0, 0, line_w, max(2, int(3 * scale)))
         line_rect.center = (self.width // 2, title_rect.bottom + int(6 * scale))

@@ -194,7 +194,7 @@ def truncate_text(text, font, max_w):
 
 
 def draw_button(surface, rect, text, font, *, variant='secondary', selected=False, hover=False,
-                enabled=True, accent=None, radius_px=RADIUS_MD, scale=None, shadow=False):
+                enabled=True, accent=None, radius_px=RADIUS_MD, scale=None, shadow=False, icon=None):
     """shadcn Button 风格按钮：default / secondary / outline / ghost / destructive / gold。"""
     if scale is None:
         scale = get_ui_scale()
@@ -239,9 +239,97 @@ def draw_button(surface, rect, text, font, *, variant='secondary', selected=Fals
     if bd is not None:
         pygame.draw.rect(surface, bd, rect, 2 if (selected or variant == 'default') else 1,
                          border_radius=rad)
-    shown = truncate_text(text, font, rect.width - int(16 * scale))
+    icon_w = 0
+    if icon is not None:
+        box = max(12, min(rect.height - int(8 * scale), int(font.get_height() * 1.2)))
+        iw, ih = icon.get_size()
+        k = min(box / max(iw, 1), box / max(ih, 1))
+        icon_surf = pygame.transform.smoothscale(icon, (max(1, int(iw * k)), max(1, int(ih * k))))
+        surface.blit(icon_surf, icon_surf.get_rect(midleft=(rect.x + int(12 * scale), rect.centery)))
+        icon_w = icon_surf.get_width() + int(8 * scale)
+    shown = truncate_text(text, font, rect.width - int(16 * scale) - icon_w)
     surf = font.render(shown, True, fg)
     surface.blit(surf, surf.get_rect(center=rect.center))
+    return rect
+
+
+def draw_nine_slice(surface, rect, image, *, border_left, border_right, alpha=255):
+    """九宫格横向拉伸贴图：左右端盖保持原宽，中段横向拉伸，整体按目标高度纵向缩放。"""
+    src_w, src_h = image.get_size()
+    dst_w, dst_h = rect.width, rect.height
+    if dst_w <= 0 or dst_h <= 0 or src_w <= 0 or src_h <= 0:
+        return
+    bl = max(0, min(border_left, src_w // 2))
+    br = max(0, min(border_right, src_w // 2))
+    if dst_w <= bl + br:
+        scaled = pygame.transform.smoothscale(image, (dst_w, dst_h))
+        if alpha < 255:
+            scaled.set_alpha(alpha)
+        surface.blit(scaled, rect.topleft)
+        return
+    scaled = pygame.transform.smoothscale(image, (src_w, dst_h)) if dst_h != src_h else image
+    if alpha < 255:
+        scaled = scaled.copy()
+        scaled.set_alpha(alpha)
+    surface.blit(scaled, rect.topleft, pygame.Rect(0, 0, bl, dst_h))
+    mid_src = pygame.Rect(bl, 0, src_w - bl - br, dst_h)
+    mid_dst = pygame.Rect(rect.x + bl, rect.y, dst_w - bl - br, dst_h)
+    surface.blit(pygame.transform.smoothscale(scaled.subsurface(mid_src), mid_dst.size), mid_dst.topleft)
+    surface.blit(scaled, (rect.right - br, rect.y), pygame.Rect(src_w - br, 0, br, dst_h))
+
+
+def draw_textured_button(surface, rect, text, font, images, *, selected=False, hover=False,
+                         text_color=None, icon=None, border_left=6, border_right=6, scale=None):
+    """贴图按钮：images 为 {'normal'/'hover'/'press': Surface}，缺失时返回 False 由调用方回退。
+
+    icon 为可选左侧图标（按按钮高度等比缩放、靠左居中绘制）。
+    """
+    if not images:
+        return False
+    image = images.get('hover' if (hover or selected) else 'normal') or images.get('normal')
+    if image is None:
+        return False
+    if scale is None:
+        scale = get_ui_scale()
+    draw_nine_slice(surface, rect, image, border_left=border_left, border_right=border_right)
+    if selected:
+        glow_rect = rect.inflate(int(10 * scale), int(10 * scale))
+        glow_surf = pygame.Surface(glow_rect.size, pygame.SRCALPHA)
+        pygame.draw.rect(glow_surf, (*GOLD, 110), glow_surf.get_rect(), max(2, int(2 * scale)),
+                         border_radius=radius(RADIUS_MD, scale))
+        surface.blit(glow_surf, glow_rect.topleft)
+    if icon is not None:
+        box = max(8, rect.height - int(8 * scale))
+        iw, ih = icon.get_size()
+        k = min(box / max(iw, 1), box / max(ih, 1))
+        icon_surf = pygame.transform.smoothscale(icon, (max(1, int(iw * k)), max(1, int(ih * k))))
+        surface.blit(icon_surf, icon_surf.get_rect(midleft=(rect.x + int(8 * scale), rect.centery)))
+    if text_color is None:
+        text_color = GOLD if selected else (255, 236, 196)
+    shown = truncate_text(text, font, rect.width - int(24 * scale))
+    surf = font.render(shown, True, text_color)
+    surface.blit(surf, surf.get_rect(center=rect.center))
+    return True
+
+
+def draw_title(surface, text_surf, center, icon=None, *, scale=None):
+    """绘制居中标题；icon 非空时在文字左侧画圆形图标，图标+文字整体居中。返回文字 rect。"""
+    if icon is None:
+        rect = text_surf.get_rect(center=center)
+        surface.blit(text_surf, rect)
+        return rect
+    if scale is None:
+        scale = get_ui_scale()
+    box = max(16, int(text_surf.get_height() * 0.9))
+    iw, ih = icon.get_size()
+    k = min(box / max(iw, 1), box / max(ih, 1))
+    icon_surf = pygame.transform.smoothscale(icon, (max(1, int(iw * k)), max(1, int(ih * k))))
+    gap = max(6, int(12 * scale))
+    total_w = icon_surf.get_width() + gap + text_surf.get_width()
+    left = center[0] - total_w // 2
+    surface.blit(icon_surf, icon_surf.get_rect(midleft=(left, center[1])))
+    rect = text_surf.get_rect(midleft=(left + icon_surf.get_width() + gap, center[1]))
+    surface.blit(text_surf, rect)
     return rect
 
 

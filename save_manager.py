@@ -920,4 +920,14 @@ def _player_from_dict(d):
             if isinstance(preset, dict) and any(preset.values()):
                 p.loadout_presets[i] = copy.deepcopy(preset)
 
+    # 旧存档装备图标迁移：匕首 + 护甲/头盔/护腿替换为新素材
+    try:
+        from items import migrate_legacy_dagger_icons, migrate_legacy_gear_icons
+        for _container in (p.inventory, p.storage, p.equipped_items,
+                           p.equipment_presets, p.loadout_presets):
+            migrate_legacy_dagger_icons(_container)
+            migrate_legacy_gear_icons(_container)
+    except Exception:
+        pass
+
     return True, p

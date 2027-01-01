@@ -723,6 +723,22 @@ ELEMENT_ACCESSORY_ICONS = {
     },
 }
 
+# ============== 仙侠素材饰品/靴子图标池（80/120px 透明底 PNG，来自 items 目录同名文件） ==============
+# 戒指/项链按配色分组供元素与稀有度选图；靴子按稀有度取图
+_RING_ICON_FAMILY_RED = ['10570-1.png', '10576-1.png', '10592-1.png', '10578-1.png', '10582-1.png', '10598-1.png',
+                         '10616-1.png', '10636-1.png', '10650-1.png', '10594-1.png', '10680-1.png', '10682-1.png',
+                         '10684-1.png', '10686-1.png']
+_RING_ICON_FAMILY_BLUE = ['10564-1.png', '10566-1.png', '10568-1.png', '10580-1.png', '10596-1.png',
+                          '10606-1.png', '10640-1.png', '10698-1.png']
+_RING_ICON_FAMILY_PURPLE = ['10610-1.png', '10652-1.png', '10590-1.png', '10660-1.png', '10670-1.png',
+                            '10644-1.png', '10646-1.png', '10600-1.png', '10636-1.png', '10650-1.png']
+_NECKLACE_ICON_FAMILY_RED = ['10574-1.png', '7252-1.png', '7254-1.png', '10664-1.png']
+_NECKLACE_ICON_FAMILY_BLUE = ['10658-1.png', '10666-1.png', '10608-1.png', '10612-1.png',
+                              '10602-1.png', '10648-1.png', '10654-1.png', '10656-1.png']
+_NECKLACE_ICON_FAMILY_PURPLE = ['10668-1.png']
+# 靴子图标池：10572 棕色皮靴 + 两双金甲战靴；10704/10706/10709/10711 为圣诞礼盒与圣诞袜，不适用
+_BOOTS_ICON_POOL = ['10572-1.png', 'equip_106106.png', 'equip_110106.png']
+
 # ============== 饰品素材类型权威分类：确保戒指/项链图标与装备槽位一致 ==============
 RING_ICON_ASSETS = frozenset(
     [f'itembig_1001301{i:03d}.png' for i in range(1, 14)] +
@@ -731,14 +747,21 @@ RING_ICON_ASSETS = frozenset(
     [f'itembig_101213{i:04d}.png' for i in range(1, 5)] +
     [f'itembig_101221{i:04d}.png' for i in range(1, 5)] +
     ['itembig_1010021004.png', '10576-1.png',
-     '寒冰戒指.png', '毒戒指.png', '火焰戒指.png', '雷霆戒指.png']
+     '寒冰戒指.png', '毒戒指.png', '火焰戒指.png', '雷霆戒指.png',
+     'equip_289003.png', 'equip_289007.png', 'equip_289008.png',
+     'equip_289011.png', 'equip_289012.png'] +
+    # 仙侠素材戒指（_ICON_FAMILIES['ring'] 三配色）
+    _RING_ICON_FAMILY_RED + _RING_ICON_FAMILY_BLUE + _RING_ICON_FAMILY_PURPLE
 )
 NECKLACE_ICON_ASSETS = frozenset(
     [f'itembig_1001101{i:03d}.png' for i in range(1, 14)] +
     [f'itembig_1001103{i:03d}.png' for i in range(1, 14)] +
     [f'itembig_1001105{i:03d}.png' for i in range(1, 14)] +
     ['itembig_1010300001.png', 'itembig_1010300002.png', 'itembig_1010300003.png',
-     '10666-1.png', '冰属性项链.png', '毒属性项链.png', '雷属性项链.png']
+     '10666-1.png', '冰属性项链.png', '毒属性项链.png', '雷属性项链.png',
+     'equip_189006.png', 'equip_189106.png', 'equip_189110.png', 'equip_289002.png'] +
+    # 仙侠素材项链（_ICON_FAMILIES['necklace'] 三配色）
+    _NECKLACE_ICON_FAMILY_RED + _NECKLACE_ICON_FAMILY_BLUE + _NECKLACE_ICON_FAMILY_PURPLE
 )
 
 
@@ -911,7 +934,8 @@ BOSS_CONSUMABLE_NAMES = {
 
 BOSS_CONSUMABLE_ICONS = 'itembig_1012300503.png'
 BOSS_POTION_ICON = 'itembig_1002300004.png'
-BOSS_FOOD_ICON = 'itembig_1002300701.png'
+BOSS_FOOD_ICON = 'food_dishes/food_dish_007.png'
+DEFAULT_FOOD_ICON = 'food_pool/food_pool_1006181.png'
 BOSS_BOOK_ICON = 'itembig_1011600003.png'
 
 def _boss_weapon_stats(floor, subtype):
@@ -1010,7 +1034,7 @@ _SUBTYPE_NAME_MAP = {
     'sword': '剑',
     'dao': '刀',
     'dagger': '匕首',
-    'axe': '斧',
+    'axe': '星锤',
     'hammer': '锤',
     'staff': '法杖',
     'mace': '权杖',
@@ -1145,10 +1169,6 @@ def generate_boss_drop(floor=1, player_class=None):
         buy_price = int((15 + floor * 3) * 10 * (1.5 if rarity == 'legendary' else 1.2))
         icon, icon_type = _get_equip_icon(slot, subtype, category=equip_type)
 
-        # BOSS专属头盔使用独立材质
-        if slot == 'helmet':
-            icon = 'itembig_1001501012.png'
-
         item = {
             'id': item_id, 'name': name, 'type': 'equipment', 'category': equip_type,
             'rarity': rarity, 'slot': slot,
@@ -1161,13 +1181,18 @@ def generate_boss_drop(floor=1, player_class=None):
         if slot == 'weapon' and subtype:
             item['weapon_subtype'] = subtype
             item['weapon_subtype_name'] = _SUBTYPE_NAME_MAP.get(subtype, subtype)
+            if subtype == 'dagger':
+                item['icon'] = get_dagger_icon(item)
         if slot in ('ring', 'necklace'):
             item['category'] = slot
             item['accessory_subtype'] = slot
             item['accessory_subtype_name'] = '戒指' if slot == 'ring' else '项链'
+        if slot in SLOT_RARITY_ICONS:
+            item['icon'] = get_slot_rarity_icon(slot, rarity)
 
         if equip_type == 'tome':
             item['is_tome'] = True
+            item['icon'] = get_tome_icon(name, item['icon'])
 
         # 适配职业限制: 丢弃任何当前职业无法穿戴的装备(防御性校验)
         if player_class and not is_item_usable_by_class(item, player_class):
@@ -2324,7 +2349,8 @@ WEAPON_SUBTYPE_INFO = {
         'spd_mult': 0.3,
     },
     'axe': {
-        'names': ['战斧', '巨斧', '双刃斧', '裂地斧', '雷霆斧'],
+        # 沿用原斧类数值与职业限制，但图标为星形锤头长柄武器，名称改贴图避免误导
+        'names': ['星锤', '金锤', '星芒锤', '碎星锤', '日轮锤'],
         'atk_mult': 1.2,
         'spd_mult': -0.15,
     },
@@ -2387,55 +2413,139 @@ ACCESSORY_SUBTYPE_INFO = {
 # heal_mult: 生命恢复倍率；mp_mult: 额外魔力恢复倍率（基于稀有度基础值）
 FOOD_SUBTYPE_INFO = {
     'meat': {
-        'names': ['烤肉', '肉干', '熏肉', '腊肉', '兽肉', '烤腿肉'],
+        'names': ['烤肉', '肉料理', '肉排', '炖肉', '烤串', '熏肉'],
         'heal_mult': 1.2,
         'mp_mult': 0.0,
-        'desc': '一块美味的肉，能恢复大量生命。',
+        'desc': '一份肉香十足的料理，能恢复大量生命。',
     },
     'fish': {
-        'names': ['烤鱼', '鱼干', '咸鱼', '鲜鱼', '腌鱼', '蒸鱼'],
+        'names': ['烤鱼', '鱼料理', '鲜鱼', '蒸鱼', '鱼排', '鱼干'],
         'heal_mult': 1.0,
         'mp_mult': 0.3,
         'desc': '一条新鲜的鱼，恢复少量生命和魔力。',
     },
+    'seafood': {
+        'names': ['海鲜', '海鲜料理', '虾蟹料理', '烤海鲜', '海鲜拼盘', '水产料理'],
+        'heal_mult': 1.1,
+        'mp_mult': 0.3,
+        'desc': '一份鲜美的海鲜料理，滋补又解馋。',
+    },
     'bread': {
-        'names': ['面包', '干粮', '面饼', '馒头', '麦饼', '饼干'],
+        'names': ['面包', '烤面包', '小面包', '面饼', '干粮', '麦饼'],
         'heal_mult': 0.8,
         'mp_mult': 0.0,
-        'desc': '一块干粮，能缓解饥饿。',
+        'desc': '一块松软的面食，能缓解饥饿。',
     },
     'fruit': {
-        'names': ['苹果', '浆果', '蜜桃', '葡萄', '柑橘', '奇异果'],
+        'names': ['水果', '鲜果', '水果拼盘', '时令水果', '甜水果', '野果'],
         'heal_mult': 0.7,
         'mp_mult': 0.5,
-        'desc': '一颗新鲜的水果，清甜可口。',
+        'desc': '一份新鲜的水果，清甜可口。',
     },
     'mushroom': {
-        'names': ['蘑菇', '菌菇', '灵芝', '魔菇', '灵菇', '仙菌'],
+        'names': ['蘑菇', '菌菇', '烤蘑菇', '菌类料理', '香菇', '蘑菇料理'],
         'heal_mult': 0.5,
         'mp_mult': 1.0,
-        'desc': '一朵神秘的蘑菇，蕴含魔力。',
+        'desc': '一份蘑菇料理，蕴含魔力。',
     },
     'soup': {
-        'names': ['热汤', '炖汤', '肉汤', '蘑菇汤', '鱼汤', '杂烩汤'],
+        'names': ['热汤', '炖汤', '浓汤', '肉汤', '蔬菜汤', '汤料理'],
         'heal_mult': 0.9,
         'mp_mult': 0.4,
         'desc': '一碗热腾腾的汤，温润滋补。',
     },
     'drink': {
-        'names': ['美酒', '果汁', '蜜酒', '清茶', '甘露', '灵液'],
+        'names': ['饮料', '果汁', '清茶', '美酒', '蜜酒', '甘露'],
         'heal_mult': 0.6,
         'mp_mult': 0.8,
         'desc': '一杯饮品，清香怡人。',
     },
+    'rice': {
+        'names': ['米饭', '饭料理', '饭团', '便当', '米食', '饭食'],
+        'heal_mult': 0.9,
+        'mp_mult': 0.2,
+        'desc': '一份扎实的主食，能填饱肚子。',
+    },
+    'egg': {
+        'names': ['蛋料理', '蛋类料理', '煎蛋', '蒸蛋', '蛋羹', '鸡蛋料理'],
+        'heal_mult': 0.8,
+        'mp_mult': 0.3,
+        'desc': '一份蛋香浓郁的料理，温和易入口。',
+    },
+    'vegetable': {
+        'names': ['蔬菜', '时蔬', '蔬菜料理', '蔬菜沙拉', '凉拌菜', '野菜'],
+        'heal_mult': 0.7,
+        'mp_mult': 0.5,
+        'desc': '一份清爽的蔬菜料理，解腻又健康。',
+    },
+    'dessert': {
+        'names': ['甜点', '点心', '糕点', '甜品', '团子', '小食'],
+        'heal_mult': 0.6,
+        'mp_mult': 0.6,
+        'desc': '一份香甜的点心，让人心情愉悦。',
+    },
 }
 
+
+# 匕首素材：按稀有度使用不同外观，含毒属性的匕首统一使用剧毒匕首图标
+DAGGER_RARITY_ICONS = {
+    'common': '11983-1.png',
+    'uncommon': '11996-1.png',
+    'rare': '12005-1.png',
+    'epic': '12009-1.png',
+    'legendary': '12013-1.png',
+    'divine': '12013-1.png',
+}
+POISON_DAGGER_ICON = '11914-1.png'
+LEGACY_DAGGER_ICON = '兵器 (1).png'
+
+# 护甲/头盔/护腿素材：按稀有度使用仙侠装备图标
+ARMOR_RARITY_ICONS = {
+    'common': '7486-1.png',
+    'uncommon': '7488-1.png',
+    'rare': '13057-1.png',
+    'epic': '7619-1.png',
+    'legendary': '7645-1.png',
+    'divine': '7310-1.png',
+}
+# 头盔统一使用角盔系列素材（itembig_1001501/03/05 为红/蓝/紫三套真正的头盔图）
+HELMET_RARITY_ICONS = {
+    'common': 'itembig_1001501001.png',
+    'uncommon': 'itembig_1001503001.png',
+    'rare': 'itembig_1001505001.png',
+    'epic': 'itembig_1001501011.png',
+    'legendary': 'itembig_1001503013.png',
+    'divine': 'itembig_1001505013.png',
+}
+LEGS_RARITY_ICONS = {
+    'common': '10823-1.png',
+    'uncommon': '10833-1.png',
+    'rare': '10809-1.png',
+    'epic': '10911-1.png',
+    'legendary': '11133-1.png',
+    'divine': '11152-1.png',
+}
+SLOT_RARITY_ICONS = {
+    'armor': ARMOR_RARITY_ICONS,
+    'helmet': HELMET_RARITY_ICONS,
+    'legs': LEGS_RARITY_ICONS,
+}
+# 旧版防具图标（用于识别并迁移旧存档与静态模板）
+# 上一版图标（10001-1 等 / 6954-1 等 / 10881-1 等）重新启用，不再视为旧图标迁移
+LEGACY_ARMOR_ICONS = {
+    'itembig_280201.png', '7826-1.png',
+    'itembig_1001200001.png', 'itembig_1001200002.png', 'itembig_1001200003.png',
+}
+# 曾被误用为头盔的非头盔素材（红巾/金饰/胸甲），读档时迁移为真正的头盔图
+LEGACY_HELMET_ICONS = {'6954-1.png', '7040-1.png', '7440-1.png'}
+# 独特装备保留自身专属图标，不参与旧防具素材迁移
+PROTECTED_UNIQUE_GEAR_ICONS = {'7826-1.png', '7144-1.png', 'itembig_1009600002.png'}
 
 # 固定素材映射：特定装备类型使用固定图标文件，确保同类装备视觉一致
 FIXED_EQUIPMENT_ICONS = {
     'weapon': {
         'sword': 'itembig_1000105003.png',
-        'dagger': '兵器 (1).png',
+        'dagger': DAGGER_RARITY_ICONS['common'],
         'staff': 'itembig_1000103003.png',
         'elemental_staff': 'itembig_150004.png',
         'stellar_sword': 'itembig_150005.png',
@@ -2447,10 +2557,10 @@ FIXED_EQUIPMENT_ICONS = {
         'mace': 'WeaponWand04 (2).png',
     },
     'slot': {
-        'helmet': 'itembig_1001501011.png',
+        'helmet': HELMET_RARITY_ICONS['common'],
         'boots': 'itembig_1001601001.png',
-        'armor': 'itembig_280201.png',
-        'legs': 'itembig_1001901013.png',
+        'armor': ARMOR_RARITY_ICONS['common'],
+        'legs': LEGS_RARITY_ICONS['common'],
         'ring': 'itembig_1001305008.png',
         'necklace': 'itembig_1001101007.png',
         'stellar_necklace': 'itembig_1010300003.png',
@@ -2465,10 +2575,21 @@ FIXED_EQUIPMENT_ICONS = {
         'health_potion': 'itembig_1002300001.png',
         'mana_potion': 'itembig_1002300002.png',
         'other_potion': 'itembig_1003100001.png',
-        'food': 'itembig_1002300701.png',
+        'food': DEFAULT_FOOD_ICON,
         'book': 'itembig_1011600003.png',
     },
 }
+
+# 法典素材：按法典名称匹配不同书册图标，避免圣光/深渊等法典共用同一张紫色书
+TOME_NAME_ICONS = {
+    '圣光法典': 'WhiteKnightBook.png',
+    '深渊法典': 'itembig_1011600003.png',
+}
+
+
+def get_tome_icon(name, default=None):
+    """按法典名称返回匹配的书册图标，未收录的名称回退默认法典图标。"""
+    return TOME_NAME_ICONS.get(name) or default or FIXED_EQUIPMENT_ICONS['slot']['tome']
 
 # 元素戒指图标映射：戒指附带元素伤害时，根据元素类型替换图标
 ELEMENT_RING_ICONS = {
@@ -2482,6 +2603,8 @@ ELEMENT_RING_ICONS = {
 
 # 每个武器图标对应的子类型
 WEAPON_ICON_SUBTYPES = {v: k for k, v in FIXED_EQUIPMENT_ICONS['weapon'].items()}
+for _dagger_icon in set(DAGGER_RARITY_ICONS.values()) | {POISON_DAGGER_ICON}:
+    WEAPON_ICON_SUBTYPES[_dagger_icon] = 'dagger'
 
 # ============== 装备素材适配：按稀有度/元素从素材库多档位图标中选择 ==============
 # 13 档位家族素材（001~013 由朴素到华丽），按稀有度区间映射到对应档位
@@ -2505,14 +2628,14 @@ _ELEMENT_ICON_FAMILY = {
 
 _ICON_FAMILIES = {
     'necklace': {
-        'red': [f'itembig_1001101{i:03d}.png' for i in range(1, 14)],
-        'blue': [f'itembig_1001103{i:03d}.png' for i in range(1, 14)],
-        'purple': [f'itembig_1001105{i:03d}.png' for i in range(1, 14)],
+        'red': list(_NECKLACE_ICON_FAMILY_RED),
+        'blue': list(_NECKLACE_ICON_FAMILY_BLUE),
+        'purple': list(_NECKLACE_ICON_FAMILY_PURPLE),
     },
     'ring': {
-        'red': [f'itembig_1001301{i:03d}.png' for i in range(1, 14)] + [f'itembig_101221{i:04d}.png' for i in range(1, 5)],
-        'blue': [f'itembig_1001303{i:03d}.png' for i in range(1, 14)] + [f'itembig_101213{i:04d}.png' for i in range(1, 5)],
-        'purple': [f'itembig_1001305{i:03d}.png' for i in range(1, 14)],
+        'red': list(_RING_ICON_FAMILY_RED),
+        'blue': list(_RING_ICON_FAMILY_BLUE),
+        'purple': list(_RING_ICON_FAMILY_PURPLE),
     },
     'helmet': {
         'red': [f'itembig_1001501{i:03d}.png' for i in range(1, 14)],
@@ -2520,7 +2643,6 @@ _ICON_FAMILIES = {
         'purple': [f'itembig_1001505{i:03d}.png' for i in range(1, 14)],
     },
 }
-_BOOTS_ICON_POOL = [f'itembig_1001601{i:03d}.png' for i in range(1, 14)]
 _ARMOR_ICON_FAMILIES = {
     'heavy': ['itembig_280201.png', '7826-1.png'],
     'arcane': ['itembig_1001200001.png', 'itembig_1001200002.png', 'itembig_1001200003.png'],
@@ -2567,6 +2689,128 @@ def _primary_item_element(item):
     return max(elem_dmg.items(), key=lambda kv: kv[1])[0]
 
 
+def is_dagger_item(item):
+    """判断物品是否为匕首类武器。"""
+    if not isinstance(item, dict) or item.get('type') != 'equipment':
+        return False
+    slot = item.get('slot')
+    if slot not in (None, '', 'weapon'):
+        return False
+    subtype = item.get('weapon_subtype') or item.get('subtype')
+    return subtype == 'dagger'
+
+
+def item_has_poison_element(item):
+    """判断装备是否带有毒属性（元素伤害、毒词条或毒伤属性）。"""
+    if not isinstance(item, dict):
+        return False
+    elem_dmg = item.get('element_dmg') or {}
+    try:
+        if float(elem_dmg.get('poison', 0) or 0) > 0:
+            return True
+    except (TypeError, ValueError):
+        pass
+    for affix in (item.get('affixes') or []):
+        if not isinstance(affix, dict):
+            continue
+        if affix.get('element') == 'poison' and affix.get('value', 0):
+            return True
+        if affix.get('id') == 'poison_dmg' and affix.get('value', 0):
+            return True
+    stats = item.get('stats') or {}
+    for key in ('poison_dmg', 'poison_damage'):
+        try:
+            if float(stats.get(key, 0) or 0) > 0:
+                return True
+        except (TypeError, ValueError):
+            pass
+    return False
+
+
+def get_dagger_icon(item):
+    """按毒属性与稀有度返回匕首图标文件名。"""
+    if item_has_poison_element(item):
+        return POISON_DAGGER_ICON
+    rarity = item.get('rarity', 'common') if isinstance(item, dict) else 'common'
+    return DAGGER_RARITY_ICONS.get(rarity, DAGGER_RARITY_ICONS['common'])
+
+
+def migrate_legacy_dagger_icons(obj):
+    """递归迁移旧存档匕首图标（停用 兵器 (1).png），返回修改数量。"""
+    changed = 0
+    if isinstance(obj, dict):
+        if is_dagger_item(obj):
+            desired = get_dagger_icon(obj)
+            current = obj.get('icon')
+            need_update = (current == LEGACY_DAGGER_ICON or
+                           (item_has_poison_element(obj) and current != POISON_DAGGER_ICON))
+            if need_update and current != desired:
+                obj['icon'] = desired
+                obj['icon_type'] = 'image'
+                changed += 1
+        for value in list(obj.values()):
+            if isinstance(value, (dict, list)):
+                changed += migrate_legacy_dagger_icons(value)
+    elif isinstance(obj, list):
+        for value in obj:
+            changed += migrate_legacy_dagger_icons(value)
+    return changed
+
+
+def get_slot_rarity_icon(slot, rarity):
+    """返回护甲/头盔/护腿按稀有度映射的新素材图标。"""
+    table = SLOT_RARITY_ICONS.get(slot)
+    if not table:
+        return None
+    return table.get(rarity, table['common'])
+
+
+def is_legacy_gear_icon(slot, icon):
+    """判断图标是否属于旧版护甲/头盔/护腿素材。"""
+    if not icon:
+        return False
+    if slot == 'armor':
+        return icon in LEGACY_ARMOR_ICONS
+    if slot == 'legs':
+        return str(icon).startswith('itembig_1001901')
+    if slot == 'helmet':
+        # itembig_1001501/03/05 角盔系列是现行正式素材，只有被误用的非头盔素材视为旧图标
+        return icon in LEGACY_HELMET_ICONS
+    return False
+
+
+def should_replace_legacy_gear_icon(item):
+    """判断装备是否需要从旧版防具图标迁移到新素材。"""
+    if not isinstance(item, dict) or item.get('type') != 'equipment':
+        return False
+    slot = item.get('slot')
+    icon = item.get('icon')
+    if slot not in SLOT_RARITY_ICONS or not is_legacy_gear_icon(slot, icon):
+        return False
+    if item.get('icon_locked') and icon in PROTECTED_UNIQUE_GEAR_ICONS:
+        return False
+    return True
+
+
+def migrate_legacy_gear_icons(obj):
+    """递归迁移旧存档防具图标（护甲/头盔/护腿），返回修改数量。"""
+    changed = 0
+    if isinstance(obj, dict):
+        if should_replace_legacy_gear_icon(obj):
+            desired = get_slot_rarity_icon(obj.get('slot'), obj.get('rarity', 'common'))
+            if desired and obj.get('icon') != desired:
+                obj['icon'] = desired
+                obj['icon_type'] = 'image'
+                changed += 1
+        for value in list(obj.values()):
+            if isinstance(value, (dict, list)):
+                changed += migrate_legacy_gear_icons(value)
+    elif isinstance(obj, list):
+        for value in obj:
+            changed += migrate_legacy_gear_icons(value)
+    return changed
+
+
 def _pick_family_icon(slot, rarity, element, seed):
     families = _ICON_FAMILIES.get(slot)
     if not families:
@@ -2580,6 +2824,10 @@ def _pick_family_icon(slot, rarity, element, seed):
 
 def _pick_weapon_icon(subtype, rarity, element, seed):
     high_rarity = ('epic', 'legendary', 'divine')
+    if subtype == 'dagger':
+        if element == 'poison':
+            return POISON_DAGGER_ICON
+        return DAGGER_RARITY_ICONS.get(rarity, DAGGER_RARITY_ICONS['common'])
     if subtype == 'staff':
         if element in _STAFF_ELEMENT_ICON and rarity in ('rare', 'epic', 'legendary', 'divine'):
             return _STAFF_ELEMENT_ICON[element]
@@ -2608,13 +2856,7 @@ def _pick_weapon_icon(subtype, rarity, element, seed):
 
 
 def _pick_armor_icon(rarity, element, seed):
-    if rarity in ('common', 'uncommon'):
-        family = 'heavy'
-    elif element in ('ice', 'lightning', 'shadow', 'poison'):
-        family = 'arcane'
-    else:
-        family = 'arcane' if _stable_icon_index(seed, 2) == 0 else 'heavy'
-    return _rarity_band_pool(_ARMOR_ICON_FAMILIES[family], rarity, seed)
+    return get_slot_rarity_icon('armor', rarity)
 
 
 def _safe_accessory_icon(slot, item):
@@ -2656,6 +2898,17 @@ def adapt_equipment_icon(item, force=False):
                 item['icon'] = safe_icon
                 item['icon_type'] = 'image'
 
+    # 匕首素材规则：停用旧图标；含毒属性统一使用剧毒匕首；普通匕首按稀有度取图标
+    if is_dagger_item(item):
+        if (item.get('icon') == LEGACY_DAGGER_ICON
+                or not item.get('icon_locked')
+                or item_has_poison_element(item)):
+            item['icon'] = get_dagger_icon(item)
+            item['icon_type'] = 'image'
+    # 旧版防具图标迁移：停用旧护甲/头盔/护腿素材，独特装备保留专属图标
+    if should_replace_legacy_gear_icon(item):
+        item['icon'] = get_slot_rarity_icon(slot, item.get('rarity', 'common'))
+        item['icon_type'] = 'image'
     if item.get('icon_locked') and not force:
         return item
     if item.get('is_tome') or item.get('category') in ('tome', 'legendary_tome'):
@@ -2668,7 +2921,10 @@ def adapt_equipment_icon(item, force=False):
     if slot == 'weapon':
         if subtype in ('elemental_staff', 'stellar_sword', 'holy_sword', '__tome__', '__legendary_tome__'):
             return item
-        icon = _pick_weapon_icon(subtype, rarity, element, seed)
+        if subtype == 'dagger':
+            icon = get_dagger_icon(item)
+        else:
+            icon = _pick_weapon_icon(subtype, rarity, element, seed)
     elif slot == 'ring':
         if element and element in ELEMENT_RING_ICONS:
             icon = ELEMENT_RING_ICONS[element]
@@ -2681,11 +2937,13 @@ def adapt_equipment_icon(item, force=False):
         else:
             icon = _pick_family_icon('necklace', rarity, element, seed)
     elif slot == 'helmet':
-        icon = _pick_family_icon('helmet', rarity, element, seed)
+        icon = get_slot_rarity_icon('helmet', rarity)
     elif slot == 'boots':
         icon = _rarity_band_pool(_BOOTS_ICON_POOL, rarity, seed)
     elif slot == 'armor':
-        icon = _pick_armor_icon(rarity, element, seed)
+        icon = get_slot_rarity_icon('armor', rarity)
+    elif slot == 'legs':
+        icon = get_slot_rarity_icon('legs', rarity)
     if icon:
         if slot in ('ring', 'necklace'):
             kind = get_accessory_icon_kind(icon)
@@ -2702,7 +2960,7 @@ CONSUMABLE_BLUEPRINTS = [
     ('other_potion', 'consumable', 'potion', 'itembig_1003100001.png', 'other_potion'),
     ('gold', 'consumable', 'gold', 'itembig_1003000011.png', None),
     ('coins', 'consumable', 'coins', 'Money (2).png', None),
-    ('food', 'consumable', 'food', 'itembig_1002300701.png', None),
+    ('food', 'consumable', 'food', DEFAULT_FOOD_ICON, None),
     ('book', 'consumable', 'book', 'itembig_1011600003.png', None),
 ]
 
@@ -2762,7 +3020,7 @@ NEW_ITEM_TEMPLATES = [
     {
         'id': 'ring_jade', 'name': '翠玉的戒指', 'type': 'equipment',
         'category': 'ring', 'slot': 'ring', 'rarity': 'rare',
-        'icon': 'itembig_1010021004.png', 'base_price': 300,
+        'icon': '10644-1.png', 'base_price': 300,
         'stats': {'attack': 16, 'defense': 10, 'crit_rate': 4, 'lifesteal': 3},
         'element_dmg': {'poison': 10},
         'description': '镶嵌翠玉的银环，兼具攻击、防御与毒素附魔。',
@@ -2771,7 +3029,7 @@ NEW_ITEM_TEMPLATES = [
     {
         'id': 'helmet_ember', 'name': '赤炎的头盔', 'type': 'equipment',
         'category': 'helmet', 'slot': 'helmet', 'rarity': 'rare',
-        'icon': 'itembig_1001501006.png', 'base_price': 300,
+        'icon': '7178-1.png', 'base_price': 300,
         'stats': {'defense': 28, 'max_hp': 70, 'attack': 8, 'crit_rate': 3},
         'element_dmg': {'fire': 10},
         'description': '赤红烈焰纹饰的头盔，攻防兼备并附带火焰伤害。',
@@ -2787,7 +3045,7 @@ NEW_ITEM_TEMPLATES = [
     {
         'id': 'helmet_frost', 'name': '霜蓝的头盔', 'type': 'equipment',
         'category': 'helmet', 'slot': 'helmet', 'rarity': 'rare',
-        'icon': 'itembig_1001503007.png', 'base_price': 300,
+        'icon': '6958-1.png', 'base_price': 300,
         'stats': {'defense': 30, 'max_hp': 80, 'max_mp': 35, 'elem_resist': 8},
         'element_dmg': {'ice': 10},
         'description': '霜蓝寒铁打造的头盔，提升冰霜伤害与元素抗性。',
@@ -2795,7 +3053,7 @@ NEW_ITEM_TEMPLATES = [
     {
         'id': 'helmet_plume', 'name': '苍羽的头盔', 'type': 'equipment',
         'category': 'helmet', 'slot': 'helmet', 'rarity': 'epic',
-        'icon': 'itembig_1001503011.png', 'base_price': 650,
+        'icon': '6938-1.png', 'base_price': 650,
         'stats': {'defense': 50, 'max_hp': 120, 'speed': 8, 'dodge_rate': 4},
         'element_dmg': {'lightning': 14},
         'description': '饰有苍羽的头盔，轻盈迅捷并强化雷电伤害。',
@@ -2803,7 +3061,7 @@ NEW_ITEM_TEMPLATES = [
     {
         'id': 'helmet_star', 'name': '寒星的头盔', 'type': 'equipment',
         'category': 'helmet', 'slot': 'helmet', 'rarity': 'uncommon',
-        'icon': 'itembig_1001503013.png', 'base_price': 120,
+        'icon': 'itembig_1001503011.png', 'base_price': 120,
         'stats': {'defense': 18, 'max_hp': 45, 'max_mp': 20, 'elem_resist': 4},
         'element_dmg': {'ice': 6},
         'description': '寒星点缀的头盔，适合前期提升生存与冰霜伤害。',
@@ -2811,7 +3069,7 @@ NEW_ITEM_TEMPLATES = [
     {
         'id': 'helmet_shadow', 'name': '幽影的头盔', 'type': 'equipment',
         'category': 'helmet', 'slot': 'helmet', 'rarity': 'rare',
-        'icon': 'itembig_1001505007.png', 'base_price': 300,
+        'icon': '7144-1.png', 'base_price': 300,
         'stats': {'defense': 26, 'max_hp': 60, 'lifesteal': 4, 'dodge_rate': 3},
         'element_dmg': {'shadow': 10},
         'description': '紫黑幽影笼罩的头盔，附带暗影伤害与吸血。',
@@ -2819,7 +3077,7 @@ NEW_ITEM_TEMPLATES = [
     {
         'id': 'helmet_amethyst', 'name': '紫金的头盔', 'type': 'equipment',
         'category': 'helmet', 'slot': 'helmet', 'rarity': 'epic',
-        'icon': 'itembig_1001505013.png', 'base_price': 650,
+        'icon': '7142-1.png', 'base_price': 650,
         'stats': {'defense': 52, 'max_hp': 130, 'max_mp': 50, 'skill_power_mult': 8},
         'element_dmg': {'shadow': 12, 'poison': 10},
         'description': '紫金雕琢的秘法头盔，强化技能效果与暗影、毒素伤害。',
@@ -2913,7 +3171,7 @@ NEW_ITEM_TEMPLATES = [
     {
         'id': 'helmet_phantom', 'name': '幽紫头盔', 'type': 'equipment',
         'category': 'helmet', 'slot': 'helmet', 'rarity': 'epic',
-        'icon': '7144-1.png', 'base_price': 650,
+        'icon': '7456-1.png', 'base_price': 650,
         'stats': {'defense': 50, 'max_hp': 110, 'max_mp': 45, 'elem_resist': 8},
         'element_dmg': {'shadow': 12},
         'description': '紫金与幽影凝成的头盔，提升暗影伤害与元素抗性。',
@@ -3028,7 +3286,7 @@ NEW_ITEM_TEMPLATES = [
         'id': 'boss_essence', 'name': 'BOSS精魄', 'type': 'material',
         'category': 'material', 'rarity': 'legendary', 'base_price': 200,
         'buy_price': 200, 'sell_price': 50,
-        'icon': 'itembig_1012300503.png',
+        'icon': 'itembig_1012300502.png',
         'effect': {},
         'description': 'BOSS陨落时凝结的特殊锻造核心，可在锻造工坊中打造首领级装备与饰品。',
     },
@@ -3037,45 +3295,480 @@ NEW_ITEM_TEMPLATES = [
         'id': 'forest_spore', 'name': '幽林毒囊', 'type': 'material',
         'category': 'material', 'rarity': 'rare', 'base_price': 60,
         'buy_price': 60, 'sell_price': 15,
-        'icon': 'itembig_1012300423.png', 'effect': {},
+        'icon': 'itembig_1012300421.png', 'effect': {},
         'description': '幽暗森林中采集的剧毒囊，可在幽暗森林声望兑换中使用。',
     },
     {
         'id': 'volcano_core', 'name': '熔火余烬', 'type': 'material',
         'category': 'material', 'rarity': 'rare', 'base_price': 60,
         'buy_price': 60, 'sell_price': 15,
-        'icon': 'itembig_1012300433.png', 'effect': {},
+        'icon': 'itembig_1012300431.png', 'effect': {},
         'description': '熔火深渊中残留的炽热核心，可在熔火深渊声望兑换中使用。',
     },
     {
         'id': 'tundra_crystal', 'name': '霜寂冰晶', 'type': 'material',
         'category': 'material', 'rarity': 'rare', 'base_price': 60,
         'buy_price': 60, 'sell_price': 15,
-        'icon': 'itembig_1012300503.png', 'effect': {},
+        'icon': 'itembig_1012300101.png', 'effect': {},
         'description': '霜寂雪原凝结的寒冰晶体，可在霜寂雪原声望兑换中使用。',
     },
     {
         'id': 'highland_shard', 'name': '雷鸣碎晶', 'type': 'material',
         'category': 'material', 'rarity': 'rare', 'base_price': 60,
         'buy_price': 60, 'sell_price': 15,
-        'icon': 'itembig_1012300601.png', 'effect': {},
+        'icon': 'itembig_1012300042.png', 'effect': {},
         'description': '雷鸣高地雷击后留下的碎晶，可在雷鸣高地声望兑换中使用。',
     },
     {
         'id': 'crypt_dust', 'name': '墓园暗尘', 'type': 'material',
         'category': 'material', 'rarity': 'rare', 'base_price': 60,
         'buy_price': 60, 'sell_price': 15,
-        'icon': 'Dragonshard (2).png', 'effect': {},
+        'icon': 'itembig_1012300501.png', 'effect': {},
         'description': '暗影墓园中飘散的暗影尘埃，可在暗影墓园声望兑换中使用。',
+    },
+    # ===== 新下载装备素材（equip_*.png，每个图标对应一件独特装备） =====
+    # --- 武器 ---
+    {
+        'id': 'weapon_flame_blade', 'name': '炎牙短刃', 'type': 'equipment',
+        'category': 'weapon', 'slot': 'weapon', 'subtype': 'sword', 'rarity': 'rare',
+        'icon': 'equip_101107.png', 'base_price': 320,
+        'stats': {'attack': 34, 'speed': 6, 'crit_rate': 4},
+        'element_dmg': {'fire': 14},
+        'description': '刃身缠绕赤炎的短刃，轻巧锋利，适合近身突袭。',
+    },
+    {
+        'id': 'weapon_frost_bow', 'name': '霜月长弓', 'type': 'equipment',
+        'category': 'weapon', 'slot': 'weapon', 'subtype': 'bow', 'rarity': 'rare',
+        'icon': 'equip_104007.png', 'base_price': 320,
+        'stats': {'attack': 30, 'speed': 7, 'crit_rate': 3},
+        'element_dmg': {'ice': 14},
+        'description': '弓身如霜月般清冷的银弓，箭矢附带刺骨寒意。',
+    },
+    {
+        'id': 'weapon_flame_bow', 'name': '焰羽长弓', 'type': 'equipment',
+        'category': 'weapon', 'slot': 'weapon', 'subtype': 'bow', 'rarity': 'epic',
+        'icon': 'equip_104107.png', 'base_price': 680,
+        'stats': {'attack': 54, 'speed': 5, 'crit_rate': 5, 'crit_damage': 10},
+        'element_dmg': {'fire': 20},
+        'description': '形似展翼火鸟的长弓，拉弦时烈焰随箭矢迸发。',
+    },
+    {
+        'id': 'weapon_blaze_bow', 'name': '炽羽长弓', 'type': 'equipment',
+        'category': 'weapon', 'slot': 'weapon', 'subtype': 'bow', 'rarity': 'rare',
+        'icon': 'equip_104107_2.png', 'base_price': 340,
+        'stats': {'attack': 36, 'speed': 6, 'crit_rate': 4},
+        'element_dmg': {'fire': 14},
+        'description': '炽热羽翼装饰的长弓，射出的箭矢带着灼人热浪。',
+    },
+    {
+        'id': 'weapon_moon_staff', 'name': '星月法杖', 'type': 'equipment',
+        'category': 'weapon', 'slot': 'weapon', 'subtype': 'staff', 'rarity': 'epic',
+        'icon': 'equip_106008.png', 'base_price': 680,
+        'stats': {'attack': 42, 'max_mp': 70, 'skill_power_mult': 6},
+        'element_dmg': {'ice': 18, 'lightning': 8},
+        'description': '杖首凝着星月清辉的法杖，能显著放大元素法术的威力。',
+    },
+    {
+        'id': 'weapon_flame_spear', 'name': '龙焰长枪', 'type': 'equipment',
+        'category': 'weapon', 'slot': 'weapon', 'subtype': 'dao', 'rarity': 'epic',
+        'icon': 'equip_106107.png', 'base_price': 700,
+        'stats': {'attack': 62, 'crit_rate': 4, 'crit_damage': 10},
+        'element_dmg': {'fire': 20},
+        'description': '枪尖燃着龙焰的长枪，突刺时带起炽烈火光。',
+    },
+    {
+        'id': 'weapon_hellfire_sword', 'name': '炎狱巨剑', 'type': 'equipment',
+        'category': 'weapon', 'slot': 'weapon', 'subtype': 'sword', 'rarity': 'epic',
+        'icon': 'equip_110107.png', 'base_price': 720,
+        'stats': {'attack': 68, 'crit_rate': 5, 'crit_damage': 12},
+        'element_dmg': {'fire': 22},
+        'description': '剑刃如熔岩般赤红的巨剑，挥砍时留下灼烧的轨迹。',
+    },
+    {
+        'id': 'weapon_amethyst_sword', 'name': '紫晶魔剑', 'type': 'equipment',
+        'category': 'weapon', 'slot': 'weapon', 'subtype': 'sword', 'rarity': 'rare',
+        'icon': 'equip_113007.png', 'base_price': 340,
+        'stats': {'attack': 38, 'max_mp': 30, 'crit_rate': 5},
+        'element_dmg': {'lightning': 12, 'shadow': 8},
+        'description': '紫晶锻造的魔剑，剑身流转着雷光与暗影。',
+    },
+    {
+        'id': 'weapon_holy_sword', 'name': '圣辉长剑', 'type': 'equipment',
+        'category': 'weapon', 'slot': 'weapon', 'subtype': 'sword', 'rarity': 'legendary',
+        'icon': 'equip_117007.png', 'base_price': 1450,
+        'stats': {'attack': 96, 'crit_rate': 7, 'crit_damage': 16},
+        'element_dmg': {'lightning': 24},
+        'description': '圣光凝成的传说长剑，剑锋所指雷光破晓。',
+    },
+    {
+        'id': 'weapon_crimson_sword', 'name': '赤渊魔剑', 'type': 'equipment',
+        'category': 'weapon', 'slot': 'weapon', 'subtype': 'sword', 'rarity': 'epic',
+        'icon': 'equip_118008.png', 'base_price': 700,
+        'stats': {'attack': 66, 'crit_rate': 5, 'lifesteal': 3},
+        'element_dmg': {'fire': 20, 'shadow': 10},
+        'description': '自赤渊深处苏醒的魔剑，灼热剑芒中透着噬魂之力。',
+    },
+    {
+        'id': 'weapon_bloodthorn_sword', 'name': '血棘魔剑', 'type': 'equipment',
+        'category': 'weapon', 'slot': 'weapon', 'subtype': 'sword', 'rarity': 'epic',
+        'icon': 'equip_120007.png', 'base_price': 690,
+        'stats': {'attack': 64, 'crit_rate': 5, 'crit_damage': 12},
+        'element_dmg': {'shadow': 18, 'poison': 8},
+        'description': '布满血色尖棘的魔剑，剑锋带着暗影与毒素。',
+    },
+    # --- 护甲 ---
+    {
+        'id': 'armor_holy_robe', 'name': '圣纹法袍', 'type': 'equipment',
+        'category': 'armor', 'slot': 'armor', 'rarity': 'rare',
+        'icon': 'equip_106103.png', 'base_price': 300,
+        'stats': {'defense': 28, 'max_hp': 70, 'max_mp': 40, 'elem_resist': 6},
+        'element_dmg': {'fire': 8},
+        'description': '织有圣纹的白金法袍，兼顾防护与魔力。',
+    },
+    {
+        'id': 'armor_frost_plate', 'name': '霜蓝胸甲', 'type': 'equipment',
+        'category': 'armor', 'slot': 'armor', 'rarity': 'rare',
+        'icon': 'equip_110005.png', 'base_price': 320,
+        'stats': {'defense': 34, 'max_hp': 90, 'elem_resist': 6},
+        'element_dmg': {'ice': 10},
+        'description': '寒铁打造的蓝银胸甲，触手冰凉且坚固耐用。',
+    },
+    {
+        'id': 'armor_lion', 'name': '狮王胸甲', 'type': 'equipment',
+        'category': 'armor', 'slot': 'armor', 'rarity': 'epic',
+        'icon': 'equip_110103.png', 'base_price': 650,
+        'stats': {'defense': 55, 'max_hp': 150, 'attack': 10},
+        'description': '以黄金狮首装饰的重甲，威严肃穆，提供强大防护。',
+    },
+    {
+        'id': 'armor_purple_gold', 'name': '紫金重甲', 'type': 'equipment',
+        'category': 'armor', 'slot': 'armor', 'rarity': 'epic',
+        'icon': 'equip_110105.png', 'base_price': 680,
+        'stats': {'defense': 58, 'max_hp': 160, 'elem_resist': 8},
+        'element_dmg': {'shadow': 10},
+        'description': '紫金锻造的厚重铠甲，能抵御暗影侵蚀。',
+    },
+    {
+        'id': 'armor_crimson_cloak', 'name': '赤影披风', 'type': 'equipment',
+        'category': 'armor', 'slot': 'armor', 'rarity': 'rare',
+        'icon': 'equip_120001.png', 'base_price': 300,
+        'stats': {'defense': 20, 'max_hp': 55, 'speed': 6, 'dodge_rate': 4},
+        'element_dmg': {'shadow': 8},
+        'description': '赤黑相间的轻便披风，行动间如影随形。',
+    },
+    {
+        'id': 'armor_shadow_robe', 'name': '幽紫法袍', 'type': 'equipment',
+        'category': 'armor', 'slot': 'armor', 'rarity': 'epic',
+        'icon': 'equip_289005.png', 'base_price': 650,
+        'stats': {'defense': 42, 'max_hp': 110, 'max_mp': 60, 'skill_power_mult': 6},
+        'element_dmg': {'shadow': 12},
+        'description': '幽紫布料缝制的法袍，能增幅暗影法术。',
+    },
+    {
+        'id': 'armor_starry_robe', 'name': '星夜法袍', 'type': 'equipment',
+        'category': 'armor', 'slot': 'armor', 'rarity': 'rare',
+        'icon': 'equip_289009.png', 'base_price': 320,
+        'stats': {'defense': 30, 'max_hp': 80, 'max_mp': 45, 'elem_resist': 5},
+        'element_dmg': {'lightning': 10},
+        'description': '缀有星夜纹样的法袍，提升魔力与雷电伤害。',
+    },
+    # --- 头盔 ---
+    {
+        'id': 'helmet_flame_crown', 'name': '炎晶王冠', 'type': 'equipment',
+        'category': 'helmet', 'slot': 'helmet', 'rarity': 'epic',
+        'icon': 'equip_106101.png', 'base_price': 650,
+        'stats': {'defense': 42, 'max_hp': 100, 'attack': 12, 'crit_rate': 4},
+        'element_dmg': {'fire': 12},
+        'description': '镶嵌炎晶的黄金王冠，攻防兼备并强化火焰伤害。',
+    },
+    {
+        'id': 'helmet_lion', 'name': '狮王头盔', 'type': 'equipment',
+        'category': 'helmet', 'slot': 'helmet', 'rarity': 'rare',
+        'icon': 'equip_110101.png', 'base_price': 300,
+        'stats': {'defense': 30, 'max_hp': 80, 'attack': 8},
+        'description': '黄金狮首造型的头盔，威武坚固。',
+    },
+    {
+        'id': 'helmet_moon_crown', 'name': '紫月头冠', 'type': 'equipment',
+        'category': 'helmet', 'slot': 'helmet', 'rarity': 'rare',
+        'icon': 'equip_114001.png', 'base_price': 300,
+        'stats': {'defense': 26, 'max_hp': 70, 'max_mp': 35, 'elem_resist': 5},
+        'element_dmg': {'shadow': 10},
+        'description': '紫月造型的秘银头冠，提升魔力与暗影抗性。',
+    },
+    # --- 护腿 ---
+    {
+        'id': 'legs_platinum', 'name': '白金护腿', 'type': 'equipment',
+        'category': 'legs', 'slot': 'legs', 'rarity': 'rare',
+        'icon': '11091-1.png', 'base_price': 300,
+        'stats': {'defense': 30, 'max_hp': 80, 'speed': 4},
+        'description': '白金锻造的轻甲护腿，防护与灵活兼顾。',
+    },
+    {
+        'id': 'legs_purple_gold', 'name': '紫金护腿', 'type': 'equipment',
+        'category': 'legs', 'slot': 'legs', 'rarity': 'epic',
+        'icon': '10873-1.png', 'base_price': 650,
+        'stats': {'defense': 50, 'max_hp': 130, 'elem_resist': 7},
+        'description': '紫金打造的厚重护腿，提供可靠的防护。',
+    },
+    # --- 靴子 ---
+    {
+        'id': 'boots_platinum', 'name': '白金战靴', 'type': 'equipment',
+        'category': 'boots', 'slot': 'boots', 'rarity': 'rare',
+        'icon': 'equip_106106.png', 'base_price': 300,
+        'stats': {'defense': 22, 'max_hp': 60, 'speed': 6, 'dodge_rate': 3},
+        'description': '白金锻造的厚底战靴，兼顾防护与机动。',
+    },
+    {
+        'id': 'boots_purple_gold', 'name': '紫金战靴', 'type': 'equipment',
+        'category': 'boots', 'slot': 'boots', 'rarity': 'epic',
+        'icon': 'equip_110106.png', 'base_price': 650,
+        'stats': {'defense': 32, 'max_hp': 100, 'speed': 8, 'dodge_rate': 4},
+        'description': '紫金镶饰的重装战靴，稳步生风。',
+    },
+    # --- 项链 ---
+    {
+        'id': 'necklace_rune', 'name': '符文的项链', 'type': 'equipment',
+        'category': 'necklace', 'slot': 'necklace', 'rarity': 'rare',
+        'icon': '10602-1.png', 'base_price': 300,
+        'stats': {'attack': 12, 'max_hp': 55, 'crit_rate': 3},
+        'element_dmg': {'fire': 10},
+        'description': '嵌有赤红符石的吊坠，能激发火焰之力。',
+    },
+    {
+        'id': 'necklace_starlight', 'name': '星耀的项链', 'type': 'equipment',
+        'category': 'necklace', 'slot': 'necklace', 'rarity': 'epic',
+        'icon': '10648-1.png', 'base_price': 650,
+        'stats': {'max_hp': 50, 'max_mp': 65, 'elem_damage_mult': 8},
+        'element_dmg': {'lightning': 12},
+        'description': '星辉流转的宝珠吊坠，提升魔力与元素伤害。',
+    },
+    {
+        'id': 'necklace_dragon_soul', 'name': '龙魂的项链', 'type': 'equipment',
+        'category': 'necklace', 'slot': 'necklace', 'rarity': 'epic',
+        'icon': '10656-1.png', 'base_price': 680,
+        'stats': {'defense': 16, 'max_hp': 110, 'max_mp': 50},
+        'element_dmg': {'ice': 12},
+        'description': '封存龙魂的蓝银吊坠，提供防护与寒冰之力。',
+    },
+    {
+        'id': 'necklace_ghost', 'name': '幽魂的项链', 'type': 'equipment',
+        'category': 'necklace', 'slot': 'necklace', 'rarity': 'epic',
+        'icon': 'equip_189006.png', 'base_price': 650,
+        'stats': {'attack': 18, 'max_hp': 60, 'lifesteal': 4},
+        'element_dmg': {'shadow': 12},
+        'description': '幽紫晶石镶嵌的吊坠，附带暗影伤害与吸血。',
+    },
+    {
+        'id': 'necklace_mystic', 'name': '神秘的项链', 'type': 'equipment',
+        'category': 'necklace', 'slot': 'necklace', 'rarity': 'uncommon',
+        'icon': 'equip_189106.png', 'base_price': 120,
+        'stats': {'max_hp': 45, 'max_mp': 28, 'speed': 4},
+        'element_dmg': {'lightning': 6},
+        'description': '紫金雕纹的古老吊坠，蕴含微弱雷光。',
+    },
+    {
+        'id': 'necklace_apocalypse', 'name': '天启的项链', 'type': 'equipment',
+        'category': 'necklace', 'slot': 'necklace', 'rarity': 'legendary',
+        'icon': 'equip_189110.png', 'base_price': 1450,
+        'stats': {'attack': 28, 'max_hp': 140, 'max_mp': 70, 'crit_rate': 6,
+                  'elem_damage_mult': 12},
+        'element_dmg': {'lightning': 18},
+        'description': '蓝金晶石凝成的传说项链，带来天启般的雷霆之力。',
+    },
+    {
+        'id': 'necklace_divine', 'name': '神明的项链', 'type': 'equipment',
+        'category': 'necklace', 'slot': 'necklace', 'rarity': 'legendary',
+        'icon': 'equip_289002.png', 'base_price': 1500,
+        'stats': {'attack': 32, 'defense': 20, 'max_hp': 150, 'hp_regen': 4},
+        'element_dmg': {'fire': 18},
+        'description': '赤红神石镶嵌的传说项链，攻防与回复兼备。',
+    },
+    # --- 戒指 ---
+    {
+        'id': 'ring_divine', 'name': '神明的戒指', 'type': 'equipment',
+        'category': 'ring', 'slot': 'ring', 'rarity': 'legendary',
+        'icon': 'equip_289003.png', 'base_price': 1450,
+        'stats': {'attack': 32, 'defense': 18, 'crit_rate': 6, 'crit_damage': 14},
+        'element_dmg': {'fire': 20},
+        'description': '赤金神石铸成的传说戒指，蕴含炽烈的神力。',
+    },
+    {
+        'id': 'ring_emerald_shadow', 'name': '翠影的戒指', 'type': 'equipment',
+        'category': 'ring', 'slot': 'ring', 'rarity': 'rare',
+        'icon': 'equip_289007.png', 'base_price': 300,
+        'stats': {'attack': 14, 'defense': 10, 'lifesteal': 3},
+        'element_dmg': {'poison': 10},
+        'description': '翠绿宝石戒指，附带毒素伤害与少量吸血。',
+    },
+    {
+        'id': 'ring_radiant', 'name': '闪耀的戒指', 'type': 'equipment',
+        'category': 'ring', 'slot': 'ring', 'rarity': 'uncommon',
+        'icon': 'equip_289008.png', 'base_price': 120,
+        'stats': {'attack': 10, 'speed': 3, 'crit_rate': 3},
+        'element_dmg': {'lightning': 5},
+        'description': '流转微光的金绿戒指，提升速度与暴击。',
+    },
+    {
+        'id': 'ring_starlight', 'name': '星耀的戒指', 'type': 'equipment',
+        'category': 'ring', 'slot': 'ring', 'rarity': 'rare',
+        'icon': 'equip_289011.png', 'base_price': 320,
+        'stats': {'attack': 16, 'max_mp': 30, 'crit_rate': 4},
+        'element_dmg': {'ice': 10},
+        'description': '蓝银星纹戒指，提升攻击、魔力与冰霜伤害。',
+    },
+    {
+        'id': 'ring_holy', 'name': '圣光的戒指', 'type': 'equipment',
+        'category': 'ring', 'slot': 'ring', 'rarity': 'epic',
+        'icon': 'equip_289012.png', 'base_price': 650,
+        'stats': {'attack': 22, 'defense': 12, 'max_hp': 70},
+        'element_dmg': {'lightning': 14},
+        'description': '蓝宝石圣环，攻防兼备并附带雷电之力。',
     },
 ]
 
-# 食物子类型名称池（用于随机选名）
-_FOOD_NAMES = {
-    'meat': ['烤肉', '肉干', '熏肉', '腊肉', '兽肉'],
-    'bread': ['面包', '干粮', '面饼', '馒头', '麦饼'],
-    'fruit': ['苹果', '浆果', '蜜桃', '葡萄', '柑橘'],
+# 食物子类型名称池（由 FOOD_SUBTYPE_INFO 派生，用于随机选名）
+_FOOD_NAMES = {key: list(info.get('names', [])) for key, info in FOOD_SUBTYPE_INFO.items()}
+
+# ============== 食物素材：55 道料理独立物品 + 245 张通用食物图标池 ==============
+FOOD_DISH_ICON_DIR = 'food_dishes'
+FOOD_POOL_ICON_DIR = 'food_pool'
+
+# (名称, 稀有度, 效果, 基础买价, 描述)，顺序与 food_dishes/food_dish_XXX.png 一一对应
+FOOD_DISH_DEFINITIONS = [
+    ('一口肉', 'common', {'heal': 12}, 10, '一小口烤肉，刚好垫垫肚子。'),
+    ('丸丸肉', 'common', {'heal': 15}, 12, '圆滚滚的肉丸，弹牙又多汁。'),
+    ('保存用晒干肉', 'common', {'heal': 18}, 14, '风干保存的肉块，耐嚼且顶饱。'),
+    ('冷掉的烤猪排', 'common', {'heal': 18}, 15, '放凉的烤猪排，油脂凝住但依然香。'),
+    ('加入生鸡蛋的饮料水', 'uncommon', {'heal': 20, 'restore_mp': 15}, 35, '生鸡蛋兑入饮料，入口顺滑，提神醒脑。'),
+    ('半熟的荷包蛋', 'common', {'heal': 15}, 12, '蛋白半熟、蛋黄流心，简单却暖胃。'),
+    ('大块的肉', 'rare', {'heal': 55, 'buff_atk': 10, 'buff_duration': 3}, 110, '分量十足的大块肉，吃完浑身是劲。'),
+    ('小点心肉', 'common', {'heal': 14}, 11, '切成小块的点心肉，一口一个。'),
+    ('小的肉', 'common', {'heal': 12}, 10, '小小一块肉，聊胜于无。'),
+    ('小面包', 'common', {'heal': 12, 'restore_mp': 5}, 12, '松软的小面包，配水更易下咽。'),
+    ('干过头的鱼干', 'common', {'heal': 10}, 8, '晒得太干的鱼干，硬得有些费牙。'),
+    ('年糕', 'common', {'heal': 18}, 14, '软糯的年糕，慢慢咀嚼有回甘。'),
+    ('明太子黄瓜', 'uncommon', {'heal': 20, 'restore_mp': 12}, 32, '清脆黄瓜配咸鲜明太子，爽口开胃。'),
+    ('晒过的保存用肉干', 'uncommon', {'heal': 28}, 30, '晒得恰到好处的肉干，越嚼越香。'),
+    ('普通的纳豆', 'uncommon', {'heal': 22, 'restore_mp': 8}, 28, '拉丝的纳豆，味道普通但营养尚可。'),
+    ('柔软手卷', 'uncommon', {'heal': 30, 'restore_mp': 10}, 38, '海苔裹着软糯米饭，入口即化。'),
+    ('柔软的面包', 'uncommon', {'heal': 28}, 32, '刚出炉般柔软的面包，麦香扑鼻。'),
+    ('柔软饭团', 'uncommon', {'heal': 32}, 36, '捏得松软的饭团，温润好入口。'),
+    ('水煮肉跟青菜', 'uncommon', {'heal': 30, 'restore_mp': 8}, 40, '清淡的水煮肉配青菜，营养均衡。'),
+    ('海星火焰', 'rare', {'heal': 45, 'buff_atk': 15, 'buff_duration': 3}, 120, '火辣辣的海星料理，吃下后斗志燃烧。'),
+    ('海星饭', 'rare', {'heal': 60, 'restore_mp': 15}, 100, '海星与米饭同蒸，鲜味渗入每一粒米。'),
+    ('温泉蛋', 'uncommon', {'heal': 26, 'restore_mp': 10}, 34, '温泉中煮出的溏心蛋，入口即化。'),
+    ('烤焦的年糕', 'common', {'heal': 8}, 6, '外皮烤得焦黑，里面还剩一点软糯。'),
+    ('烤鱼料理', 'rare', {'heal': 50, 'restore_mp': 20}, 105, '外酥里嫩的烤鱼，鲜香四溢。'),
+    ('烧焦的烤猪排', 'common', {'heal': 10}, 8, '烤得过火的猪排，带着焦苦味。'),
+    ('热腾腾的饭', 'uncommon', {'heal': 35, 'restore_mp': 10}, 42, '刚盛出的热饭，暖胃又暖心。'),
+    ('煮过变色的鸡蛋', 'common', {'heal': 14}, 10, '煮得变了色的鸡蛋，味道还算正常。'),
+    ('爱情御饭团', 'epic', {'heal': 90, 'restore_mp': 20, 'buff_atk': 12, 'buff_duration': 3}, 260, '倾注心意捏成的御饭团，吃下后勇气倍增。'),
+    ('特制海星', 'epic', {'heal': 85, 'buff_atk': 20, 'buff_duration': 3}, 240, '精心调制的海星料理，鲜辣够劲。'),
+    ('现有的蔬菜', 'common', {'heal': 15, 'restore_mp': 8}, 14, '手边现成的蔬菜，清爽解腻。'),
+    ('生螃蟹球', 'uncommon', {'heal': 22, 'restore_mp': 10}, 32, '生腌的螃蟹球，鲜美中带点冒险。'),
+    ('盐渍海星', 'uncommon', {'heal': 28, 'restore_mp': 12}, 32, '盐渍入味的海星，咸鲜耐存。'),
+    ('破了的荷包蛋', 'common', {'heal': 8}, 6, '蛋黄已经破开，卖相不佳但还能吃。'),
+    ('硬掉的荷包蛋', 'common', {'heal': 10}, 8, '放硬了的荷包蛋，口感有些干。'),
+    ('硬的保存肉', 'common', {'heal': 15}, 12, '质地偏硬的保存肉，需要用力咀嚼。'),
+    ('硬的面包', 'common', {'heal': 12}, 10, '放久了变硬的面包，勉强充饥。'),
+    ('硬的饭', 'common', {'heal': 14}, 10, '冷硬的白饭，嚼起来格外费劲。'),
+    ('稍甜的烫青菜', 'common', {'heal': 18, 'restore_mp': 8}, 16, '微甜的烫青菜，清淡中带一丝回甘。'),
+    ('简单的肉饭', 'uncommon', {'heal': 32, 'restore_mp': 8}, 40, '肉片盖在热饭上，简单却满足。'),
+    ('粘糊糊的饭', 'common', {'heal': 16}, 12, '煮得有些粘糊的饭，入口绵软。'),
+    ('精心炖煮过的肉丸', 'rare', {'heal': 65, 'buff_def': 12, 'buff_duration': 3}, 120, '慢火炖煮的肉丸，扎实又暖身。'),
+    ('细烤年糕', 'uncommon', {'heal': 26}, 30, '细火慢烤的年糕，外脆内软。'),
+    ('美食汤', 'rare', {'heal': 70, 'restore_mp': 20, 'buff_def': 10, 'buff_duration': 3}, 140, '多种食材熬成的浓汤，一碗下肚浑身舒畅。'),
+    ('胡椒海星', 'rare', {'heal': 50, 'buff_atk': 12, 'buff_duration': 3}, 115, '撒满胡椒的海星，辛香扑鼻。'),
+    ('腐烂的纳豆', 'common', {'heal': 5}, 3, '气味刺鼻的纳豆，最好闭气吞下。'),
+    ('花枝脚', 'uncommon', {'heal': 30, 'restore_mp': 12}, 38, '弹牙的花枝脚，鲜味十足。'),
+    ('荷包蛋', 'common', {'heal': 16}, 12, '煎得金黄的荷包蛋，家常美味。'),
+    ('蛋壳蒸', 'uncommon', {'heal': 32, 'restore_mp': 10}, 40, '以蛋壳为盅蒸出的蛋羹，细嫩滑口。'),
+    ('蛋密汁', 'uncommon', {'heal': 30, 'restore_mp': 15}, 42, '淋上蜜汁的蛋料理，甜润滋补。'),
+    ('蛋特选', 'rare', {'heal': 70, 'restore_mp': 25}, 130, '精选蛋料理，火候与调味都恰到好处。'),
+    ('诡异的牛肉炖煮', 'rare', {'heal': 60, 'buff_atk': 15, 'buff_def': 10, 'buff_duration': 3}, 135, '色泽诡异的炖牛肉，却意外地大补。'),
+    ('酸海苔', 'common', {'heal': 12, 'restore_mp': 8}, 12, '带着酸味的海苔，开胃提神。'),
+    ('青蛙手卷', 'uncommon', {'heal': 28, 'restore_mp': 12}, 36, '包着青蛙肉的手卷，口感奇特。'),
+    ('香喷喷的面包', 'uncommon', {'heal': 30}, 34, '香气扑鼻的面包，松软可口。'),
+    ('黄金饭', 'legendary', {'heal': 200, 'restore_mp': 60, 'buff_atk': 20, 'buff_def': 15, 'buff_duration': 3}, 520, '金光闪闪的黄金饭，据说吃下后能获得一整天的好运与力量。'),
+]
+
+FOOD_DISH_TEMPLATES = []
+for _dish_index, (_dish_name, _dish_rarity, _dish_effect, _dish_price, _dish_desc) in enumerate(FOOD_DISH_DEFINITIONS, 1):
+    FOOD_DISH_TEMPLATES.append({
+        'id': f'food_dish_{_dish_index:03d}',
+        'name': _dish_name,
+        'type': 'consumable',
+        'category': 'food',
+        'rarity': _dish_rarity,
+        'icon': f'{FOOD_DISH_ICON_DIR}/food_dish_{_dish_index:03d}.png',
+        'base_price': _dish_price,
+        'effect': dict(_dish_effect),
+        'description': _dish_desc,
+    })
+
+
+def _discover_food_icon_pool():
+    """扫描通用食物图标池目录，返回相对 items 目录的图标路径列表。"""
+    from settings import PATHS
+    pool_dir = os.path.join(PATHS['ITEMS'], FOOD_POOL_ICON_DIR)
+    if not os.path.isdir(pool_dir):
+        return []
+    return [
+        f'{FOOD_POOL_ICON_DIR}/{filename}'
+        for filename in sorted(os.listdir(pool_dir))
+        if filename.lower().endswith('.png')
+    ]
+
+
+FOOD_ICON_POOL = _discover_food_icon_pool()
+
+# 245 张通用食物图池按画面内容分类，名称从对应子类型名称池中选取，避免图标与名称错配。
+# 键为子类型，值为源素材编号区间（含首尾）。
+_FOOD_POOL_SUBTYPE_RANGES = {
+    'meat': ['1006181', '1006565', '1006573-1006574', '1006577-1006578',
+             '1006606', '1006617-1006619', '1006621-1006626', '1006628-1006641',
+             '1006649', '1006652-1006665', '1006675', '1006687-1006688',
+             '1006690-1006692', '1006699', '1006702', '1006918-1006962'],
+    'seafood': ['1006568-1006572', '1006642-1006648', '1006650-1006651'],
+    'fish': ['1006566', '1006682', '1006741-1006744'],
+    'vegetable': ['1006536-1006537', '1006560-1006564', '1006575', '1006683',
+                  '1006693-1006696', '1006698', '1006700', '1006746',
+                  '1006748-1006750', '1006757-1006760'],
+    'fruit': ['1006538-1006539', '1006697', '1006703-1006704',
+              '1006737-1006740', '1006745', '1006751-1006756'],
+    'mushroom': ['1006540', '1006747', '1006761-1006762'],
+    'drink': ['1006557-1006559', '1006711-1006713', '1006989-1006995', '1007000'],
+    'rice': ['1006567', '1006666-1006674', '1006709-1006710'],
+    'dessert': ['1006576', '1006627'],
+    'bread': ['1006579', '1006689', '1006701', '1006705-1006708'],
+    'soup': ['1006580-1006605', '1006607-1006611', '1006620',
+             '1006676-1006681', '1007001-1007003'],
+    'egg': ['1006612-1006616', '1006684-1006686'],
 }
+
+
+def _expand_food_pool_ids(ranges):
+    """把编号区间展开为相对 items 目录的图池路径。"""
+    for item in ranges:
+        if '-' in item:
+            start, end = item.split('-', 1)
+            for num in range(int(start), int(end) + 1):
+                yield f'{FOOD_POOL_ICON_DIR}/food_pool_{num}.png'
+        else:
+            yield f'{FOOD_POOL_ICON_DIR}/food_pool_{item}.png'
+
+
+_pool_icon_set = set(FOOD_ICON_POOL)
+FOOD_POOL_SUBTYPE_ICONS = {}
+FOOD_ICON_SUBTYPE = {}
+for _food_subtype, _food_ranges in _FOOD_POOL_SUBTYPE_RANGES.items():
+    _subtype_icons = [p for p in _expand_food_pool_ids(_food_ranges) if p in _pool_icon_set]
+    FOOD_POOL_SUBTYPE_ICONS[_food_subtype] = _subtype_icons
+    for _food_icon in _subtype_icons:
+        FOOD_ICON_SUBTYPE[_food_icon] = _food_subtype
+
+NEW_ITEM_TEMPLATES.extend(FOOD_DISH_TEMPLATES)
 
 
 # ===== 职业专属装备配置 =====
@@ -3495,6 +4188,8 @@ def generate_starter_equipment(class_key):
             item['element_dmg'] = dict(elem_dmg)
             item['element_desc'] = "、".join(
                 f"{_ELEMENT_NAMES_MAP.get(k, k)}+{v}" for k, v in elem_dmg.items())
+        if slot == 'weapon' and item.get('weapon_subtype') == 'dagger':
+            item['icon'] = get_dagger_icon(item)
         item['quantity'] = 1
         _apply_buy_sell_price(item, 30)
         result.append(copy.deepcopy(item))
@@ -3654,6 +4349,7 @@ def _generate_equipment(item_id, slot, icon_name, subtype=None, rarity=None):
         buy_price = int(buy_price * 1.8)
         _apply_buy_sell_price(result, buy_price)
         result['is_tome'] = True
+        result['icon'] = get_tome_icon(result.get('name'), result.get('icon'))
     elif slot in ('weapon', 'ring', 'necklace') and random.random() < rarity_elem_chance.get(rarity, 0.15):
         elem_types = list(_ELEMENT_NAMES_MAP.keys())
         if rarity == 'divine':
@@ -3722,13 +4418,20 @@ def _generate_consumable(item_id, category, icon_name, subtype=None):
             desc = f"使用后恢复 {effect['heal']} 点生命值。"
             display_icon = FIXED_EQUIPMENT_ICONS['consumable'].get('other_potion', icon_name)
     elif category == 'food':
-        food_sub = subtype or random.choice(list(_FOOD_NAMES.keys()))
-        names = _FOOD_NAMES.get(food_sub, ['食物'])
-        prefix = random.choice(["新鲜的", "优质的", "美味的", "热气腾腾的"])
+        if subtype in FOOD_POOL_SUBTYPE_ICONS and FOOD_POOL_SUBTYPE_ICONS[subtype]:
+            food_sub = subtype
+            display_icon = random.choice(FOOD_POOL_SUBTYPE_ICONS[food_sub])
+        elif FOOD_ICON_POOL:
+            display_icon = random.choice(FOOD_ICON_POOL)
+            food_sub = FOOD_ICON_SUBTYPE.get(display_icon, 'meat')
+        else:
+            display_icon = FIXED_EQUIPMENT_ICONS['consumable'].get('food', icon_name)
+            food_sub = subtype or 'meat'
+        names = FOOD_SUBTYPE_INFO.get(food_sub, {}).get('names') or _FOOD_NAMES.get(food_sub, ['食物'])
+        prefix = random.choice(["新鲜的", "优质的", "美味的", "可口的"])
         name = f"{prefix}{random.choice(names)}"
         effect['heal'] = int(10 * rarity_mult)
         desc = f"食用后恢复 {effect['heal']} 点生命值。"
-        display_icon = FIXED_EQUIPMENT_ICONS['consumable'].get('food', icon_name)
     elif category == 'book':
         name = random.choice(["技能书", "古卷", "魔法书", "秘典"])
         effect['exp'] = int(50 * rarity_mult)
@@ -3845,6 +4548,8 @@ def discover_items():
                     item['weapon_subtype'] = wsub
                     item['weapon_subtype_name'] = _SUBTYPE_NAME_MAP.get(wsub, '武器')
             item['icon_locked'] = True  # 新增素材专属装备保留其独特图标
+            # 旧版护甲/头盔/护腿素材模板迁移到新图标，独特装备保留原图标
+            adapt_equipment_icon(item)
         _apply_buy_sell_price(item, base_price)
         ITEMS[item_id] = item
         new_count += 1

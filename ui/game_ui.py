@@ -7,6 +7,19 @@ from utils import get_font, wrap_text, get_ui_scale
 from . import theme
 
 
+_DESC_CLOSING_PUNCT = '，。！？；：、）》」』】…'
+
+
+def _wrap_room_desc(text, font, max_w):
+    """房间描述换行：避免行首出现孤立标点（如「！」单独一行），必要时把上一行末字一起带下来。"""
+    lines = wrap_text(text, font, max_w)
+    for i in range(1, len(lines)):
+        while lines[i] and lines[i][0] in _DESC_CLOSING_PUNCT and len(lines[i - 1]) > 1:
+            lines[i] = lines[i - 1][-1] + lines[i]
+            lines[i - 1] = lines[i - 1][:-1]
+    return lines
+
+
 class GameUIMixin:
     def draw_room_select(self, game_state):
         """绘制房间选择界面"""
@@ -19,7 +32,7 @@ class GameUIMixin:
         scale = get_ui_scale()
 
         title = title_font.render("选择房间", True, theme.FOREGROUND)
-        title_rect = title.get_rect(center=(self.width // 2, int(self.height * 0.12)))
+        title_rect = title.get_rect(center=(self.width // 2, int(self.height * 0.065)))
         self.screen.blit(title, title_rect)
         line_w = max(int(54 * scale), title_rect.width // 3)
         line_rect = pygame.Rect(0, 0, line_w, max(2, int(3 * scale)))
@@ -27,18 +40,40 @@ class GameUIMixin:
         pygame.draw.rect(self.screen, theme.PRIMARY, line_rect, border_radius=line_rect.height // 2)
 
         subtitle = small_font.render(f"第 {game_state.dungeon_floor} 层 — 选择你要前往的房间", True, theme.MUTED_FG)
-        self.screen.blit(subtitle, subtitle.get_rect(center=(self.width // 2, int(self.height * 0.18))))
+        subtitle_rect = subtitle.get_rect(center=(self.width // 2,
+                                                  line_rect.bottom + int(16 * scale) + small_font.get_height() // 2))
+        self.screen.blit(subtitle, subtitle_rect)
 
         rooms = game_state.room_choices
         if not rooms:
             return
 
-        card_w = int(self.width * 0.22)
-        card_h = int(self.height * 0.45)
+        card_w = int(self.width * 0.24)
         gap = int(self.width * 0.02)
+        pad_x = int(14 * scale)
+        top_pad = int(24 * scale)
+        # 所有卡片都预留顶部标签行, 稀有房间标签出现时图标/名称仍与其他卡片对齐
+        badge_h = small_font.get_height() + int(6 * scale)
+        header_gap = int(10 * scale)
+        box_size = int(card_w * 0.40)
+        name_gap = int(16 * scale)
+        desc_gap = int(12 * scale)
+        line_h = small_font.get_height() + int(3 * scale)
+        bottom_pad = int(24 * scale)
+
+        wrapped_descs = [_wrap_room_desc(room.desc, small_font, card_w - pad_x * 2)[:4] for room in rooms]
+        max_lines = max(1, max(len(lines) for lines in wrapped_descs))
+        card_h = (top_pad + badge_h + header_gap + box_size + name_gap + med_font.get_height()
+                  + desc_gap + line_h * max_lines + bottom_pad)
+        card_h = min(card_h, int(self.height * 0.60))
+
         total_w = len(rooms) * card_w + (len(rooms) - 1) * gap
         start_x = (self.width - total_w) // 2
-        card_y = int(self.height * 0.25)
+        # 卡片组在副标题与底部提示之间垂直居中, 避免整体偏上
+        footer_top = self.get_footer_top()
+        area_top = subtitle_rect.bottom + int(16 * scale)
+        area_bottom = footer_top - int(12 * scale)
+        card_y = area_top + max(0, (area_bottom - area_top - card_h) // 2)
         mouse = pygame.mouse.get_pos()
 
         for idx, room in enumerate(rooms):
@@ -59,10 +94,17 @@ class GameUIMixin:
                 else:
                     pulse = 0.5 + 0.5 * math.sin(pygame.time.get_ticks() / 200.0)
                     glow_alpha = int(36 + 44 * pulse)
-                glow = pygame.Surface((card_w, card_h), pygame.SRCALPHA)
-                glow.fill((room.color[0], room.color[1], room.color[2], glow_alpha))
-                self.screen.blit(glow, (x, card_y), special_flags=pygame.BLEND_RGBA_ADD)
-                theme.draw_badge(self.screen, (x + card_w // 2, card_y + int(18 * scale)),
+                # 只在卡片外沿绘制光环, 避免整卡叠加高亮盖住文字
+                glow_pad = int(8 * scale)
+                glow_rect = pygame.Rect(0, 0, card_w + glow_pad * 2, card_h + glow_pad * 2)
+                glow = pygame.Surface(glow_rect.size, pygame.SRCALPHA)
+                pygame.draw.rect(glow, (room.color[0], room.color[1], room.color[2], glow_alpha), glow.get_rect(),
+                                 border_radius=theme.radius(theme.RADIUS_LG) + glow_pad)
+                pygame.draw.rect(glow, (0, 0, 0, 0),
+                                 pygame.Rect(glow_pad, glow_pad, card_w, card_h),
+                                 border_radius=theme.radius(theme.RADIUS_LG))
+                self.screen.blit(glow, (x - glow_pad, card_y - glow_pad), special_flags=pygame.BLEND_RGBA_ADD)
+                theme.draw_badge(self.screen, (x + card_w // 2, card_y + top_pad + badge_h // 2),
                                  "★ 稀有房间 ★", variant='gold', font=small_font, anchor='center')
 
             self.buttons.append({
@@ -70,23 +112,23 @@ class GameUIMixin:
                 'rect': card_rect,
             })
 
-            icon_rect = pygame.Rect(0, 0, int(card_w * 0.42), int(card_w * 0.42))
-            icon_y = card_y + (int(card_h * 0.28) if is_hidden else int(card_h * 0.21))
-            icon_rect.center = (x + card_w // 2, icon_y)
+            # 内容自上而下排布: 图标框 → 房间名 → 描述, 全部水平居中
+            cursor_y = card_y + top_pad + badge_h + header_gap
+            icon_rect = pygame.Rect(0, 0, box_size, box_size)
+            icon_rect.midtop = (x + card_w // 2, cursor_y)
             theme.draw_icon_badge(self.screen, icon_rect, room.icon,
                                   bg=theme.MUTED, fg=room.color, font=title_font,
                                   radius_px=theme.RADIUS_LG)
 
+            cursor_y = icon_rect.bottom + name_gap
             name_surf = med_font.render(room.name, True, room.color)
-            name_y = card_y + (int(card_h * 0.45) if is_hidden else int(card_h * 0.39))
-            self.screen.blit(name_surf, name_surf.get_rect(center=(x + card_w // 2, name_y)))
+            name_rect = name_surf.get_rect(midtop=(x + card_w // 2, cursor_y))
+            self.screen.blit(name_surf, name_rect)
 
-            desc_lines = wrap_text(room.desc, small_font, card_w - int(28 * scale))
-            desc_start = int(card_h * 0.58) if is_hidden else int(card_h * 0.53)
-            desc_line_h = small_font.get_height() + int(3 * scale)
-            for di, line in enumerate(desc_lines):
+            cursor_y = name_rect.bottom + desc_gap
+            for di, line in enumerate(wrapped_descs[idx]):
                 ds = small_font.render(line, True, theme.MUTED_FG)
-                self.screen.blit(ds, (x + int(14 * scale), card_y + desc_start + di * desc_line_h))
+                self.screen.blit(ds, ds.get_rect(midtop=(x + card_w // 2, cursor_y + di * line_h)))
 
             if is_selected:
                 arrow = med_font.render("◀", True, theme.GOLD)
@@ -141,7 +183,8 @@ class GameUIMixin:
                              region_name, variant='info', font=small_font, anchor='midleft')
 
         title = title_font.render(f"【{event.title}】", True, theme.GOLD)
-        self.screen.blit(title, title.get_rect(center=(self.width // 2, panel_y + int(panel_h * 0.11))))
+        theme.draw_title(self.screen, title, (self.width // 2, panel_y + int(panel_h * 0.11)),
+                         icon=getattr(self, 'explore_icons', {}).get('event'), scale=scale)
 
         desc_lines = wrap_text(event.desc, med_font, panel_w - int(48 * scale))
         desc_line_h = med_font.get_height() + int(4 * scale)
@@ -188,8 +231,8 @@ class GameUIMixin:
         theme.draw_dialog(self.screen, pygame.Rect(panel_x, panel_y, panel_w, panel_h), accent=theme.SUCCESS)
 
         title = title_font.render(f"【{game_state.event_result_title or '事件结果'}】", True, theme.SUCCESS)
-        title_rect = title.get_rect(center=(self.width // 2, panel_y + int(panel_h * 0.15)))
-        self.screen.blit(title, title_rect)
+        title_rect = theme.draw_title(self.screen, title, (self.width // 2, panel_y + int(panel_h * 0.15)),
+                                      icon=getattr(self, 'explore_icons', {}).get('event_result'))
 
         # 底部提示行与按钮自下而上排布，避免缩放后重叠/裁切
         scale = get_ui_scale()
@@ -246,8 +289,8 @@ class GameUIMixin:
         accent = theme.GOLD if is_save else theme.INFO
 
         title = title_font.render(title_text, True, theme.FOREGROUND)
-        title_rect = title.get_rect(center=(self.width // 2, int(self.height * 0.08)))
-        self.screen.blit(title, title_rect)
+        title_rect = theme.draw_title(self.screen, title, (self.width // 2, int(self.height * 0.08)),
+                                      icon=getattr(self, 'explore_icons', {}).get('save' if is_save else 'load'), scale=scale)
         line_w = max(int(54 * scale), title_rect.width // 3)
         line_rect = pygame.Rect(0, 0, line_w, max(2, int(3 * scale)))
         line_rect.center = (self.width // 2, title_rect.bottom + int(6 * scale))
@@ -332,8 +375,8 @@ class GameUIMixin:
         accent = theme.GOLD if is_save else theme.INFO
 
         title = title_font.render(title_text, True, theme.FOREGROUND)
-        title_rect = title.get_rect(center=(self.width // 2, int(self.height * 0.08)))
-        self.screen.blit(title, title_rect)
+        title_rect = theme.draw_title(self.screen, title, (self.width // 2, int(self.height * 0.08)),
+                                      icon=getattr(self, 'explore_icons', {}).get('save' if is_save else 'load'), scale=scale)
         line_w = max(int(54 * scale), title_rect.width // 3)
         line_rect = pygame.Rect(0, 0, line_w, max(2, int(3 * scale)))
         line_rect.center = (self.width // 2, title_rect.bottom + int(6 * scale))

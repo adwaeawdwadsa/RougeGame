@@ -43,8 +43,8 @@ class ClassUIMixin:
 
         # 标题与副标题
         title_surf = title_font.render("职业进阶", True, theme.FOREGROUND)
-        self.screen.blit(title_surf, title_surf.get_rect(
-            center=(self.width // 2, panel_y + int(panel_h * 0.055))))
+        theme.draw_title(self.screen, title_surf, (self.width // 2, panel_y + int(panel_h * 0.055)),
+                         icon=getattr(self, 'explore_icons', {}).get('class_advance'))
         theme.draw_badge(self.screen,
                          (panel_x + int(panel_w * 0.035), panel_y + int(panel_h * 0.045)),
                          "进阶不可逆" if not status.get('advanced') else "已进阶",

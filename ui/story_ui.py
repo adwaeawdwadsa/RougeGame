@@ -19,13 +19,16 @@ class StoryUIMixin:
         footer_top = self.get_footer_top()
         panel_w = int(self.width * 0.78)
         panel_h = min(int(self.height * 0.68), max(int(self.height * 0.50), footer_top - int(self.height * 0.12)))
-        panel_rect = pygame.Rect((self.width - panel_w) // 2, int(self.height * 0.10), panel_w, panel_h)
+        # 面板在顶部与底部提示区之间垂直居中, 避免整体偏上
+        panel_y = max(int(self.height * 0.04), (footer_top - panel_h) // 2)
+        panel_rect = pygame.Rect((self.width - panel_w) // 2, panel_y, panel_w, panel_h)
         theme.draw_card(self.screen, panel_rect, accent=theme.PURPLE, fill=(18, 18, 36),
                         radius_px=theme.RADIUS_LG, shadow=True, scale=scale)
         pad = int(panel_w * 0.06)
         title = chapter.get('title', '剧情')
         title_surf = title_font.render(title, True, (226, 208, 255))
-        self.screen.blit(title_surf, title_surf.get_rect(center=(panel_rect.centerx, panel_rect.y + int(34 * scale))))
+        theme.draw_title(self.screen, title_surf, (panel_rect.centerx, panel_rect.y + int(34 * scale)),
+                         icon=getattr(self, 'explore_icons', {}).get('story'))
         line_rect = pygame.Rect(0, 0, max(int(80 * scale), title_surf.get_width() // 2), max(2, int(3 * scale)))
         line_rect.center = (panel_rect.centerx, panel_rect.y + int(52 * scale))
         pygame.draw.rect(self.screen, theme.PURPLE, line_rect, border_radius=line_rect.height // 2)
@@ -64,7 +67,8 @@ class StoryUIMixin:
         theme.draw_page_backdrop(self.screen, self.overlay, self.width, self.height,
                                  tint=(8, 10, 22), alpha=232, glow=(150, 120, 90), glow_alpha=28)
         title_surf = title_font.render("结局回廊", True, (240, 220, 180))
-        self.screen.blit(title_surf, title_surf.get_rect(center=(self.width // 2, int(self.height * 0.08))))
+        theme.draw_title(self.screen, title_surf, (self.width // 2, int(self.height * 0.08)),
+                         icon=getattr(self, 'explore_icons', {}).get('ending'))
         unlocked = set(load_unlocked_endings())
 
         footer_top = self.get_footer_top()

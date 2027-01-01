@@ -197,6 +197,39 @@ RELICS = {
 
 RELIC_ORDER = list(RELICS.keys())
 
+# 稀有度权重：普通/稀有/史诗/诅咒。实际抽取时按可用遗物的稀有度加权，
+# 不同来源有不同偏向，避免高价值遗物与诅咒契约等概率出现。
+DEFAULT_RELIC_RARITY_WEIGHTS = {'common': 40, 'rare': 50, 'epic': 35, 'cursed': 15}
+RELIC_SOURCE_RARITY_WEIGHTS = {
+    'boss': {'common': 15, 'rare': 30, 'epic': 50, 'cursed': 20},
+    'elite': {'common': 25, 'rare': 55, 'epic': 30, 'cursed': 15},
+    'event': {'common': 30, 'rare': 50, 'epic': 35, 'cursed': 15},
+}
+
+# 遗物共鸣：同时携带指定系列/类型达到件数时触发的额外规则加成
+RELIC_RESONANCES = [
+    {
+        'id': 'elemental', 'name': '元素共鸣', 'need': 3,
+        'desc': '同时携带 3 件元素系遗物/契约：元素伤害 +10%，元素反应伤害 +10%。',
+        'mods': {'elem_all_pct': 10, 'elemental_reaction_pct': 10}, 'flags': [],
+        'members': ['abyss_echo', 'abyss_elemental', 'abyss_frost', 'abyss_fire',
+                    'abyss_shadow', 'abyss_venom_elem', 'abyss_poison'],
+    },
+    {
+        'id': 'abyss_pact', 'name': '深渊誓约', 'need': 2,
+        'desc': '同时携带 2 件深渊契约：造成伤害 +6%，受到伤害 -4%。',
+        'mods': {'dmg_dealt_pct': 6, 'dmg_taken_pct': -4}, 'flags': [],
+        'kinds': ['contract'],
+    },
+    {
+        'id': 'slayer', 'name': '猎杀共鸣', 'need': 3,
+        'desc': '同时携带 3 件猎杀系遗物/契约：暴击率 +5%，斩杀线 +5%。',
+        'mods': {'crit_rate_pct': 5, 'execute_pct': 5}, 'flags': [],
+        'members': ['abyss_boss', 'abyss_elite', 'abyss_execute', 'abyss_berserk',
+                    'abyss_combo_fury', 'abyss_combo', 'abyss_glass', 'abyss_crit'],
+    },
+]
+
 # 30 件遗物/契约与 DCSS RLTiles 候选图标的对应关系
 _RELIC_ICON_FILES = {
     'abyss_combo': 'relic_golden_staff.png',
@@ -316,11 +349,47 @@ def get_relic_names(player):
     return [r.get('name', r.get('id', '')) for r in get_player_relics(player)]
 
 
+def get_relic_rarity_weights(source=''):
+    """按掉落来源返回稀有度权重：BOSS 偏向史诗、精英偏向稀有、事件均衡。"""
+    text = str(source or '')
+    lower = text.lower()
+    if 'boss' in lower or '首领' in text or 'BOSS' in text:
+        return RELIC_SOURCE_RARITY_WEIGHTS['boss']
+    if '精英' in text or 'elite' in lower:
+        return RELIC_SOURCE_RARITY_WEIGHTS['elite']
+    if text:
+        return RELIC_SOURCE_RARITY_WEIGHTS['event']
+    return DEFAULT_RELIC_RARITY_WEIGHTS
+
+
+def get_active_resonances(player):
+    """返回当前已激活的遗物共鸣列表（含当前计数）。"""
+    relics_list = get_player_relics(player)
+    owned_ids = {r.get('id') for r in relics_list}
+    active = []
+    for resonance in RELIC_RESONANCES:
+        if resonance.get('members'):
+            count = sum(1 for rid in owned_ids if rid in resonance['members'])
+        elif resonance.get('kinds'):
+            count = sum(1 for r in relics_list if r.get('kind') in resonance['kinds'])
+        else:
+            count = 0
+        if count >= int(resonance.get('need', 1)):
+            item = dict(resonance)
+            item['count'] = count
+            active.append(item)
+    return active
+
+
 def get_relic_mod(player, key, default=0.0):
-    """汇总玩家所有遗物在某项修正上的数值(百分比类返回百分数)。"""
+    """汇总玩家所有遗物与已激活共鸣在某项修正上的数值(百分比类返回百分数)。"""
     total = default
     for relic in get_player_relics(player):
         val = (relic.get('mods') or {}).get(key)
+        if isinstance(val, (int, float)):
+            total += val
+    for resonance in get_active_resonances(player):
+        val = (resonance.get('mods') or {}).get(key)
         if isinstance(val, (int, float)):
             total += val
     return total
@@ -329,6 +398,9 @@ def get_relic_mod(player, key, default=0.0):
 def has_relic_flag(player, flag):
     for relic in get_player_relics(player):
         if flag in (relic.get('flags') or []):
+            return True
+    for resonance in get_active_resonances(player):
+        if flag in (resonance.get('flags') or []):
             return True
     return False
 
@@ -352,8 +424,8 @@ def add_relic(player, relic_id, game_state=None, silent=False):
     return True, msg, RELIC_RARITY_COLORS.get(relic.get('rarity', 'common'), (255, 220, 150))
 
 
-def roll_relic_drop(player, chance=1.0):
-    """按概率随机抽取一件玩家尚未拥有的遗物；未抽中/已满返回 None。"""
+def roll_relic_drop(player, chance=1.0, rarity_weights=None):
+    """按概率与稀有度权重抽取一件玩家尚未拥有的遗物；未抽中/已满返回 None。"""
     if player is None:
         return None
     if chance < 1.0 and random.random() >= chance:
@@ -362,12 +434,26 @@ def roll_relic_drop(player, chance=1.0):
     available = [rid for rid in RELIC_ORDER if rid not in owned]
     if not available:
         return None
-    return random.choice(available)
+    weights_map = rarity_weights or DEFAULT_RELIC_RARITY_WEIGHTS
+    candidates = []
+    weights = []
+    for rid in available:
+        rarity = RELICS[rid].get('rarity', 'common')
+        weight = weights_map.get(rarity, 1)
+        if weight and weight > 0:
+            candidates.append(rid)
+            weights.append(weight)
+    if not candidates:
+        return random.choice(available)
+    return random.choices(candidates, weights=weights, k=1)[0]
 
 
 def grant_random_relic(player, game_state=None, chance=1.0, source=''):
     """概率给玩家发放一件随机遗物；栏位已满时转化为金币(返回结果)。"""
     if player is None:
+        return False, '', (200, 200, 200)
+    # 先判定掉落概率，避免栏位已满时未命中概率也白送金币
+    if chance < 1.0 and random.random() >= chance:
         return False, '', (200, 200, 200)
     if len(ensure_relics(player)) >= MAX_RELICS:
         bonus = 40 + int(getattr(game_state, 'dungeon_floor', 1) or 1) * 5
@@ -378,7 +464,8 @@ def grant_random_relic(player, game_state=None, chance=1.0, source=''):
         if game_state is not None and hasattr(game_state, 'add_log'):
             game_state.add_log(f"✦ {msg}", (255, 200, 120))
         return False, msg, (255, 200, 120)
-    rid = roll_relic_drop(player, chance=chance)
+    rid = roll_relic_drop(player, chance=1.0,
+                          rarity_weights=get_relic_rarity_weights(source))
     if not rid:
         return False, '', (200, 200, 200)
     ok, msg, color = add_relic(player, rid, game_state=game_state)
@@ -402,5 +489,7 @@ def get_relic_stat_rows(player):
     for relic in relics:
         kind = '契约' if relic.get('kind') == 'contract' else '遗物'
         rows.append((f"[{kind}] {relic['name']}", relic.get('desc', '')))
+    for resonance in get_active_resonances(player):
+        rows.append((f"[共鸣] {resonance['name']}", resonance.get('desc', '')))
     rows.append(('遗物栏位', f"{len(relics)}/{MAX_RELICS}"))
     return rows

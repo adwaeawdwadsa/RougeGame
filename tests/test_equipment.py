@@ -21,7 +21,8 @@ from items import (_generate_equipment, create_item_instance, drop_random_item, 
                    DIVINE_WEAPON_SUBTYPE_WEIGHTS, generate_divine_weapon,
                    generate_divine_armor, generate_divine_accessory,
                    get_divine_blueprint_drop_chance, get_dismantle_essence,
-                   dismantle_item)
+                   dismantle_item, get_slot_rarity_icon, ARMOR_RARITY_ICONS,
+                   HELMET_RARITY_ICONS, LEGS_RARITY_ICONS, _BOOTS_ICON_POOL)
 import room_system
 import random_events
 
@@ -77,7 +78,7 @@ class ClassWeaponRestrictionTests(unittest.TestCase):
         self.assertTrue(is_weapon_usable_by_class(dagger, 'necromancer'))
         self.assertFalse(is_weapon_usable_by_class(dagger, 'warrior'))
 
-        # 斧：仅战士
+        # 星锤（原斧类）：仅战士
         axe = make_weapon('axe')
         self.assertTrue(is_weapon_usable_by_class(axe, 'warrior'))
         self.assertFalse(is_weapon_usable_by_class(axe, 'assassin'))
@@ -200,10 +201,14 @@ class NewItemAssetTests(unittest.TestCase):
     NEW_ICONS = [
         'itembig_1001101003.png', 'itembig_1001101004.png', 'itembig_1001101005.png',
         'itembig_1001101006.png', 'itembig_1001101008.png', 'itembig_1001101009.png',
-        'itembig_1001501006.png', 'itembig_1001501013.png', 'itembig_1001503007.png',
-        'itembig_1001503011.png', 'itembig_1001503013.png', 'itembig_1001505007.png',
-        'itembig_1001505013.png', 'itembig_1003000014.png', 'itembig_1009600002.png',
-        'itembig_1010021004.png', 'itembig_1012300010.png', 'itembig_1012300103.png',
+        'itembig_1001501001.png', 'itembig_1001503001.png', 'itembig_1001505001.png',
+        'itembig_1001501011.png', 'itembig_1001503013.png',
+        'itembig_1001501013.png', 'itembig_1001503011.png', '7142-1.png', '7178-1.png',
+        '7486-1.png', '7488-1.png', '13057-1.png', '7619-1.png', '7645-1.png',
+        '10823-1.png', '10833-1.png', '10809-1.png', '10911-1.png', '11133-1.png',
+        '11091-1.png', '10873-1.png', 'equip_106106.png', 'equip_110106.png',
+        'itembig_1003000014.png', 'itembig_1009600002.png',
+        '10644-1.png', 'itembig_1012300010.png', 'itembig_1012300103.png',
         'itembig_1012300203.png', 'itembig_1012300303.png',
     ]
     NEW_IDS = [
@@ -390,12 +395,11 @@ class EquipmentIconAdaptationTests(unittest.TestCase):
         self.assertEqual(staff_ice['icon'], 'itembig_1000103004.png')
         boots = self._make('boots', 'rare')
         adapt_equipment_icon(boots)
-        self.assertTrue(boots['icon'].startswith('itembig_1001601'))
-        for elem, prefix in (('fire', 'itembig_1001501'), ('ice', 'itembig_1001503'),
-                             ('shadow', 'itembig_1001505')):
-            helmet = self._make('helmet', 'rare', elem)
+        self.assertIn(boots['icon'], _BOOTS_ICON_POOL)
+        for rarity, expected in HELMET_RARITY_ICONS.items():
+            helmet = self._make('helmet', rarity, 'fire')
             adapt_equipment_icon(helmet)
-            self.assertTrue(helmet['icon'].startswith(prefix), (elem, helmet['icon']))
+            self.assertEqual(helmet['icon'], expected, rarity)
 
     def test_adaptation_preserves_locked_icons_and_diversifies_templates(self):
         for item_id in ('ring_jade', 'helmet_sun', 'necklace_flame', 'weapon_flame_sword',
@@ -413,7 +417,7 @@ class EquipmentIconAdaptationTests(unittest.TestCase):
         for _ in range(12):
             for drop in generate_boss_drop(floor=5, player_class='warrior'):
                 if drop.get('type') == 'equipment' and drop.get('slot') == 'helmet':
-                    self.assertEqual(drop['icon'], 'itembig_1001501012.png')
+                    self.assertEqual(drop['icon'], get_slot_rarity_icon('helmet', drop['rarity']))
 
 
 class DivineForgeTests(unittest.TestCase):
@@ -1035,7 +1039,13 @@ class ShopRarityCoverageTests(unittest.TestCase):
         self.assertEqual(ITEMS['legs_4']['rarity'], 'legendary')
         self.assertEqual(ITEMS['acc_necklace_4']['rarity'], 'legendary')
         self.assertEqual(get_random_item_id(categories=['legs'], rarities=['legendary']), 'legs_4')
-        self.assertEqual(get_random_item_id(categories=['necklace'], rarities=['legendary']), 'acc_necklace_4')
+        legendary_necklaces = {
+            iid for iid, it in ITEMS.items()
+            if it.get('category') == 'necklace' and it.get('rarity') == 'legendary'
+        }
+        self.assertIn('acc_necklace_4', legendary_necklaces)
+        self.assertIn(get_random_item_id(categories=['necklace'], rarities=['legendary']),
+                      legendary_necklaces)
 
         # 多种子采样, 避免模板初始化顺序差异导致的偶发波动
         armor_shop = []
@@ -1051,7 +1061,7 @@ class ShopRarityCoverageTests(unittest.TestCase):
                             for it in accessory_shop))
 
         all_shop = []
-        for seed in range(2026, 2038):
+        for seed in range(2026, 2056):
             random.seed(seed)
             all_shop.extend(generate_shop_inventory(floor=15, count=60, category_filter='all'))
         self.assertTrue(any(it.get('category') == 'legs' and it.get('rarity') == 'legendary'
@@ -1122,6 +1132,140 @@ class AccessoryAffixPoolTests(unittest.TestCase):
         self.assertTrue(ok, msg)
         for k in keys:
             self.assertEqual(p.get_talent_stat(k), before[k], k)
+
+
+class DownloadedEquipmentAssetTests(unittest.TestCase):
+    ITEM_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                            'assets', 'images', 'items')
+    EXPECTED = [
+        ('weapon_flame_blade', 'equip_101107.png', 'weapon', 'weapon', 'sword'),
+        ('weapon_frost_bow', 'equip_104007.png', 'weapon', 'weapon', 'bow'),
+        ('weapon_flame_bow', 'equip_104107.png', 'weapon', 'weapon', 'bow'),
+        ('weapon_blaze_bow', 'equip_104107_2.png', 'weapon', 'weapon', 'bow'),
+        ('weapon_moon_staff', 'equip_106008.png', 'weapon', 'weapon', 'staff'),
+        ('weapon_flame_spear', 'equip_106107.png', 'weapon', 'weapon', 'dao'),
+        ('weapon_hellfire_sword', 'equip_110107.png', 'weapon', 'weapon', 'sword'),
+        ('weapon_amethyst_sword', 'equip_113007.png', 'weapon', 'weapon', 'sword'),
+        ('weapon_holy_sword', 'equip_117007.png', 'weapon', 'weapon', 'sword'),
+        ('weapon_crimson_sword', 'equip_118008.png', 'weapon', 'weapon', 'sword'),
+        ('weapon_bloodthorn_sword', 'equip_120007.png', 'weapon', 'weapon', 'sword'),
+        ('armor_holy_robe', 'equip_106103.png', 'armor', 'armor', None),
+        ('armor_frost_plate', 'equip_110005.png', 'armor', 'armor', None),
+        ('armor_lion', 'equip_110103.png', 'armor', 'armor', None),
+        ('armor_purple_gold', 'equip_110105.png', 'armor', 'armor', None),
+        ('armor_crimson_cloak', 'equip_120001.png', 'armor', 'armor', None),
+        ('armor_shadow_robe', 'equip_289005.png', 'armor', 'armor', None),
+        ('armor_starry_robe', 'equip_289009.png', 'armor', 'armor', None),
+        ('helmet_flame_crown', 'equip_106101.png', 'helmet', 'helmet', None),
+        ('helmet_lion', 'equip_110101.png', 'helmet', 'helmet', None),
+        ('helmet_moon_crown', 'equip_114001.png', 'helmet', 'helmet', None),
+        ('legs_platinum', '11091-1.png', 'legs', 'legs', None),
+        ('legs_purple_gold', '10873-1.png', 'legs', 'legs', None),
+        ('boots_platinum', 'equip_106106.png', 'boots', 'boots', None),
+        ('boots_purple_gold', 'equip_110106.png', 'boots', 'boots', None),
+        ('necklace_rune', '10602-1.png', 'necklace', 'necklace', None),
+        ('necklace_starlight', '10648-1.png', 'necklace', 'necklace', None),
+        ('necklace_dragon_soul', '10656-1.png', 'necklace', 'necklace', None),
+        ('necklace_ghost', 'equip_189006.png', 'necklace', 'necklace', None),
+        ('necklace_mystic', 'equip_189106.png', 'necklace', 'necklace', None),
+        ('necklace_apocalypse', 'equip_189110.png', 'necklace', 'necklace', None),
+        ('necklace_divine', 'equip_289002.png', 'necklace', 'necklace', None),
+        ('ring_divine', 'equip_289003.png', 'ring', 'ring', None),
+        ('ring_emerald_shadow', 'equip_289007.png', 'ring', 'ring', None),
+        ('ring_radiant', 'equip_289008.png', 'ring', 'ring', None),
+        ('ring_starlight', 'equip_289011.png', 'ring', 'ring', None),
+        ('ring_holy', 'equip_289012.png', 'ring', 'ring', None),
+    ]
+
+    def test_all_downloaded_icons_registered(self):
+        self.assertEqual(len(self.EXPECTED), 37)
+        icons = set()
+        for item_id, icon, slot, category, subtype in self.EXPECTED:
+            self.assertIn(item_id, ITEMS, item_id)
+            item = ITEMS[item_id]
+            self.assertEqual(item['type'], 'equipment')
+            self.assertEqual(item['slot'], slot, item_id)
+            self.assertEqual(item['category'], category, item_id)
+            self.assertEqual(item['icon'], icon, item_id)
+            self.assertTrue(item.get('icon_locked'), item_id)
+            if subtype:
+                self.assertEqual(item.get('subtype') or item.get('weapon_subtype'),
+                                 subtype, item_id)
+            path = os.path.join(self.ITEM_DIR, icon)
+            self.assertTrue(os.path.exists(path), icon)
+            self.assertNotIn(icon, icons)
+            icons.add(icon)
+        self.assertEqual(len(icons), 37)
+
+    def test_downloaded_accessory_icons_match_slots(self):
+        for item_id, icon, slot, _category, _subtype in self.EXPECTED:
+            if slot in ('ring', 'necklace'):
+                self.assertEqual(get_accessory_icon_kind(icon), slot, item_id)
+                item = ITEMS[item_id]
+                suffix = '戒指' if slot == 'ring' else '项链'
+                self.assertTrue(item['name'].endswith(suffix), item['name'])
+                adjective = item['name'][:-len(suffix)]
+                all_adjs = [a for pool in ACCESSORY_ADJECTIVES.values() for a in pool]
+                self.assertIn(adjective, all_adjs, item['name'])
+
+    def test_downloaded_weapons_respect_class_rules(self):
+        self.assertTrue(is_weapon_usable_by_class(ITEMS['weapon_flame_blade'], 'assassin'))
+        self.assertTrue(is_weapon_usable_by_class(ITEMS['weapon_flame_blade'], 'warrior'))
+        self.assertFalse(is_weapon_usable_by_class(ITEMS['weapon_flame_blade'], 'mage'))
+        self.assertTrue(is_weapon_usable_by_class(ITEMS['weapon_frost_bow'], 'archer'))
+        self.assertFalse(is_weapon_usable_by_class(ITEMS['weapon_frost_bow'], 'warrior'))
+        self.assertTrue(is_weapon_usable_by_class(ITEMS['weapon_moon_staff'], 'mage'))
+        self.assertFalse(is_weapon_usable_by_class(ITEMS['weapon_moon_staff'], 'warrior'))
+        self.assertTrue(is_weapon_usable_by_class(ITEMS['weapon_hellfire_sword'], 'warrior'))
+        self.assertFalse(is_weapon_usable_by_class(ITEMS['weapon_hellfire_sword'], 'mage'))
+        self.assertTrue(is_weapon_usable_by_class(ITEMS['weapon_flame_spear'], 'warrior'))
+
+    def test_downloaded_equipment_can_equip_and_keeps_icon(self):
+        gs = make_game(0)
+        player = gs.player
+        for item_id, slot in (('weapon_hellfire_sword', 'weapon'),
+                              ('armor_lion', 'armor'),
+                              ('helmet_lion', 'helmet'),
+                              ('legs_platinum', 'legs'),
+                              ('ring_divine', 'ring'),
+                              ('necklace_divine', 'necklace')):
+            item = create_item_instance(item_id)
+            player.inventory.append(item)
+            ok, msg = equip_item(player, item)
+            self.assertTrue(ok, msg)
+            self.assertEqual(player.equipped_items.get(slot), item)
+            self.assertEqual(item['icon'], ITEMS[item_id]['icon'])
+
+    def test_existing_equipment_mappings_are_preserved(self):
+        self.assertEqual(ITEMS['weapon_flame_sword']['icon'], '12671-1.png')
+        self.assertEqual(ITEMS['weapon_crystal_sword']['icon'], '12322-1.png')
+        self.assertEqual(ITEMS['weapon_thorn_bow']['icon'], '12348-1.png')
+        self.assertEqual(ITEMS['weapon_gold_staff']['icon'], '12316-1.png')
+        self.assertEqual(ITEMS['armor_dragon']['icon'], '7826-1.png')
+        self.assertEqual(ITEMS['helmet_phantom']['icon'], '7456-1.png')
+        self.assertEqual(ITEMS['ring_dragon']['icon'], '10576-1.png')
+        self.assertEqual(ITEMS['ring_jade']['icon'], '10644-1.png')
+        self.assertEqual(ITEMS['necklace_flame']['icon'], 'itembig_1001101003.png')
+
+    def test_asset_sets_do_not_contain_wrong_slot_icons(self):
+        # 项链素材集合不应混入戒指/宝珠/护符；戒指素材集合不应混入项链/宝珠
+        for bad_ring in ('10602-1.png', '10618-1.png', '10648-1.png',
+                         '10654-1.png', '10656-1.png'):
+            self.assertNotIn(bad_ring, RING_ICON_ASSETS, bad_ring)
+        for good_ring in ('10590-1.png', '10594-1.png'):
+            self.assertIn(good_ring, RING_ICON_ASSETS, good_ring)
+        for bad_necklace in ('10590-1.png', '10594-1.png',
+                             'equip_106108.png', 'equip_113008.png', 'equip_119008.png'):
+            self.assertNotIn(bad_necklace, NECKLACE_ICON_ASSETS, bad_necklace)
+        for good_necklace in ('10602-1.png', '10648-1.png', '10654-1.png', '10656-1.png'):
+            self.assertIn(good_necklace, NECKLACE_ICON_ASSETS, good_necklace)
+            self.assertEqual(get_accessory_icon_kind(good_necklace), 'necklace')
+        # 靴子池不能再使用圣诞礼盒素材
+        self.assertNotIn('10704-1.png', _BOOTS_ICON_POOL)
+        for boots_id in ('boots_0', 'boots_1', 'boots_2', 'boots_3', 'boots_4', 'boots_5'):
+            self.assertIn(ITEMS[boots_id]['icon'], _BOOTS_ICON_POOL, boots_id)
+        # 头盔稀有度映射必须与盔甲映射区分开
+        self.assertFalse(set(HELMET_RARITY_ICONS.values()) & set(ARMOR_RARITY_ICONS.values()))
 
 
 if __name__ == '__main__':

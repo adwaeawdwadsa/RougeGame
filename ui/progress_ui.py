@@ -26,8 +26,8 @@ class ProgressUIMixin:
         small_font = get_font('SMALL')
 
         title_surf = title_font.render("转生系统", True, theme.PURPLE)
-        title_rect = title_surf.get_rect(center=(self.width // 2, int(self.height * 0.06)))
-        self.screen.blit(title_surf, title_rect)
+        title_rect = theme.draw_title(self.screen, title_surf, (self.width // 2, int(self.height * 0.06)),
+                                      icon=getattr(self, 'explore_icons', {}).get('rebirth'), scale=scale)
         line_w = max(int(54 * scale), title_rect.width // 3)
         line_rect = pygame.Rect(0, 0, line_w, max(2, int(3 * scale)))
         line_rect.center = (self.width // 2, title_rect.bottom + int(6 * scale))
@@ -146,8 +146,8 @@ class ProgressUIMixin:
                               get_enemy_regions, get_item_source_hint)
 
         title = title_font.render("图鉴", True, theme.FOREGROUND)
-        title_rect = title.get_rect(center=(self.width // 2, int(self.height * 0.08)))
-        self.screen.blit(title, title_rect)
+        title_rect = theme.draw_title(self.screen, title, (self.width // 2, int(self.height * 0.08)),
+                                      icon=getattr(self, 'explore_icons', {}).get('bestiary'), scale=scale)
         line_w = max(int(54 * scale), title_rect.width // 3)
         line_rect = pygame.Rect(0, 0, line_w, max(2, int(3 * scale)))
         line_rect.center = (self.width // 2, title_rect.bottom + int(6 * scale))
@@ -394,8 +394,8 @@ class ProgressUIMixin:
         small_font = get_font('SMALL')
 
         title = title_font.render("锻造工坊", True, theme.FOREGROUND)
-        title_rect = title.get_rect(center=(self.width // 2, int(self.height * 0.08)))
-        self.screen.blit(title, title_rect)
+        title_rect = theme.draw_title(self.screen, title, (self.width // 2, int(self.height * 0.08)),
+                                      icon=getattr(self, 'explore_icons', {}).get('crafting'), scale=scale)
         line_w = max(int(54 * scale), title_rect.width // 3)
         line_rect = pygame.Rect(0, 0, line_w, max(2, int(3 * scale)))
         line_rect.center = (self.width // 2, title_rect.bottom + int(6 * scale))
@@ -521,9 +521,9 @@ class ProgressUIMixin:
         game_state.talent_tooltip_lines = []
 
         title_surf = title_font.render("天赋", True, theme.FOREGROUND)
-        title_center_y = int(self.height * 0.045)
-        title_rect = title_surf.get_rect(center=(self.width // 2, title_center_y))
-        self.screen.blit(title_surf, title_rect)
+        title_center_y = int(self.height * 0.065)
+        title_rect = theme.draw_title(self.screen, title_surf, (self.width // 2, title_center_y),
+                                      icon=getattr(self, 'explore_icons', {}).get('talent'), scale=scale)
 
         # 顶部横向信息栏: 左侧天赋点/总投入, 右侧重置提示, 与标题同排以腾出卡片说明空间
         total_spent = sum(learned.values())
@@ -836,8 +836,8 @@ class ProgressUIMixin:
         rarity_tab = getattr(game_state, 'ach_rarity_tab', 0)
 
         title = title_font.render("成就", True, theme.FOREGROUND)
-        title_rect = title.get_rect(center=(self.width // 2, int(self.height * 0.05)))
-        self.screen.blit(title, title_rect)
+        title_rect = theme.draw_title(self.screen, title, (self.width // 2, int(self.height * 0.065)),
+                                      icon=getattr(self, 'explore_icons', {}).get('achievement'), scale=scale)
         line_w = max(int(54 * scale), title_rect.width // 3)
         line_rect = pygame.Rect(0, 0, line_w, max(2, int(3 * scale)))
         line_rect.center = (self.width // 2, title_rect.bottom + int(4 * scale))
@@ -846,10 +846,10 @@ class ProgressUIMixin:
         unlocked_count = sum(1 for a in all_ach if a['unlocked'])
         total_count = len(all_ach)
         stats_text = f"已解锁: {unlocked_count}/{total_count}"
-        theme.draw_badge(self.screen, (self.width // 2, int(self.height * 0.09)), stats_text,
+        theme.draw_badge(self.screen, (self.width // 2, int(self.height * 0.13)), stats_text,
                          variant='gold', font=med_font, anchor='center', padding=12)
 
-        tab_y = int(self.height * 0.12)
+        tab_y = int(self.height * 0.17)
         tab_x = int(self.width * 0.05)
         tab_w = int(self.width * 0.1)
         tab_h = int(self.height * 0.04)
@@ -1189,7 +1189,7 @@ class ProgressUIMixin:
 
     def draw_relic_overview(self, game_state):
         """全屏遗物/深渊契约总览：以图标卡片展示本局携带的 5 个遗物栏位。"""
-        from relics import MAX_RELICS, get_relic_slots
+        from relics import MAX_RELICS, get_relic_slots, get_active_resonances
 
         theme.draw_page_backdrop(self.screen, self.overlay, self.width, self.height,
                                  tint=(12, 10, 24), alpha=228, glow=(150, 110, 220), glow_alpha=32)
@@ -1204,10 +1204,13 @@ class ProgressUIMixin:
         owned = sum(1 for slot in slots if slot)
 
         title_surf = title_font.render("遗物 / 深渊契约", True, theme.PURPLE)
-        title_rect = title_surf.get_rect(midtop=(self.width // 2, int(self.height * 0.026)))
-        self.screen.blit(title_surf, title_rect)
+        title_rect = theme.draw_title(self.screen, title_surf,
+                                      (self.width // 2, int(self.height * 0.026) + title_surf.get_height() // 2),
+                                      icon=getattr(self, 'explore_icons', {}).get('relic'))
 
-        subtitle = (f"本局携带 {owned}/{MAX_RELICS} · 仅在当前这一局生效 · "
+        resonance_names = [r['name'] for r in get_active_resonances(player)] if player is not None else []
+        resonance_text = f" · 共鸣：{'、'.join(resonance_names)}" if resonance_names else ""
+        subtitle = (f"本局携带 {owned}/{MAX_RELICS} · 仅在当前这一局生效{resonance_text} · "
                     "BOSS 必定掉落 / 精英 25% 概率掉落 / 遗物祭坛")
         sub_surf = small_font.render(theme.truncate_text(subtitle, small_font, int(self.width * 0.86)),
                                      True, theme.MUTED_FG)
@@ -1366,15 +1369,73 @@ class ProgressUIMixin:
         left_x = panel_x
         right_x = panel_x + left_w
 
-        top_area_h = int(panel_h * 0.50)
-        bottom_area_h = panel_h - top_area_h - 10
+        # 先估算底部"装备属性"框所需高度, 避免固定半屏高度导致大面积留白
+        equip_margin = 4
+        content_pad_x = 18
+        col_gap = 10
+        line_h = tiny_font.get_height()
+        equip_bg_w = panel_w - 2 * equip_margin
+        equipped = getattr(player, 'equipped_items', {})
+        from items import SLOT_DISPLAY_NAMES as slot_names
+        from .inventory_ui import iter_equip_stat_rows, EQUIP_STAT_DISPLAY_NAMES
+        equip_blocks = []
+        for slot, item_data in equipped.items():
+            if item_data:
+                slot_name = slot_names.get(slot, slot)
+                if item_data.get('is_legendary_tome'):
+                    slot_name = '传说法典'
+                elif item_data.get('is_tome'):
+                    slot_name = '法典'
+                name = item_data.get('name', '未知')
+                # 词条已独立于 stats,需经统一收集函数合并基础/元素/词条
+                stat_entries = []
+                for stat_key, stat_value, is_pct, _is_affix in iter_equip_stat_rows(item_data):
+                    cn_name = EQUIP_STAT_DISPLAY_NAMES.get(stat_key, stat_key)
+                    stat_entries.append((cn_name, stat_value, '%' if is_pct else ''))
+                equip_blocks.append((slot_name, name, stat_entries))
+        if not equip_blocks:
+            equip_blocks.append(('', '无装备', []))
+
+        items_count = len(equip_blocks)
+        cols_count = 2 if items_count > 2 else 1
+        total_col_gap = col_gap * (cols_count - 1)
+        col_width = (equip_bg_w - content_pad_x * 2 - total_col_gap) // cols_count
+        item_layouts = []
+        for slot_name, name, stat_entries in equip_blocks:
+            name_line = f"[{slot_name}] {name}" if slot_name else name
+            is_empty = (name == '无装备')
+            stat_lines = []
+            if stat_entries:
+                stat_parts = [f"{cn}+{val}{suffix}" for cn, val, suffix in stat_entries]
+                joined = "  ".join(stat_parts)
+                wrapped = wrap_text(joined, tiny_font, col_width - 2)
+                stat_lines = wrapped if wrapped else ['']
+            total_lines = 1 + len(stat_lines)
+            item_layouts.append((name_line, stat_lines, is_empty, total_lines))
+        rows_count = (items_count + cols_count - 1) // cols_count
+        row_heights = []
+        for r in range(rows_count):
+            max_h = 0
+            for c in range(cols_count):
+                idx = r * cols_count + c
+                if idx < len(item_layouts):
+                    h = item_layouts[idx][3] * line_h + 4
+                    if h > max_h:
+                        max_h = h
+            row_heights.append(max_h)
+        equip_title_h = small_font.render("装备属性:", True, COLORS['GOLD']).get_height()
+        needed_bottom_h = (equip_margin * 2 + 5 + equip_title_h + 6 + 5
+                           + sum(row_heights) + (rows_count - 1) * 1 + int(10 * scale))
+        bottom_area_h = max(needed_bottom_h, int(panel_h * 0.20))
+        bottom_area_h = min(bottom_area_h, int(panel_h * 0.46), panel_h - int(panel_h * 0.36) - 10)
+        top_area_h = panel_h - bottom_area_h - 10
 
         portrait_y = panel_y - 4
         left_bg = self.status_bg_clean
 
         if left_bg:
             orig_w, orig_h = left_bg.get_size()
-            max_h = int(top_area_h * 1.08)
+            max_h = top_area_h
             max_w = left_w + 8
             target_h = max_h
             target_w = int(orig_w * target_h / orig_h)
@@ -1456,6 +1517,8 @@ class ProgressUIMixin:
         attr_gap = 5
         avail_attr_h = top_area_h - 2 * attr_margin
         attr_height = max(12, (avail_attr_h - (attr_rows - 1) * attr_gap) // attr_rows)
+        # 属性条高度封顶, 避免装备框收窄后属性行被拉得过高
+        attr_height = min(attr_height, int(self.height * 0.062))
 
         attr_total_h = attr_rows * attr_height + (attr_rows - 1) * attr_gap
         attr_start_y = panel_y + (top_area_h - attr_total_h) // 2 + 15
@@ -1492,10 +1555,8 @@ class ProgressUIMixin:
         equip_margin = 4
         equip_y = panel_y + top_area_h + 8
         equip_height = bottom_area_h
-        equip_width = panel_w
         equip_bg_x = panel_x + equip_margin
         equip_bg_y = equip_y + equip_margin
-        equip_bg_w = equip_width - 2 * equip_margin
         equip_bg_h = equip_height - 2 * equip_margin
 
         equip_bg = self.status_equip_bg
@@ -1516,69 +1577,7 @@ class ProgressUIMixin:
                          (equip_bg_x + 16, sep_y),
                          (equip_bg_x + equip_bg_w - 16, sep_y), 1)
 
-        equipped = getattr(player, 'equipped_items', {})
-        from items import SLOT_DISPLAY_NAMES as slot_names
-        stat_names = {'attack': '攻击', 'defense': '防御', 'max_hp': '生命', 'max_mp': '魔力', 'speed': '速度', 'crit_rate': '暴击率', 'crit_damage': '暴击伤害', 'dmg_reduction': '减伤', 'lifesteal': '吸血', 'hp_regen': '生命恢复', 'mp_regen': '魔力恢复', 'dodge_rate': '闪避', 'thorns': '荆棘反伤', 'gold_bonus': '金币加成', 'exp_bonus': '经验加成', 'fire_dmg': '火焰伤害', 'ice_dmg': '冰霜伤害', 'lightning_dmg': '雷电伤害', 'poison_dmg': '剧毒伤害', 'shadow_dmg': '暗影伤害', 'elem_damage_mult': '元素伤害倍率', 'damage_reflect': '伤害反弹', 'double_strike_chance': '连击概率', 'execute_threshold': '斩杀线', 'shield_per_battle': '每战护盾', 'cooldown_reduction': '冷却缩减'}
-        from .inventory_ui import PCT_STAT_KEYS as pct_stats  # 共享百分比键集, 防新增属性遗漏
-
-        equip_blocks = []
-        for slot, item_data in equipped.items():
-            if item_data:
-                slot_name = slot_names.get(slot, slot)
-                if item_data.get('is_legendary_tome'):
-                    slot_name = '传说法典'
-                elif item_data.get('is_tome'):
-                    slot_name = '法典'
-                name = item_data.get('name', '未知')
-                # 词条已独立于 stats,需经统一收集函数合并基础/元素/词条
-                from .inventory_ui import iter_equip_stat_rows, EQUIP_STAT_DISPLAY_NAMES
-                stat_entries = []
-                for stat_key, stat_value, is_pct, _is_affix in iter_equip_stat_rows(item_data):
-                    cn_name = EQUIP_STAT_DISPLAY_NAMES.get(stat_key, stat_key)
-                    stat_entries.append((cn_name, stat_value, '%' if is_pct else ''))
-                equip_blocks.append((slot_name, name, stat_entries))
-
-        if not equip_blocks:
-            equip_blocks.append(('', '无装备', []))
-
-        line_h = tiny_font.get_height()
-        content_pad_x = 18
-        content_top = sep_y + 5
-
-        items_count = len(equip_blocks)
-        cols_count = 2 if items_count > 2 else 1
-        col_gap = 10
-        total_col_gap = col_gap * (cols_count - 1)
-        col_width = (equip_bg_w - content_pad_x * 2 - total_col_gap) // cols_count
-
-        item_layouts = []
-        for slot_name, name, stat_entries in equip_blocks:
-            name_line = f"[{slot_name}] {name}" if slot_name else name
-            is_empty = (name == '无装备')
-            stat_lines = []
-            if stat_entries:
-                stat_parts = [f"{cn}+{val}{suffix}" for cn, val, suffix in stat_entries]
-                joined = "  ".join(stat_parts)
-                wrapped = wrap_text(joined, tiny_font, col_width - 2)
-                stat_lines = wrapped if wrapped else ['']
-            total_lines = 1 + len(stat_lines)
-            item_layouts.append((name_line, stat_lines, is_empty, total_lines))
-
-        rows_count = (items_count + cols_count - 1) // cols_count
-
-        row_heights = []
-        for r in range(rows_count):
-            max_h = 0
-            for c in range(cols_count):
-                idx = r * cols_count + c
-                if idx < len(item_layouts):
-                    _, _, _, tl = item_layouts[idx]
-                    h = tl * line_h + 4
-                    if h > max_h:
-                        max_h = h
-            row_heights.append(max_h)
-
-        y_cursor = content_top
+        y_cursor = sep_y + 5
         for r in range(rows_count):
             row_h = row_heights[r]
             for c in range(cols_count):

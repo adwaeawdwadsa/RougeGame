@@ -1003,19 +1003,35 @@ class BattleUIMixin:
             x0 = int(self.width * 0.02)
             spacing_x = (self.width - x0 * 2) // cols
             btn_height = font.get_height() + 2
+            explore_icons = getattr(self, 'explore_icons', {})
+            icon_cache = self.__dict__.setdefault('_explore_icon_scaled', {})
+            icon_size = max(10, font.get_height() - 2)
+            icon_gap = max(2, int(3 * get_ui_scale()))
             for idx, (text, color, action) in enumerate(btn_texts):
                 r, c = divmod(idx, cols)
                 surf = font.render(text, True, color)
                 btn_y = y0 + r * row_step
-                btn_width = surf.get_width() + 10
                 px = x0 + c * spacing_x
+                # 文字前小图标（缺失时只画文字，保持原有间距）
+                icon_w = 0
+                icon_img = explore_icons.get(action)
+                if icon_img is not None:
+                    cache_key = (action, icon_size)
+                    scaled_icon = icon_cache.get(cache_key)
+                    if scaled_icon is None:
+                        scaled_icon = scale_contain(icon_img, icon_size, icon_size, smooth=True)
+                        icon_cache[cache_key] = scaled_icon
+                    self.screen.blit(scaled_icon, scaled_icon.get_rect(
+                        midleft=(px, btn_y + font.get_height() // 2)))
+                    icon_w = icon_size + icon_gap
+                btn_width = surf.get_width() + 10 + icon_w
 
                 self.buttons.append({
                     'action': f'explore_{action}',
                     'rect': pygame.Rect(px - 5, btn_y - 2, btn_width, btn_height),
                 })
 
-                self.screen.blit(surf, (px, btn_y))
+                self.screen.blit(surf, (px + icon_w, btn_y))
             return
 
         # active_menu 为 None 属于异常状态(如暂停菜单子界面返回时丢失),
@@ -1056,10 +1072,27 @@ class BattleUIMixin:
             max_text_w = max(font.size(text)[0] for text, _ in actions)
             min_gap = max(4, int(self.width * 0.008))
             tip_gap = max(8, int(self.width * 0.012))
-            # 高亮框宽度为文字宽度 + 10, 间距需覆盖该宽度再加视觉间隔, 否则窄屏下相邻按钮会重叠
+            # 行动按钮文字前的小图标（缺失时只显示文字）
+            explore_icons = getattr(self, 'explore_icons', {})
+            menu_icons = getattr(self, 'menu_icons', {})
+            action_icons = [explore_icons.get('skills'), explore_icons.get('defend'),
+                            menu_icons.get('endless'), menu_icons.get('daily'),
+                            explore_icons.get('inventory'), explore_icons.get('status')]
+            action_icons = (action_icons + [None] * len(actions))[:len(actions)]
+            action_icon_size = max(12, font.get_height() - 2)
+            action_icon_gap = max(3, int(4 * get_ui_scale()))
+            icon_extra = (action_icon_size + action_icon_gap) if any(action_icons) else 0
+            icon_cache = self.__dict__.setdefault('_action_icon_scaled', {})
+            # 高亮框宽度为图标+文字宽度 + 10, 间距需覆盖该宽度再加视觉间隔, 否则窄屏下相邻按钮会重叠
             action_pad_w = 10
-            min_spacing = max_text_w + action_pad_w + min_gap
-            actions_min_w = (len(actions) - 1) * min_spacing + max_text_w
+            min_spacing = max_text_w + action_pad_w + min_gap + icon_extra
+            actions_min_w = (len(actions) - 1) * min_spacing + max_text_w + icon_extra
+            # 窗口过窄、带图标会超出可用宽度时退回纯文字按钮
+            if icon_extra > 0 and actions_min_w > self.width - left_x - right_pad:
+                action_icons = [None] * len(actions)
+                icon_extra = 0
+                min_spacing = max_text_w + action_pad_w + min_gap
+                actions_min_w = (len(actions) - 1) * min_spacing + max_text_w
             tip_surf = None
             if base_tip_text:
                 candidates = []
@@ -1073,6 +1106,20 @@ class BattleUIMixin:
                     if self.width - left_x - right_pad - reserved >= actions_min_w:
                         tip_surf = surf
                         break
+                # 窄屏下若加图标会把预计伤害提示挤掉, 则退回纯文字按钮以保留提示
+                if tip_surf is None and icon_extra > 0:
+                    text_min_spacing = max_text_w + action_pad_w + min_gap
+                    text_min_w = (len(actions) - 1) * text_min_spacing + max_text_w
+                    for candidate in candidates:
+                        surf = small_font.render(candidate, True, (255, 220, 130))
+                        reserved = surf.get_width() + tip_gap
+                        if self.width - left_x - right_pad - reserved >= text_min_w:
+                            tip_surf = surf
+                            action_icons = [None] * len(actions)
+                            icon_extra = 0
+                            min_spacing = text_min_spacing
+                            actions_min_w = text_min_w
+                            break
 
             tip_reserved = (tip_surf.get_width() + tip_gap) if tip_surf else 0
             avail_w = self.width - left_x - right_pad - tip_reserved
@@ -1084,14 +1131,24 @@ class BattleUIMixin:
             x = left_x
             for idx, (text, color) in enumerate(actions):
                 surf = font.render(text, True, color)
-                hl_rect = pygame.Rect(x - 5, y - 2, surf.get_width() + 10, surf.get_height() + 6)
+                icon_img = action_icons[idx]
+                slot_w = icon_extra if icon_img is not None else 0
+                hl_rect = pygame.Rect(x - 5, y - 2, surf.get_width() + 10 + slot_w, surf.get_height() + 6)
                 game_state.ui_battle_action_rects.append((idx, hl_rect))
                 if idx == game_state.selected_action:
                     pygame.draw.rect(self.screen, theme.PRIMARY_SOFT, hl_rect,
                                      border_radius=theme.radius(theme.RADIUS_SM))
                     pygame.draw.rect(self.screen, theme.RING, hl_rect, 2,
                                      border_radius=theme.radius(theme.RADIUS_SM))
-                self.screen.blit(surf, (x, y + 2))
+                if icon_img is not None:
+                    cache_key = (idx, action_icon_size)
+                    scaled_icon = icon_cache.get(cache_key)
+                    if scaled_icon is None:
+                        scaled_icon = scale_contain(icon_img, action_icon_size, action_icon_size, smooth=True)
+                        icon_cache[cache_key] = scaled_icon
+                    self.screen.blit(scaled_icon, scaled_icon.get_rect(
+                        midleft=(x, y + 2 + font.get_height() // 2)))
+                self.screen.blit(surf, (x + slot_w, y + 2))
                 x += spacing_x
 
             game_state.ui_battle_tip_rect = None
@@ -1103,8 +1160,8 @@ class BattleUIMixin:
 
         elif game_state.battle_active and game_state.active_menu == 'skills':
             scale = get_ui_scale()
-            margin_x = int(self.width * 0.015)
-            col_gap = int(self.width * 0.01)
+            margin_x = int(self.width * 0.03)
+            col_gap = int(self.width * 0.014)
             card_w = (self.width - margin_x * 2 - col_gap * 3) // 4
             header_h = small_font.get_height() + int(8 * scale)
             footer_h = small_font.get_height() + int(8 * scale)
@@ -1132,6 +1189,9 @@ class BattleUIMixin:
             avail_h = grid_bottom - grid_top - int(4 * scale)
             pref_h = max(int(self.height * 0.06), small_font.get_height() * 2 + int(12 * scale))
             card_h = min(pref_h, max(20, (avail_h - (rows - 1) * row_gap) // rows))
+            # 技能网格在可用区域内垂直居中, 与底部提示行留出呼吸空间
+            grid_h = rows * card_h + (rows - 1) * row_gap
+            grid_y0 = grid_top + max(0, (grid_bottom - grid_top - grid_h) // 2)
 
             selected_idx = getattr(game_state.player, 'selected_skill_index', 0)
             mouse_pos = pygame.mouse.get_pos()
@@ -1142,7 +1202,7 @@ class BattleUIMixin:
             for idx, skill in enumerate(skills):
                 row, col = divmod(idx, 4)
                 x = margin_x + col * (card_w + col_gap)
-                y = grid_top + row * (card_h + row_gap)
+                y = grid_y0 + row * (card_h + row_gap)
                 skill_type = skill.get('type', 'physical')
                 type_color = self.SKILL_TYPE_COLORS.get(skill_type, COLORS['FLOOR_GRAY'])
                 cost = game_state.player.get_skill_cost(idx) if hasattr(game_state.player, 'get_skill_cost') else skill.get('cost', 0)

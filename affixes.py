@@ -230,6 +230,11 @@ def reroll_item_affixes(player, item, floor=1):
     if equipped:
         _apply_item_contribution(player, item, -1)
     item['affixes'] = roll_affixes(rarity, item.get('category'))
+    try:
+        from items import adapt_equipment_icon
+        adapt_equipment_icon(item)
+    except Exception:
+        pass
     if equipped:
         _apply_item_contribution(player, item, +1)
         _refresh_set_bonuses(player)

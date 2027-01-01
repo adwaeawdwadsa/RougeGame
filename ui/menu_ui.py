@@ -35,8 +35,8 @@ class MenuUIMixin:
 
         title_font = get_font('TITLE')
         title_surf = title_font.render("游戏结束", True, theme.DESTRUCTIVE)
-        title_rect = title_surf.get_rect(center=(self.width // 2, panel_y + int(panel_height * 0.08)))
-        self.screen.blit(title_surf, title_rect)
+        theme.draw_title(self.screen, title_surf, (self.width // 2, panel_y + int(panel_height * 0.08)),
+                         icon=getattr(self, 'explore_icons', {}).get('gameover'))
 
         font = get_font('MEDIUM')
         small_font = get_font('SMALL')
@@ -144,8 +144,8 @@ class MenuUIMixin:
         scale = get_ui_scale()
 
         title_surf = title_font.render("选择你的职业", True, theme.FOREGROUND)
-        title_rect = title_surf.get_rect(center=(self.width // 2, int(self.height * 0.07)))
-        self.screen.blit(title_surf, title_rect)
+        title_rect = theme.draw_title(self.screen, title_surf, (self.width // 2, int(self.height * 0.07)),
+                                      icon=getattr(self, 'explore_icons', {}).get('class_advance'), scale=scale)
         line_w = max(int(54 * scale), title_rect.width // 3)
         line_rect = pygame.Rect(0, 0, line_w, max(2, int(3 * scale)))
         line_rect.center = (self.width // 2, title_rect.bottom + int(5 * scale))
@@ -380,8 +380,8 @@ class MenuUIMixin:
             title_text = "通关结局 · 黎明之前"
             title_color = theme.GOLD
         title_surf = title_font.render(title_text, True, title_color)
-        title_rect = title_surf.get_rect(center=(self.width // 2, int(self.height * 0.15)))
-        self.screen.blit(title_surf, title_rect)
+        title_rect = theme.draw_title(self.screen, title_surf, (self.width // 2, int(self.height * 0.15)),
+                                      icon=getattr(self, 'explore_icons', {}).get('ending'))
 
         if is_abyss:
             subtitle_text = "★ 深渊回廊已征服 ★"
@@ -476,8 +476,8 @@ class MenuUIMixin:
         small_font = get_font('SMALL')
 
         title_surf = title_font.render("游戏暂停", True, theme.FOREGROUND)
-        title_rect = title_surf.get_rect(center=(self.width // 2, int(self.height * 0.075)))
-        self.screen.blit(title_surf, title_rect)
+        title_rect = theme.draw_title(self.screen, title_surf, (self.width // 2, int(self.height * 0.075)),
+                                      icon=getattr(self, 'explore_icons', {}).get('pause'), scale=scale)
         line_w = max(int(54 * scale), title_rect.width // 3)
         line_rect = pygame.Rect(0, 0, line_w, max(2, int(3 * scale)))
         line_rect.center = (self.width // 2, title_rect.bottom + int(6 * scale))
@@ -517,6 +517,19 @@ class MenuUIMixin:
         area_bottom = panel_y - int(10 * scale)
         start_y = max(area_top, area_top + (area_bottom - area_top - menu_total_h) // 2)
 
+        explore_icons = getattr(self, 'explore_icons', {})
+        menu_icons = getattr(self, 'menu_icons', {})
+        pause_icon_map = {
+            'continue': explore_icons.get('explore'),
+            'save': explore_icons.get('save'),
+            'load': explore_icons.get('load'),
+            'achievement': explore_icons.get('achievement'),
+            'status': explore_icons.get('status'),
+            'player_list': explore_icons.get('class_advance'),
+            'settings': menu_icons.get('settings'),
+            'main_menu': explore_icons.get('village'),
+            'quit': menu_icons.get('endless'),
+        }
         for i, (option_text, option_key) in enumerate(menu_options):
             y = start_y + i * (menu_height + menu_gap)
             is_selected = (i == game_state.pause_menu_selection)
@@ -532,7 +545,8 @@ class MenuUIMixin:
                               selected=is_selected,
                               hover=option_rect.collidepoint(pygame.mouse.get_pos()),
                               accent=theme.GOLD if is_selected else None,
-                              radius_px=theme.RADIUS_MD, shadow=is_selected)
+                              radius_px=theme.RADIUS_MD, shadow=is_selected,
+                              icon=pause_icon_map.get(option_key))
 
         if game_state.player:
             theme.draw_card(self.screen, pygame.Rect(panel_x, panel_y, panel_width, panel_height),
@@ -582,40 +596,46 @@ class MenuUIMixin:
             getattr(game_state.player, 'actor_id', 'player')
 
         panel_w = int(self.width * 0.68)
-        panel_h = int(self.height * 0.82)
         panel_x = (self.width - panel_w) // 2
-        panel_y = int(self.height * 0.03)
-
-        panel_rect = pygame.Rect(panel_x, panel_y, panel_w, panel_h)
-        if getattr(self, 'pause_bg', None):
-            panel_bg = pygame.transform.scale(self.pause_bg, (panel_w, panel_h))
-            self.screen.blit(panel_bg, (panel_x, panel_y))
-            pygame.draw.rect(self.screen, theme.GOLD, panel_rect, 2, border_radius=theme.radius(theme.RADIUS_LG))
-        else:
-            theme.draw_card(self.screen, panel_rect, accent=theme.PRIMARY, radius_px=theme.RADIUS_LG)
-
-        title_surf = title_font.render("玩家列表", True, theme.FOREGROUND)
-        title_rect = title_surf.get_rect(midtop=(self.width // 2, panel_y + int(10 * scale)))
-        self.screen.blit(title_surf, title_rect)
-        sub_text = f"联机合作 · {len(entries)} 人" if is_coop else "单人游戏"
-        theme.draw_badge(self.screen, (self.width // 2, title_rect.bottom + int(14 * scale)), sub_text,
-                         variant='info' if is_coop else 'secondary', font=small_font, anchor='center', padding=10)
-        sub_rect = pygame.Rect(0, 0, 1, small_font.get_height() + int(16 * scale))
-        sub_rect.midtop = (self.width // 2, title_rect.bottom + int(4 * scale))
-
-        content_top = sub_rect.bottom + int(10 * scale)
+        pad_v = int(12 * scale)
+        title_h = title_font.get_height()
+        badge_h = small_font.get_height() + int(16 * scale)
+        header_block_h = title_h + int(8 * scale) + badge_h + int(10 * scale)
+        n = len(entries)
+        gap = max(int(8 * scale), 6)
         # 联机时底部预留互赠金币操作栏
         gift_bar_h = max(int(42 * scale), small_font.get_height() + int(18 * scale)) if is_coop else 0
         gift_bar_gap = int(8 * scale) if is_coop else 0
-        content_bottom = panel_y + panel_h - int(10 * scale) - gift_bar_h - gift_bar_gap
+        close_btn_h = max(int(35 * scale), med_font.get_height() + int(10 * scale))
+        # 面板高度按内容自适应并垂直居中, 避免大面积留白与背景被拉伸
+        row_h = max(med_font.get_height() + small_font.get_height() + int(32 * scale), int(self.height * 0.115))
+        avail_top = int(self.height * 0.04)
+        avail_bottom = self.height - close_btn_h - int(14 * scale)
+        max_panel_h = max(80, avail_bottom - avail_top)
+        fixed_h = pad_v * 2 + header_block_h + (gift_bar_gap + gift_bar_h if is_coop else 0)
+        max_rows_h = max_panel_h - fixed_h - gap * (n - 1)
+        row_min_h = med_font.get_height() + small_font.get_height() + int(18 * scale)
+        row_h = max(row_min_h, min(row_h, max_rows_h // max(1, n)))
+        panel_h = min(fixed_h + n * row_h + gap * (n - 1), max_panel_h)
+        panel_y = avail_top + max(0, (max_panel_h - panel_h) // 2)
+
+        panel_rect = pygame.Rect(panel_x, panel_y, panel_w, panel_h)
+        theme.draw_card(self.screen, panel_rect, accent=theme.PRIMARY, radius_px=theme.RADIUS_LG)
+
+        title_surf = title_font.render("玩家列表", True, theme.FOREGROUND)
+        theme.draw_title(self.screen, title_surf,
+                         (self.width // 2, panel_y + pad_v + title_h // 2),
+                         icon=getattr(self, 'explore_icons', {}).get('players'))
+        sub_text = f"联机合作 · {len(entries)} 人" if is_coop else "单人游戏"
+        badge_cy = panel_y + pad_v + title_h + int(8 * scale) + badge_h // 2
+        theme.draw_badge(self.screen, (self.width // 2, badge_cy), sub_text,
+                         variant='info' if is_coop else 'secondary', font=small_font, anchor='center', padding=10)
+
+        content_top = panel_y + pad_v + header_block_h
+        content_bottom = panel_y + panel_h - pad_v - gift_bar_h - gift_bar_gap
         margin_x = int(16 * scale)
         list_x = panel_x + margin_x
         list_w = panel_w - margin_x * 2
-        n = len(entries)
-        gap = max(int(8 * scale), 6)
-        avail_h = max(40, content_bottom - content_top)
-        row_h = min((avail_h - gap * (n - 1)) // n, int(self.height * 0.15))
-        row_h = max(row_h, small_font.get_height() * 2 + int(14 * scale))
 
         from . import get_char_image
         current_actor = getattr(game_state, 'current_actor_id', None) if game_state.battle_active else None
@@ -980,12 +1000,17 @@ class MenuUIMixin:
             rect = pygame.Rect(menu_x, y, menu_width, menu_height)
             self.buttons.append({'action': f'main_menu_{option_key}', 'rect': rect})
             hover = rect.collidepoint(mouse_pos)
-            # 主菜单使用统一 shadcn 风格按钮：选中为主色 + 聚焦环，其余为描边/悬浮态
-            theme.draw_button(self.screen, rect, option_text, font,
-                              variant='default' if is_selected else 'outline',
-                              selected=is_selected, hover=hover,
-                              radius_px=theme.RADIUS_MD, scale=scale,
-                              shadow=is_selected)
+            # 主菜单优先使用棕金贴图按钮，素材缺失时回退 shadcn 风格按钮
+            drawn = theme.draw_textured_button(
+                self.screen, rect, option_text, font, getattr(self, 'btn_gold_rect', None),
+                selected=is_selected, hover=hover,
+                icon=getattr(self, 'menu_icons', {}).get(option_key), scale=scale)
+            if not drawn:
+                theme.draw_button(self.screen, rect, option_text, font,
+                                  variant='default' if is_selected else 'outline',
+                                  selected=is_selected, hover=hover,
+                                  radius_px=theme.RADIUS_MD, scale=scale,
+                                  shadow=is_selected)
 
         if game_state is not None:
             self._draw_main_menu_records(game_state, get_font('MEDIUM'), get_font('SMALL'))
@@ -1099,8 +1124,8 @@ class MenuUIMixin:
         scale = get_ui_scale()
         title_font = get_font('TITLE')
         title_surf = title_font.render("帮助文档", True, theme.FOREGROUND)
-        title_rect = title_surf.get_rect(center=(self.width // 2, int(self.height * 0.08)))
-        self.screen.blit(title_surf, title_rect)
+        title_rect = theme.draw_title(self.screen, title_surf, (self.width // 2, int(self.height * 0.08)),
+                                      icon=getattr(self, 'explore_icons', {}).get('help'), scale=scale)
         line_w = max(int(54 * scale), title_rect.width // 3)
         line_rect = pygame.Rect(0, 0, line_w, max(2, int(3 * scale)))
         line_rect.center = (self.width // 2, title_rect.bottom + int(6 * scale))
@@ -1172,8 +1197,8 @@ class MenuUIMixin:
         scale = get_ui_scale()
         title_font = get_font('TITLE')
         title_surf = title_font.render("游戏设置", True, theme.FOREGROUND)
-        title_rect = title_surf.get_rect(center=(self.width // 2, int(self.height * 0.1)))
-        self.screen.blit(title_surf, title_rect)
+        title_rect = theme.draw_title(self.screen, title_surf, (self.width // 2, int(self.height * 0.1)),
+                                      icon=getattr(self, 'menu_icons', {}).get('settings'), scale=scale)
         line_w = max(int(54 * scale), title_rect.width // 3)
         line_rect = pygame.Rect(0, 0, line_w, max(2, int(3 * scale)))
         line_rect.center = (self.width // 2, title_rect.bottom + int(6 * scale))
